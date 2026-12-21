@@ -4,7 +4,7 @@ import { exportIntervals, importIntervals, integrationError } from './intervals'
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, Supabase, type Bindings } from './supabase';
 
-export async function handleApi(request: Request, env: Bindings, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function handleApi(request: Request, env: Bindings, fetcher: typeof fetch = globalThis.fetch.bind(globalThis)): Promise<Response> {
   try {
     const path = new URL(request.url).pathname;
     const db = new Supabase(env, fetcher);

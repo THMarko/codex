@@ -59,6 +59,19 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.match(response.headers.get('cache-control'), /no-store/);
 });
 
+test('binds the native fetch receiver before contacting Supabase', async t => {
+  t.mock.method(globalThis, 'fetch', function (url) {
+    assert.equal(this, globalThis);
+    assert.equal(new URL(url).pathname, '/auth/v1/token');
+    return Promise.resolve(new Response(null, { status: 400 }));
+  });
+  const response = await handleApi(request('session', {
+    authenticated: false, data: { email: 'synthetic@example.test', password: 'synthetic-password' },
+  }), env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error.code, 'SIGN_IN_FAILED');
+});
+
 test('sets secure HttpOnly cookies for the owner and only returns public session state', async () => {
   const authResult = { access_token: token, refresh_token: 'synthetic-refresh', expires_in: 3600, user: { id: owner } };
   const { fetcher } = fixture({ '/auth/v1/token': authResult });
