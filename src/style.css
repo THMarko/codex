@@ -1,12 +1,13 @@
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --page: #000;
-  --surface: #101010;
-  --line: #343434;
-  --muted: #b0b0b0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  --page: #000000;
+  --surface: #131313;
+  --surface-secondary: #1b1b1b;
+  --line: #292929;
+  --muted: #a6a6a6;
   background: var(--page);
-  color: #fafafa;
+  color: #ffffff;
   font-synthesis: none;
 }
 
@@ -212,7 +213,7 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .supplement-reminder .habit-actions { flex-wrap: wrap; }
 .supplement-due, .habit-list .supplement-due { color: #f4cf91; font-size: 14px; }
 .habit-tile .supplement-due:empty { position: absolute; }
-.greeting-line { margin-top: 8px; color: #c4c4c4; font-size: clamp(15px, 1.35vw, 18px); }
+.greeting-line { margin-top: 8px; color: #858585; font-size: clamp(15px, 1.35vw, 18px); }
 @media (min-width: 921px) { .page-name { display: none; } }
 .card {
   min-width: 0; padding: clamp(22px, 2.6vw, 34px);
@@ -238,7 +239,7 @@ h2, .weight-tile-title { font-size: clamp(21px, 2.1vw, 28px); font-weight: 600; 
 .bar-count { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 3px; font-size: 11px; }
 .bar-label { display: block; height: 20px; padding-top: 5px; font-size: 11px; }
 
-.weight-tile { grid-area: weight; display: grid; align-content: space-between; justify-items: start; gap: 16px; width: 100%; text-align: left; background: #181818; }
+.weight-tile { grid-area: weight; display: grid; align-content: space-between; justify-items: start; gap: 16px; width: 100%; text-align: left; background: var(--surface-secondary); }
 .weight-card-wrap { grid-area: weight; position: relative; min-width: 0; }
 .weight-card-wrap .weight-tile { min-height: 100%; }
 .weight-card-wrap .weight-tile-title { padding-right: 98px; }

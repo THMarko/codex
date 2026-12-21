@@ -7,6 +7,14 @@
 - Az export külön szerver- és tulajdonosi engedélyt igényel. Csak az aktív, jóváhagyott revízió jövőbeli kültéri futóedzéseit küldi az Intervals.icu naptárába, stabil külső azonosítóval. Újrapróbáláskor ugyanazt a külső azonosítót használja. [Intervals.icu exportleírás](https://forum.intervals.icu/t/uploading-planned-workouts-to-intervals-icu/63624)
 - A PWA telepíthető alkalmazáshéjra készült. Az előzőleg betöltött statikus felület megnyitható kapcsolat nélkül. A nyitva maradt hitelesített munkamenet a memóriában lévő tervet és az eszközön tárolt naplót továbbra is megjeleníti. Offline újranyitás után a privát felület online munkamenet-ellenőrzést igényel. A service worker csak buildelt fájlokat gyorsítótáraz.
 
+## Referenciák és megvalósítási döntések
+
+A Product Master Plan v1.0, a System Architecture v1.0, a Complete Specification v1.0 és az Engine 1.0 tervezési jegyzetei adják a termék hátterét. Futástervezésnél az Engine 2.0 az irányadó. A Complete Specification adja a naptár pontos eseményszíneit és az OLED felület alapszíneit. A meglévő React Dashboard elrendezése az első fázis felületi alapja.
+
+Az első fázis HTTP-rétege Cloudflare Pages Functions alatt fut, így a munkamenet és a privát API azonos eredetű. Az üzleti logika külön TypeScript-modul, a tárolás és a tranzakciók Supabase PostgreSQL-ben futnak. A System Architecture v1.0 a szerverfunkciókhoz Supabase Edge Functions környezetet tervez. A végleges éles futtatási helyhez a valós fiókkal mért CPU-terhelést is ellenőrizni kell.
+
+A megadott `THMarko/codex` repository jelenleg nyilvános. A commitolt projektfájlok forráskódot, sémát és szintetikus tesztadatokat tartalmaznak. A saját mérési adatok és a titkok helye a privát Supabase-projekt, illetve a szerver beállításai. Az eredeti termékdokumentumok az elérhető helyi példányokból szolgálnak referenciaként.
+
 ## Helyi teljes környezet
 
 1. A [Supabase útmutató](../supabase/README.md) szerint indíts PostgreSQL 17-es helyi Supabase-t, futtasd a migrációkat és hozd létre a visszaigazolt tulajdonosi fiókot. A tiszta helyi stackhez Docker és Supabase CLI szükséges.

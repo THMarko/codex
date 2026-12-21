@@ -54,8 +54,9 @@
   width: 100%;
   height: clamp(48px, 5.2vw, 66px);
   padding: 4px clamp(2px, .5vw, 7px) 5px;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: #222222;
 }
 .calendar-day .day-number {
   display: grid;
@@ -67,29 +68,32 @@
   line-height: 1;
 }
 .calendar-day[data-outside="true"] { color: #969696; }
-.calendar-day[aria-pressed="true"] { background: #262626; border-color: #ededed; }
-.calendar-day[aria-current="date"] .day-number { color: #101010; background: #fff; font-weight: 700; }
+.calendar-day[aria-pressed="true"] { border-color: #ededed; }
+.calendar-day[aria-current="date"] { color: #000000; background: #ffffff; }
+.calendar-day[aria-current="date"] .day-number { font-weight: 700; }
+.calendar-day[aria-current="date"][aria-pressed="true"] { border-color: #aaaaaa; }
 .calendar-day:focus-visible { outline: 2px dashed #fff; outline-offset: -4px; }
+.calendar-day[aria-current="date"]:focus-visible { outline-color: #000; }
 .month-controls button:focus-visible { outline-offset: -3px; }
 
 .month-calendar [data-sport] { background: #c6c6c6; }
-.month-calendar [data-sport="Run"] { background: #f1a06d; }
-.month-calendar [data-sport="Walk"] { background: #78baef; }
-.month-calendar [data-sport="Hike"] { background: #8bd1a3; }
-.month-calendar [data-sport="Strength training"] { background: #b5a1f1; }
-.month-calendar [data-sport="Folk dance"] { background: #ee80af; }
-.month-calendar [data-sport="Indoor cycling"] { background: #db8373; }
-.month-calendar [data-sport="Indoor swimming"] { background: #64d7dc; }
-.month-calendar [data-sport="Mobility"] { background: #b3d078; }
+.month-calendar [data-sport="Run"] { background: #70aaff; }
+.month-calendar [data-sport="Walk"], .personal-event-marker { background: #75d5ae; }
+.month-calendar [data-sport="Hike"] { background: #acf0bf; }
+.month-calendar [data-sport="Strength training"] { background: #b69af2; }
+.month-calendar [data-sport="Folk dance"] { background: #f4a75c; }
+.month-calendar [data-sport="Indoor cycling"] { background: #b9d478; }
+.month-calendar [data-sport="Indoor swimming"] { background: #76c8ef; }
+.month-calendar [data-sport="Mobility"] { background: #f6d86b; }
 .event-band {
   display: flex;
+  gap: 1px;
   width: 100%;
   height: 5px;
   border-radius: 2px;
   overflow: hidden;
 }
 .event-segment { flex-basis: 0; }
-.personal-event-marker { background: #e7d273; }
 .month-calendar .skipped-event { background-image: repeating-linear-gradient(135deg, transparent 0 3px, #101010 3px 5px); opacity: .72; }
 .calendar-legend {
   display: flex;
@@ -105,7 +109,7 @@
 .legend-swatch { width: 12px; height: 5px; border-radius: 2px; }
 
 @media (hover: hover) {
-  .month-controls button:enabled:hover, .calendar-day:not([aria-pressed="true"]):hover { background: #282828; }
+  .month-controls button:enabled:hover, .calendar-day:not([aria-pressed="true"], [aria-current="date"]):hover { background: #282828; }
 }
 
 @media (max-width: 480px) {
