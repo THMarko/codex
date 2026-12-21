@@ -59,11 +59,10 @@ export class Supabase {
     const timer = setTimeout(() => controller.abort(), 8_000);
     try {
       return await this.fetcher(`${this.base}${path}`, {
-        method, headers, body: payload && JSON.stringify(payload), redirect: 'error', signal: controller.signal,
+        method, headers, body: payload && JSON.stringify(payload), redirect: 'manual', signal: controller.signal,
       });
-    } catch (error) {
-      const category = controller.signal.aborted ? 'DATABASE_TIMEOUT'
-        : error instanceof Error && /illegal invocation/i.test(error.message) ? 'DATABASE_FETCH_INVOCATION' : 'DATABASE_UNAVAILABLE';
+    } catch {
+      const category = controller.signal.aborted ? 'DATABASE_TIMEOUT' : 'DATABASE_UNAVAILABLE';
       throw new ApiError(503, category, 'FORTH could not reach Supabase. Try again shortly.');
     } finally {
       clearTimeout(timer);

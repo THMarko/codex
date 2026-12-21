@@ -33,7 +33,7 @@ test('reads the own-athlete endpoint with Basic Auth, inclusive dates, rate head
     assert.ok(url.searchParams.get('fields').split(',').includes('start_date_local'));
     assert.ok(!url.searchParams.get('fields').split(',').includes('name'));
     assert.equal(request.method, 'GET');
-    assert.equal(request.redirect, 'error');
+    assert.equal(request.redirect, 'manual');
     assert.equal(request.headers.Authorization, `Basic ${btoa(`API_KEY:${key}`)}`);
     return Response.json([activity, {}, { id: 's', source: 'STRAVA', start_date_local: '2028-02-28T04:00:00' }], {
       headers: { 'X-RateLimit-Limit': '2500,5000', 'X-RateLimit-Remaining': '11, 35' },

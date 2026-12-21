@@ -60,8 +60,9 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
 });
 
 test('binds the native fetch receiver before contacting Supabase', async t => {
-  t.mock.method(globalThis, 'fetch', function (url) {
+  t.mock.method(globalThis, 'fetch', function (url, init) {
     assert.equal(this, globalThis);
+    assert.equal(init.redirect, 'manual');
     assert.equal(new URL(url).pathname, '/auth/v1/token');
     return Promise.resolve(new Response(null, { status: 400 }));
   });

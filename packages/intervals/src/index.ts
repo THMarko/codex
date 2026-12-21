@@ -107,7 +107,7 @@ export class IntervalsClient {
     const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
     try {
       const response = await this.#fetch(url, {
-        method: body === undefined ? 'GET' : 'POST', body, signal: controller.signal, redirect: 'error',
+        method: body === undefined ? 'GET' : 'POST', body, signal: controller.signal, redirect: 'manual',
         headers: {
           Authorization: this.#authorization, Accept: 'application/json',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
