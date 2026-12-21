@@ -55,12 +55,18 @@ export class Supabase {
     const headers = new Headers({ apikey: key, Accept: 'application/json' });
     if (payload) headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
     try {
       return await this.fetcher(`${this.base}${path}`, {
-        method, headers, body: payload && JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(8_000),
+        method, headers, body: payload && JSON.stringify(payload), redirect: 'error', signal: controller.signal,
       });
-    } catch {
-      throw new ApiError(503, 'DATABASE_UNAVAILABLE', 'FORTH could not reach Supabase. Try again shortly.');
+    } catch (error) {
+      const category = controller.signal.aborted ? 'DATABASE_TIMEOUT'
+        : error instanceof Error && /illegal invocation/i.test(error.message) ? 'DATABASE_FETCH_INVOCATION' : 'DATABASE_UNAVAILABLE';
+      throw new ApiError(503, category, 'FORTH could not reach Supabase. Try again shortly.');
+    } finally {
+      clearTimeout(timer);
     }
   }
 
