@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createServer } from 'vite';
+
+const vite = await createServer({ configFile: false, appType: 'custom', optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, ws: false, hmr: false, watch: null } });
+after(() => vite.close());
+const { handleApi } = await vite.ssrLoadModule('/apps/backend/src/index.ts');
+const { buildFamiliarWorkout } = await vite.ssrLoadModule('/packages/engine-core/src/workouts.ts');
+
+const origin = 'https://forth.example';
+const owner = 'b0112002-4608-4e13-bec7-e9012a6151fc';
+const revision = '53be8e08-3e46-43f3-8f64-8ea4079a742c';
+const token = 'synthetic-access';
+const env = {
+  SUPABASE_URL: 'https://synthetic.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'synthetic-public',
+  SUPABASE_SERVER_KEY: 'sb_secret_synthetic', FORTH_OWNER_USER_ID: owner,
+  INTERVALS_API_KEY: 'synthetic-provider-key', FORTH_TIME_ZONE: 'UTC',
+};
+
+function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie } = {}) {
+  const headers = new Headers({ Origin: from });
+  if (data) headers.set('Content-Type', 'application/json');
+  if (cookie || authenticated) headers.set('Cookie', cookie || `__Host-forth-access=${token}`);
+  return new Request(origin + '/api/' + path, { method, headers, body: data && JSON.stringify(data) });
+}
+
+function fixture(routes, id = owner) {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    const { origin: upstream, pathname, searchParams } = new URL(url);
+    const headers = new Headers(init.headers);
+    const payload = init.body && JSON.parse(init.body);
+    calls.push({ pathname, payload, headers, searchParams });
+    if (pathname === '/auth/v1/user') {
+      assert.equal(headers.get('Authorization'), `Bearer ${token}`);
+      return Response.json({ id });
+    }
+    if (pathname.startsWith('/rest/v1/')) {
+      assert.equal(headers.get('apikey'), env.SUPABASE_SERVER_KEY);
+      assert.equal(headers.has('Authorization'), false);
+      if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, owner);
+    }
+    if (upstream === 'https://intervals.icu') assert.equal(headers.get('Authorization'), `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`);
+    assert.ok(Object.hasOwn(routes, pathname), `Unexpected request to ${pathname}`);
+    return typeof routes[pathname] === 'function' ? routes[pathname](payload, searchParams) : Response.json(routes[pathname]);
+  };
+  return { calls, fetcher };
+}
+
+test('keeps private data away from unauthorized owners and rejects cross-origin mutations before any network request', async () => {
+  const { calls, fetcher } = fixture({}, revision);
+  let response = await handleApi(request('intervals/sync', { from: 'https://other.example', data: {} }), env, fetcher);
+  assert.equal(response.status, 403);
+  assert.equal(calls.length, 0);
+  response = await handleApi(request('intervals/sync', { data: { userId: revision } }), env, fetcher);
+  assert.equal(response.status, 401);
+  assert.deepEqual(calls.map(call => call.pathname), ['/auth/v1/user']);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+});
+
+test('sets secure HttpOnly cookies for the owner and only returns public session state', async () => {
+  const authResult = { access_token: token, refresh_token: 'synthetic-refresh', expires_in: 3600, user: { id: owner } };
+  const { fetcher } = fixture({ '/auth/v1/token': authResult });
+  const response = await handleApi(request('session', {
+    authenticated: false, data: { email: 'synthetic@example.test', password: 'synthetic-password' },
+  }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { configured: true, authenticated: true, intervalsConfigured: true, exportConfigured: false });
+  const cookies = response.headers.getSetCookie();
+  assert.equal(cookies.length, 2);
+  for (const cookie of cookies) assert.match(cookie, /^__Host-forth-.+; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
+  const renewed = await handleApi(request('session', { method: 'GET', cookie: '__Host-forth-refresh=synthetic-refresh' }), env, fetcher);
+  assert.equal((await renewed.json()).authenticated, true);
+});
+
+test('commits validated Intervals records in one owner-scoped RPC with coverage and quality', async () => {
+  const row = { id: 'synthetic', type: 'Run', start_date_local: '2028-02-29T01:00:00', distance: 2500 };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/begin_intervals_sync': revision,
+    '/api/v1/athlete/0/activities': [row, { ...row }],
+    '/api/v1/athlete/0/wellness': [{ id: '2028-02-29', sleepSecs: 23100 }],
+    '/rest/v1/rpc/complete_intervals_sync': payload => {
+      assert.equal(payload.p_run_id, revision);
+      assert.equal(payload.p_activities.length, 1);
+      assert.equal(payload.p_activities[0].avgHrBpm, null);
+      assert.equal(payload.p_wellness[0].sleepSeconds, 23100);
+      assert.equal(payload.p_quality.activitiesReceived, 2);
+      assert.equal(payload.p_quality.activitiesDuplicates, 1);
+      return Response.json({ activities: 1, wellness: 1 });
+    },
+  });
+  const response = await handleApi(request('intervals/sync', { data: { from: '2028-02-29', toExclusive: '2028-03-01' } }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).activities.quality.duplicates, 1);
+  assert.equal(calls.filter(call => call.pathname.includes('complete_intervals_sync')).length, 1);
+});
+
+test('preserves stored data and forwards retry timing after provider failure without disclosing its body', async () => {
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/begin_intervals_sync': revision,
+    '/api/v1/athlete/0/activities': () => new Response('provider body confidential', { status: 429, headers: { 'Retry-After': '45' } }),
+    '/api/v1/athlete/0/wellness': [],
+    '/rest/v1/rpc/fail_intervals_sync': payload => {
+      assert.equal(payload.p_error_code, 'INTERVALS_RATE_LIMITED');
+      assert.equal(payload.p_retry_after_seconds, 45);
+      return Response.json(null);
+    },
+  });
+  const response = await handleApi(request('intervals/sync', { data: { from: '2028-02-29', toExclusive: '2028-03-01' } }), env, fetcher);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('Retry-After'), '45');
+  assert.doesNotMatch(await response.text(), /confidential|synthetic-provider-key/);
+  assert.equal(calls.some(call => call.pathname.includes('complete_intervals_sync')), false);
+});
+
+test('previews a confirmed routine with Engine 2 and re-evaluates it before atomic approval', async () => {
+  const inputs = {
+    goals: [{ id: 'synthetic-run', sport: 'RUN_OUTDOOR', priority: 5 }],
+    availability: Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, minutes: 35 })),
+    routine: [{ sport: 'RUN_OUTDOOR', count: 2, minutes: 25, warmup: 5, cooldown: 5, maxMeters: 5000 }],
+    weeklyMinutes: 50, confirmed: true, restriction: false, blockedDates: [], recurringDanceWeekdays: [6], danceOverrides: [],
+  };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/activities': [], '/rest/v1/coverage_manifest': [], '/rest/v1/integration_accounts': [], '/rest/v1/plan_revisions': [],
+    '/rest/v1/rpc/publish_initial_plan': payload => {
+      assert.equal(payload.p_revision_id, revision);
+      assert.equal(payload.p_engine_version, '2.0.0');
+      assert.equal(payload.p_expected_last_sync_at, null);
+      assert.ok(payload.p_sessions.length > 0);
+      assert.ok(payload.p_sessions.every(row => row.workout.role === 'EASY'));
+      assert.ok(payload.p_sessions.every(row => new Date(row.localDate).getUTCDay() !== 5));
+      return Response.json({ status: 'published', revisionId: revision });
+    },
+  });
+  const previewResponse = await handleApi(request('plans/preview', { data: { inputs } }), env, fetcher);
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.equal(preview.canApprove, true);
+  const data = { inputs, fingerprint: preview.fingerprint, revisionId: revision };
+  const stale = await handleApi(request('plans/approve', { data: { ...data, inputs: { ...inputs, restriction: true } } }), env, fetcher);
+  assert.equal(stale.status, 409);
+  assert.equal(calls.some(call => call.pathname.includes('publish_initial_plan')), false);
+  const approved = await handleApi(request('plans/approve', { data }), env, fetcher);
+  assert.deepEqual(await approved.json(), { status: 'published', revisionId: revision });
+});
+
+test('exports only claimed approved sessions and records receipts by stable external ID', async () => {
+  const logicalSessionId = owner;
+  const workout = buildFamiliarWorkout({ id: 'example', availableSeconds: 1800, allowDemanding: false,
+    reference: { role: 'EASY', workSeconds: 1200, warmupSeconds: 300, cooldownSeconds: 300, maxSessionM: 5000 } });
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/claim_intervals_export': { status: 'claimed', runId: revision, sessions: [{ logicalSessionId, date: '2028-02-29', workout }] },
+    '/api/v1/athlete/0/events/bulk': (payload, query) => {
+      assert.equal(query.get('upsert'), 'true');
+      assert.equal(payload[0].external_id, `FORTH:${logicalSessionId}`);
+      return Response.json([{ external_id: payload[0].external_id, id: 123 }]);
+    },
+    '/rest/v1/rpc/complete_intervals_export': payload => {
+      assert.deepEqual(payload.p_results, [{ logicalSessionId, externalId: `FORTH:${logicalSessionId}`, eventId: 123 }]);
+      return Response.json({ exported: 1 });
+    },
+  });
+  const data = { revisionId: revision, sessions: [{ malicious: 'ignored' }] };
+  const disabled = await handleApi(request('intervals/export', { data }), env, fetcher);
+  assert.equal(disabled.status, 403);
+  assert.equal(calls.length, 1);
+  const result = await handleApi(request('intervals/export', { data }), { ...env, INTERVALS_EXPORT_ENABLED: 'true' }, fetcher);
+  assert.deepEqual(await result.json(), { status: 'exported', count: 1 });
+});

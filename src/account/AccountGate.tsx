@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { addLocalDays, dateKey } from '../journal';
+import { AccountError, fetchSession, signIn, signOut, syncIntervals, type ImportCounts, type Session, type SyncResult } from './api';
+import './account.css';
+
+type Pending = 'sign-in' | 'sign-out' | 'sync';
+
+function ProfileIcon() {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <circle cx="12" cy="8" r="3.2" />
+    <path d="M5 20v-1.3c0-2.4 3.1-4.5 7-4.5s7 2.1 7 4.5V20" strokeLinecap="round" />
+  </svg>;
+}
+
+function defaultRange() {
+  const now = new Date();
+  return { from: dateKey(addLocalDays(now, -29)), to: dateKey(now) };
+}
+
+function ImportSummary({ label, counts }: { label: string; counts: ImportCounts }) {
+  const { received, rejected, duplicates, conflicts, invalidMetrics, restricted, empty } = counts.quality;
+  return <div>
+    <dt>{label}</dt>
+    <dd>{counts.saved} saved from {received} received</dd>
+    {duplicates > 0 && <dd>{duplicates} {duplicates === 1 ? 'duplicate' : 'duplicates'}</dd>}
+    {conflicts > 0 && <dd>{conflicts} {conflicts === 1 ? 'conflict' : 'conflicts'}</dd>}
+    {rejected > 0 && <dd>{rejected} rejected</dd>}
+    {invalidMetrics > 0 && <dd>{invalidMetrics} invalid {invalidMetrics === 1 ? 'metric' : 'metrics'}</dd>}
+    {restricted > 0 && <dd>{restricted} records limited by the source</dd>}
+    {empty > 0 && <dd>{empty} records without supported measurements</dd>}
+  </div>;
+}
+
+export default function AccountGate({ children }: { children: (accountControls: ReactNode, session: Session) => ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [checking, setChecking] = useState(true);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [error, setError] = useState('');
+  const [synced, setSynced] = useState<SyncResult | null>(null);
+  const [range, setRange] = useState(defaultRange);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const sessionRequest = useRef<AbortController | null>(null);
+  const operation = useRef<Pending | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
+
+  const checkSession = useCallback(async () => {
+    if (operation.current) return;
+    sessionRequest.current?.abort();
+    if (!navigator.onLine) {
+      setChecking(false);
+      return;
+    }
+    const controller = new AbortController();
+    sessionRequest.current = controller;
+    setChecking(true);
+    try {
+      const next = await fetchSession(AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
+      if (!controller.signal.aborted) {
+        setSession(next);
+        if (!next.authenticated) setSynced(null);
+        setError('');
+      }
+    } catch {
+      if (!controller.signal.aborted && navigator.onLine) setSession(null);
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkSession();
+    function onlineAgain() {
+      setOnline(true);
+      void checkSession();
+    }
+    function offline() { setOnline(false); }
+    function visible() {
+      if (document.visibilityState === 'visible') void checkSession();
+    }
+    if ('BroadcastChannel' in window) {
+      channel.current = new BroadcastChannel('forth-account-session');
+      channel.current.onmessage = event => {
+        if (event.data === 'signed-out') {
+          sessionRequest.current?.abort();
+          setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
+          setSynced(null);
+          setChecking(false);
+        } else if (event.data === 'signed-in') {
+          void checkSession();
+        }
+      };
+    }
+    window.addEventListener('online', onlineAgain);
+    window.addEventListener('offline', offline);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener('online', onlineAgain);
+      window.removeEventListener('offline', offline);
+      document.removeEventListener('visibilitychange', visible);
+      sessionRequest.current?.abort();
+      channel.current?.close();
+    };
+  }, [checkSession]);
+
+  async function perform(action: Pending, run: () => Promise<void>) {
+    if (operation.current) return;
+    operation.current = action;
+    sessionRequest.current?.abort();
+    setChecking(false);
+    setPending(action);
+    setError('');
+    try {
+      await run();
+    } catch (problem) {
+      if (problem instanceof AccountError) {
+        if (action === 'sync' && problem.status === 401) {
+          setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
+          setSynced(null);
+          setError('Your session expired. Sign in again to continue.');
+        } else {
+          const wait = problem.retryAfter && /^\d+$/.test(problem.retryAfter)
+            ? ` Try again in ${problem.retryAfter} seconds.`
+            : '';
+          setError(problem.message + wait);
+        }
+      } else {
+        setError('The request could not be completed. Check your connection and try again.');
+      }
+    } finally {
+      operation.current = null;
+      setPending(null);
+    }
+  }
+
+  function submitCredentials(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    void perform('sign-in', async () => {
+      const next = await signIn(String(fields.get('email') ?? '').trim(), String(fields.get('password') ?? ''));
+      form.reset();
+      setSession(next);
+      if (next.authenticated) channel.current?.postMessage('signed-in');
+    });
+  }
+
+  function submitSync(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const start = Date.parse(range.from);
+    const end = Date.parse(range.to);
+    const dayMs = 86_400_000;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start >= 90 * dayMs) {
+      setError('Choose a date range of up to 90 days.');
+      return;
+    }
+    void perform('sync', async () => {
+      setSynced(null);
+      setSynced(await syncIntervals(range.from, new Date(end + dayMs).toISOString().slice(0, 10)));
+    });
+  }
+
+  function logOut() {
+    void perform('sign-out', async () => {
+      let warning = '';
+      try {
+        await signOut();
+      } catch (problem) {
+        if (!(problem instanceof AccountError) || problem.code !== 'REMOTE_SIGN_OUT_FAILED') throw problem;
+        warning = problem.message;
+      }
+      dialog.current?.close();
+      setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
+      setSynced(null);
+      setError(warning);
+      channel.current?.postMessage('signed-out');
+    });
+  }
+
+  const standalone = import.meta.env.DEV && session?.configured === false;
+  if (!session?.authenticated && !standalone) {
+    return <main className="account-entry">
+      <div className="brand account-wordmark" aria-label="FORTH">for<span>th</span></div>
+      <section className="card account-card" aria-labelledby="account-title">
+        <h1 id="account-title">{session?.configured ? 'Sign in to FORTH' : 'FORTH account'}</h1>
+        {!online && <p role="status">You’re offline. Reconnect to open your dashboard.</p>}
+        {online && !session && checking && <p role="status">Checking your session…</p>}
+        {online && !session && !checking && <p role="status">The account service could not be reached.</p>}
+        {online && session?.configured === false && <p role="status">The FORTH account service needs to be configured.</p>}
+        {session?.configured
+          ? <form className="account-form" onSubmit={submitCredentials}>
+              <label>Email<input name="email" type="email" autoComplete="username" maxLength={254} required disabled={!online || !!pending} /></label>
+              <label>Password<input name="password" type="password" autoComplete="current-password" maxLength={256} required disabled={!online || !!pending} /></label>
+              <button type="submit" disabled={!online || !!pending}>{pending === 'sign-in' ? 'Signing in…' : 'Sign in'}</button>
+            </form>
+          : online && !checking && <button className="account-action" type="button" onClick={() => void checkSession()}>Try again</button>}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    </main>;
+  }
+
+  return children(<>
+    {!online && <span className="account-offline" role="status">Offline</span>}
+    <button className="profile-trigger" type="button" onClick={() => {
+      setError('');
+      dialog.current?.showModal();
+    }} aria-label="Profile and settings" aria-haspopup="dialog">
+      <ProfileIcon />
+    </button>
+    <dialog className="weight-dialog account-dialog" ref={dialog} aria-labelledby="profile-title">
+      <div className="tile-heading">
+        <h2 id="profile-title">Profile &amp; settings</h2>
+        <button type="button" className="account-close" onClick={() => dialog.current?.close()}>Close</button>
+      </div>
+      {!online && <p role="status">You’re offline. Sync and sign-out require a connection.</p>}
+      {standalone && <p>Local workspace. Account and sync are available through Pages Functions.</p>}
+      <section aria-labelledby="intervals-title">
+        <h3 id="intervals-title">Intervals.icu</h3>
+        <p>Import workout history and wellness records.</p>
+        {session?.intervalsConfigured ? <form className="account-form" onSubmit={submitSync}>
+          <div className="sync-range">
+            <label>From<input type="date" min="1900-01-01" max={range.to} value={range.from} required
+              onChange={event => setRange(current => ({ ...current, from: event.target.value }))} disabled={!!pending} /></label>
+            <label>Through<input type="date" min={range.from} max={dateKey(new Date())} value={range.to} required
+              onChange={event => setRange(current => ({ ...current, to: event.target.value }))} disabled={!!pending} /></label>
+          </div>
+          <button type="submit" disabled={!online || !!pending}>{pending === 'sync' ? 'Syncing…' : 'Sync now'}</button>
+        </form> : <p>Connection pending server setup.</p>}
+        {synced && <dl className="sync-result" aria-live="polite">
+          <ImportSummary label="Workouts" counts={synced.activities} />
+          <ImportSummary label="Wellness" counts={synced.wellness} />
+        </dl>}
+      </section>
+      {error && <p role="alert">{error}</p>}
+      {session?.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}
+        onClick={logOut}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</button>}
+    </dialog>
+  </>, session);
+}

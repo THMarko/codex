@@ -1,0 +1,44 @@
+.account-entry { width: min(100% - 28px, 30rem); padding-top: max(42px, env(safe-area-inset-top)); }
+.account-wordmark { margin-bottom: 24px; }
+.account-card { display: grid; gap: 18px; }
+.account-card h1 { font-size: clamp(30px, 7vw, 45px); }
+.account-card p, .account-dialog p { color: var(--muted); line-height: 1.45; }
+.account-card [role=alert], .account-dialog [role=alert] { color: #ffd39a; }
+.account-form { display: grid; gap: 12px; }
+.account-form label { display: block; min-width: 0; color: var(--muted); font-size: 13px; }
+.account-form input {
+  display: block; width: 100%; min-width: 0; min-height: 44px; padding: 9px 10px; margin-top: 5px;
+  border: 1px solid #444; border-radius: 10px; background: #191919; color: white; font-size: 16px;
+}
+.account-form button, .account-action {
+  justify-self: start; min-height: 44px; border: 1px solid #494949; border-radius: 11px;
+  padding-inline: 15px; font-size: 14px; font-weight: 650;
+}
+.account-form button { background: #fafafa; color: #111; }
+.account-dialog .account-form { margin-top: 14px; gap: 12px; }
+.account-dialog section { margin: 18px 0; padding-block: 12px; border-block: 1px solid var(--line); }
+.account-dialog h3 { margin: 0 0 7px; font-size: 15px; }
+.account-dialog p + p, .account-dialog [role=alert] + .account-action { margin-top: 10px; }
+.account-dialog .tile-heading { gap: 8px; flex-wrap: wrap; }
+.account-close { min-height: 44px; color: var(--muted); font-size: 14px; text-decoration: underline; }
+.sync-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sync-result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px; }
+.sync-result dt { font-weight: 650; }
+.sync-result dd { margin: 5px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.masthead-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.profile-trigger {
+  display: grid; place-items: center; flex: none; min-height: 44px; min-width: 44px;
+  padding: 0; border: 1px solid #444; border-radius: 13px; background: #191919;
+}
+.account-offline { color: var(--muted); font-size: 12px; }
+@media (max-width: 1160px) {
+  .masthead-controls > .date-control > span { display: none; }
+}
+@media (max-width: 430px) {
+  .masthead .page-name { display: none; }
+  .masthead-controls { gap: 5px; }
+  .masthead-controls .date-control input { padding-inline: 5px; }
+}
+@media (hover: hover) {
+  .profile-trigger:hover, .account-action:hover { background: #292929; }
+}

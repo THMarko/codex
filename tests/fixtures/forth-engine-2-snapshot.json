@@ -1,0 +1,36 @@
+{
+  "userId": "synthetic-runner",
+  "localToday": "2026-12-20",
+  "cutoff": "2026-12-20T18:00:00Z",
+  "profile": {
+    "mode": "GUIDED",
+    "horizonDays": 28,
+    "availability": [
+      { "weekday": 3, "minutes": 45 },
+      { "weekday": 4, "minutes": 45 },
+      { "weekday": 5, "minutes": 45 },
+      { "weekday": 7, "minutes": 35 }
+    ],
+    "routine": {
+      "id": "synthetic-routine-v1",
+      "sessions": [
+        { "id": "familiar-easy", "countPerWeek": 2, "reference": {
+          "role": "EASY", "warmupSeconds": 300, "workSeconds": 1200, "cooldownSeconds": 300,
+          "maxSessionM": 5000
+        } },
+        { "id": "familiar-mobility", "countPerWeek": 1, "reference": {
+          "role": "SUPPORT", "sport": "MOBILITY", "durationSeconds": 600
+        } }
+      ],
+      "caps": { "rolling": { "totalS": 4500, "runM": 10000 }, "maxRunsIn7Days": 2, "maxRunM": 5000 }
+    }
+  },
+  "goals": [
+    { "id": "endurance", "sport": "RUN_OUTDOOR", "kind": "DEVELOPMENT", "priority": 5,
+      "focusWeights": { "ENDURANCE": 1 } },
+    { "id": "efficiency", "sport": "RUN_OUTDOOR", "kind": "DEVELOPMENT", "priority": 4,
+      "focusWeights": { "RUN_EFFICIENCY": 1 } },
+    { "id": "movement", "sport": "MOBILITY", "kind": "MAINTENANCE", "priority": 2 }
+  ],
+  "calendar": { "recurringDanceWeekdays": [4] }
+}
