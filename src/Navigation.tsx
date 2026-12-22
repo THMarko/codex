@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { attachNavigationGesture } from './ui/navigationGesture';
+import { completionFeedback } from './ui/motion';
 import './navigation.css';
 
 const items = [
@@ -47,18 +49,51 @@ type NavigationProps = {
   onNavigate: (view: View) => void;
 };
 
+function TabContents({ name, icon }: { name: View; icon: ReactNode }) {
+  return <>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+      strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {icon}
+    </svg>
+    <span>{name}</span>
+  </>;
+}
+
 export default function Navigation({ active, onNavigate }: NavigationProps) {
+  const index = views.indexOf(active);
+  const track = useRef<HTMLDivElement>(null);
+  const control = useRef<ReturnType<typeof attachNavigationGesture>>(null);
+  const route = useRef({ active, index, onNavigate });
+
+  useLayoutEffect(() => {
+    route.current = { active, index, onNavigate };
+    control.current?.setActive(index);
+  }, [active, index, onNavigate]);
+
+  function activate(next: View) {
+    if (next === route.current.active) return;
+    completionFeedback();
+    route.current.onNavigate(next);
+  }
+
+  useLayoutEffect(() => {
+    if (!track.current) return;
+    const navigation = attachNavigationGesture(track.current, route.current.index, index => activate(views[index]));
+    control.current = navigation;
+    return () => {
+      navigation.dispose();
+      control.current = null;
+    };
+  }, []);
+
   return <nav className="app-nav" aria-label="Main navigation">
-    <div className="app-nav-track" style={{ '--tab-count': views.length, '--tab-active': views.indexOf(active) } as CSSProperties}>
+    <div ref={track} className="app-nav-track" style={{ '--tab-count': views.length, '--tab-active': index } as CSSProperties}>
       <span className="app-nav-selection" aria-hidden="true" />
       {items.map(({ name, icon }) =>
         <button key={name} type="button" className="app-nav-item"
-          aria-current={active === name ? 'page' : undefined} onClick={() => onNavigate(name)}>
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-            strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-            {icon}
-          </svg>
-          <span>{name}</span>
+          aria-current={active === name ? 'page' : undefined} onClick={() => activate(name)}>
+          <span className="app-nav-content"><TabContents name={name} icon={icon} /></span>
+          <span className="app-nav-highlight" aria-hidden="true"><TabContents name={name} icon={icon} /></span>
         </button>)}
     </div>
   </nav>;
