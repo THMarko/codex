@@ -1,7 +1,7 @@
 import { compileWorkout, flattenWorkout, type Workout } from '../../engine-core/src/workouts';
 import { IntervalsError, isDay } from './contract';
 
-export type IntervalsPlannedWorkout = { logicalSessionId: string; date: string; workout: Workout };
+export type IntervalsPlannedWorkout = { logicalSessionId: string; date: string; workout: Workout; title?: string };
 
 const providerSport = {
   RUN_OUTDOOR: 'Run', BIKE_INDOOR: 'Ride', WALK: 'Walk', HIKE: 'Hike',
@@ -73,7 +73,7 @@ export function compileIntervalsWorkout(input: IntervalsPlannedWorkout) {
       ...(workout.sport === 'BIKE_INDOOR' ? { indoor: true } : {}),
       start_date_local: `${date}T00:00:00`,
       external_id: `FORTH:${logicalSessionId}`,
-      name: `FORTH ${title}`,
+      name: `FORTH ${input.title?.trim() || title}`,
       description: [...capNotes, '', ...stepLines].join('\n'),
     };
   } catch {

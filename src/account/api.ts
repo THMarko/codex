@@ -117,3 +117,27 @@ function validCounts(value: ImportCounts | undefined): value is ImportCounts {
   return [value.saved, received, rejected, duplicates, conflicts, invalidMetrics, restricted, empty]
     .every(count => Number.isSafeInteger(count) && count >= 0);
 }
+
+export type IntervalsStatus = {
+  lastSyncAt: string | null; enabled: boolean; exportEnabled: boolean;
+  calendar: { pending: number; failed: number } | null;
+};
+
+export async function fetchIntervalsStatus(signal: AbortSignal): Promise<IntervalsStatus> {
+  return readResult(await request('/api/intervals/status', { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) }));
+}
+
+export async function requestIntervalsRefresh(force: boolean, signal: AbortSignal): Promise<{
+  state: 'current' | 'refreshed' | 'deferred' | 'disabled'; lastSyncAt: string | null;
+}> {
+  return readResult(await request('/api/intervals/refresh', {
+    method: 'POST', body: JSON.stringify({ force }), signal: AbortSignal.any([signal, AbortSignal.timeout(50_000)]),
+  }));
+}
+
+export async function workoutRequest<T>(path: string, data?: object, signal?: AbortSignal): Promise<T> {
+  return readResult(await request('/api/' + path, {
+    method: data ? 'POST' : 'GET', body: data ? JSON.stringify(data) : undefined,
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+  }));
+}

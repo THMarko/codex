@@ -1,5 +1,6 @@
-import { IntervalsError, isObject, rangeQuery, type DateRange } from './contract';
+import { IntervalsError, isDay, isObject, rangeQuery, type DateRange } from './contract';
 import { normalizeActivities, normalizeWellness } from './normalize';
+import { normalizeDetail } from './detail';
 import { compileIntervalsWorkout, type IntervalsPlannedWorkout } from './workout';
 
 export { IntervalsError, type DateRange, type IntervalsErrorCode } from './contract';
@@ -9,15 +10,16 @@ export { compileIntervalsWorkout, type IntervalsPlannedWorkout } from './workout
 type LimitWindow = { window15m: number; daily: number };
 export type RateLimit = { limit: LimitWindow | null; remaining: LimitWindow | null; retryAfterSeconds: number | null };
 
-const baseUrl = 'https://intervals.icu/api/v1/athlete/0/';
+const baseUrl = 'https://intervals.icu/api/v1/';
 const maxResponseBytes = 4 * 1024 * 1024;
 const maxRows = 5000;
 const maxWorkouts = 20;
 const activityFields = [
   'id', 'source', '_note', 'type', 'trainer', 'pool_length', 'start_date_local', 'start_date', 'distance',
   'moving_time', 'elapsed_time', 'average_heartrate', 'total_elevation_gain',
+  'paired_event_id', 'icu_training_load', 'stream_types',
 ].join(',');
-const wellnessFields = ['id', 'sleepSecs', 'restingHR', 'hrv', 'weight', 'bodyFat', 'kcalConsumed'].join(',');
+const wellnessFields = ['id', 'sleepSecs', 'restingHR', 'hrv', 'weight', 'bodyFat', 'kcalConsumed', 'steps'].join(',');
 
 function readLimit(value: string | null): LimitWindow | null {
   if (!value || !/^\d+,\s*\d+$/.test(value)) return null;
@@ -41,7 +43,7 @@ function readRateLimit(headers: Headers): RateLimit {
   };
 }
 
-async function readRows(response: Response): Promise<unknown[]> {
+async function readJson(response: Response): Promise<unknown> {
   if (Number(response.headers.get('Content-Length')) > maxResponseBytes || !response.body) {
     void response.body?.cancel().catch(() => {});
     throw new IntervalsError('INVALID_RESPONSE', response.status);
@@ -71,7 +73,6 @@ async function readRows(response: Response): Promise<unknown[]> {
   } catch {
     throw new IntervalsError('INVALID_RESPONSE', response.status);
   }
-  if (!Array.isArray(parsed) || parsed.length > maxRows) throw new IntervalsError('INVALID_RESPONSE', response.status);
   return parsed;
 }
 
@@ -81,6 +82,16 @@ function statusError(status: number, retryAfterSeconds: number | null) {
   if (status === 429) return new IntervalsError('RATE_LIMITED', status, retryAfterSeconds);
   if (status >= 500) return new IntervalsError('UNAVAILABLE', status, retryAfterSeconds);
   return new IntervalsError('UPSTREAM_REJECTED', status);
+}
+
+function sourcePath(id: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new IntervalsError('INVALID_INPUT');
+  return encodeURIComponent(id);
+}
+
+function eventPath(id: number) {
+  if (!Number.isSafeInteger(id) || id < 1) throw new IntervalsError('INVALID_INPUT');
+  return 'athlete/0/events/' + id;
 }
 
 type ClientOptions = { apiKey?: string; fetch?: typeof fetch; timeoutMs?: number };
@@ -100,14 +111,14 @@ export class IntervalsClient {
     this.#timeoutMs = timeoutMs;
   }
 
-  async #request(path: 'activities' | 'wellness' | 'events/bulk', query: URLSearchParams, body?: string) {
+  async #json(path: string, query: URLSearchParams, method = 'GET', body?: string) {
     const url = new URL(path, baseUrl);
     url.search = query.toString();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
     try {
       const response = await this.#fetch(url, {
-        method: body === undefined ? 'GET' : 'POST', body, signal: controller.signal, redirect: 'manual',
+        method, body, signal: controller.signal, redirect: 'manual',
         headers: {
           Authorization: this.#authorization, Accept: 'application/json',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -118,7 +129,8 @@ export class IntervalsClient {
         void response.body?.cancel().catch(() => {});
         throw statusError(response.status, rateLimit.retryAfterSeconds);
       }
-      return { rows: await readRows(response), rateLimit };
+      if (method === 'DELETE') await response.body?.cancel();
+      return { value: response.status === 204 || method === 'DELETE' ? null : await readJson(response), rateLimit };
     } catch (error) {
       if (error instanceof IntervalsError) throw error;
       throw new IntervalsError(controller.signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE');
@@ -127,17 +139,80 @@ export class IntervalsClient {
     }
   }
 
+  async #rows(path: string, query: URLSearchParams, method = 'GET', body?: string) {
+    const { value, rateLimit } = await this.#json(path, query, method, body);
+    if (!Array.isArray(value) || value.length > maxRows) throw new IntervalsError('INVALID_RESPONSE');
+    return { rows: value, rateLimit };
+  }
+
+  async activityExists(id: string) {
+    try {
+      const { value } = await this.#json('activity/' + sourcePath(id), new URLSearchParams());
+      if (!isObject(value) || value.id !== id || value._note) throw new IntervalsError('INVALID_RESPONSE');
+      return true;
+    } catch (error) {
+      if (error instanceof IntervalsError && error.upstreamStatus === 404) return false;
+      throw error;
+    }
+  }
+
+  async getActivityDetail(id: string) {
+    const path = 'activity/' + sourcePath(id);
+    function optional(error: unknown) {
+      if (error instanceof IntervalsError && error.upstreamStatus === 404) return null;
+      throw error;
+    }
+    const [streams, intervals] = await Promise.all([
+      this.#rows(path + '/streams', new URLSearchParams()).catch(optional),
+      this.#json(path + '/intervals', new URLSearchParams({ fields: 'icu_intervals' })).catch(optional),
+    ]);
+    if (intervals && !isObject(intervals.value)) throw new IntervalsError('INVALID_RESPONSE');
+    return normalizeDetail(streams?.rows ?? [], intervals && isObject(intervals.value) ? intervals.value.icu_intervals : null);
+  }
+
+  async getEvent(id: number) {
+    const path = eventPath(id);
+    try {
+      const { value } = await this.#json(path, new URLSearchParams({ fields: 'id,external_id' }));
+      if (!isObject(value) || value.id !== id) throw new IntervalsError('INVALID_RESPONSE');
+      return value;
+    } catch (error) {
+      if (error instanceof IntervalsError && error.upstreamStatus === 404) return null;
+      throw error;
+    }
+  }
+
+  async findEvent(externalId: string, from: string, to: string) {
+    if (!isDay(from) || !isDay(to) || from > to) throw new IntervalsError('INVALID_INPUT');
+    const { rows } = await this.#rows('athlete/0/events', new URLSearchParams({
+      oldest: from, newest: to, category: 'WORKOUT', fields: 'id,external_id',
+    }));
+    const matching = rows.filter(row => isObject(row) && row.external_id === externalId);
+    if (matching.length > 1) throw new IntervalsError('INVALID_RESPONSE');
+    const id = (matching[0] as { id?: unknown } | undefined)?.id;
+    if (id === undefined) return null;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw new IntervalsError('INVALID_RESPONSE');
+    return id;
+  }
+
+  async cancelEvent(id: number, expectedExternalId: string) {
+    const event = await this.getEvent(id);
+    if (!event) return;
+    if (event.external_id !== expectedExternalId) throw new IntervalsError('RESTRICTED');
+    await this.#json(eventPath(id), new URLSearchParams(), 'DELETE');
+  }
+
   async getActivities(range: DateRange) {
     const query = rangeQuery(range);
     query.set('fields', activityFields);
-    const { rows, rateLimit } = await this.#request('activities', query);
+    const { rows, rateLimit } = await this.#rows('athlete/0/activities', query);
     return { ...normalizeActivities(rows, range), rateLimit };
   }
 
   async getWellness(range: DateRange) {
     const query = rangeQuery(range);
     query.set('fields', wellnessFields);
-    const { rows, rateLimit } = await this.#request('wellness', query);
+    const { rows, rateLimit } = await this.#rows('athlete/0/wellness', query);
     return { ...normalizeWellness(rows, range), rateLimit };
   }
 
@@ -148,7 +223,7 @@ export class IntervalsClient {
     const payload = Array.from(sessions, compileIntervalsWorkout);
     const expected = new Set(payload.map(event => event.external_id));
     if (expected.size !== payload.length) throw new IntervalsError('INVALID_INPUT');
-    const { rows, rateLimit } = await this.#request('events/bulk', new URLSearchParams({ upsert: 'true' }), JSON.stringify(payload));
+    const { rows, rateLimit } = await this.#rows('athlete/0/events/bulk', new URLSearchParams({ upsert: 'true' }), 'POST', JSON.stringify(payload));
     const byExternalId = new Map<string, number>();
     const eventIds = new Set<number>();
     for (const row of rows) {

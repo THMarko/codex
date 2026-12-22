@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
-import type { ImportedWeight, ImportedWorkout } from '../../apps/backend/src/intervals';
+import { useEffect, useMemo, useState } from 'react';
+import type { ImportedBodyFat, ImportedWeight, ImportedWorkout } from '../../apps/backend/src/intervals';
 import { historyStart } from '../../packages/intervals/src/historyRange';
 
 export const intervalsHistoryChanged = 'forth-intervals-history-changed';
-const empty = { workouts: [], weights: [] };
-type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[] };
+const empty = { workouts: [], weights: [], bodyFat: [] };
+type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[]; bodyFat?: ImportedBodyFat[] };
 
 function readCache(key: string): History | null {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') as History | null; }
@@ -34,7 +34,7 @@ export function useIntervalsHistory(userId: string | null, today: string) {
           throw new Error('Unexpected history');
         }
         if (controller.signal.aborted) return;
-        setHistory(value);
+        setHistory(previous => JSON.stringify(previous) === JSON.stringify(value) ? previous : value);
         setFailed(false);
         try { localStorage.setItem(cacheKey, JSON.stringify(value)); } catch { /* The live response is still usable. */ }
       } catch {
@@ -55,11 +55,12 @@ export function useIntervalsHistory(userId: string | null, today: string) {
       window.removeEventListener('online', refresh);
     };
   }, [cacheKey, userId, today]);
-  if (!history || history.userId !== userId) return { ...empty, failed };
-  const oldest = historyStart(today);
-  return {
-    workouts: history.workouts.filter(row => row.local_date >= oldest && row.local_date <= today),
-    weights: history.weights.filter(row => row.local_date >= oldest && row.local_date <= today),
-    failed,
-  };
+  const data = useMemo(() => {
+    if (!history || history.userId !== userId) return empty;
+    const oldest = historyStart(today);
+    const withinWindow = (row: { local_date: string }) => row.local_date >= oldest && row.local_date <= today;
+    return { workouts: history.workouts.filter(withinWindow), weights: history.weights.filter(withinWindow),
+      bodyFat: (history.bodyFat ?? []).filter(withinWindow) };
+  }, [history, today, userId]);
+  return { ...data, failed };
 }

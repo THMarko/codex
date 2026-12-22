@@ -14,6 +14,9 @@ export type IntervalActivity = {
   elapsedS: number | null;
   avgHrBpm: number | null;
   ascentM: number | null;
+  trainingLoad?: number;
+  pairedEventId?: number;
+  streamTypes?: string[];
 };
 
 export type IntervalWellness = {
@@ -23,6 +26,7 @@ export type IntervalWellness = {
   hrvMs: number | null;
   weightKg: number | null;
   bodyFatPercent: number | null;
+  steps?: number;
   caloriesConsumedKcal: number | null;
 };
 
@@ -113,6 +117,12 @@ function readActivity(row: Record<string, unknown>, range: DateRange, quality: D
     distanceM: metric(row.distance, quality, nonnegative),
     avgHrBpm: metric(row.average_heartrate, quality, positive),
     ascentM: metric(row.total_elevation_gain, quality, nonnegative),
+    ...(typeof row.icu_training_load === 'number' && Number.isFinite(row.icu_training_load) && row.icu_training_load >= 0
+      ? { trainingLoad: row.icu_training_load } : {}),
+    ...(typeof row.paired_event_id === 'number' && Number.isSafeInteger(row.paired_event_id) && row.paired_event_id > 0
+      ? { pairedEventId: row.paired_event_id } : {}),
+    ...(Array.isArray(row.stream_types) ? { streamTypes: [...new Set(row.stream_types.filter((type): type is string =>
+      typeof type === 'string' && /^[a-z0-9_]{1,64}$/i.test(type)))].sort().slice(0, 80) } : {}),
   } };
 }
 
@@ -127,8 +137,9 @@ function readWellness(row: Record<string, unknown>, range: DateRange, quality: D
     bodyFatPercent: metric(row.bodyFat, quality, n => n > 0 && n <= 100),
     caloriesConsumedKcal: metric(row.kcalConsumed, quality, nonnegative),
   };
-  if (Object.values(values).every(value => value === null)) return 'EMPTY';
-  return { id: day, record: { localDate: day, ...values } };
+  const steps = metric(row.steps, quality, n => seconds(n) && n <= 2_147_483_647);
+  if (Object.values(values).every(value => value === null) && steps === null) return 'EMPTY';
+  return { id: day, record: { localDate: day, ...values, ...(steps === null ? {} : { steps }) } };
 }
 
 function normalize<T extends { localDate: string }>(rows: readonly unknown[], range: DateRange,

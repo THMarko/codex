@@ -37,7 +37,7 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
-    if (pathname.startsWith('/rest/v1/rpc/forth_')) {
+    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
@@ -76,8 +76,8 @@ test('returns annual imported history and weight only for the signed-in owner', 
     '/rest/v1/daily_wellness': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);
       assert.equal(query.get('provider'), 'eq.intervals_icu');
-      assert.equal(query.get('weight_kg'), 'not.is.null');
-      return Response.json([{ local_date: '2024-02-29', weight_kg: 70 }]);
+      assert.equal(query.get('or'), '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
+      return Response.json([{ local_date: '2024-02-29', weight_kg: 70, body_fat_percent: 20 }]);
     },
   });
   const path = 'intervals/history?through=2024-02-29';
@@ -89,6 +89,7 @@ test('returns annual imported history and weight only for the signed-in owner', 
   assert.deepEqual(await response.json(), {
     userId: owner, workouts: [{ id: revision, local_date: '2024-02-29', sport: 'WALK' }],
     weights: [{ local_date: '2024-02-29', weight_kg: 70 }],
+    bodyFat: [{ local_date: '2024-02-29', body_fat_percent: 20 }],
   });
 });
 
@@ -162,7 +163,8 @@ test('imports an annual range in two provider requests and commits deduplicated 
     '/rest/v1/rpc/begin_intervals_sync': revision,
     '/api/v1/athlete/0/activities': [row, { ...row }],
     '/api/v1/athlete/0/wellness': [{ id: '2028-02-29', sleepSecs: 23100, weight: 72.6 }],
-    '/rest/v1/rpc/complete_intervals_sync': payload => {
+    '/rest/v1/activities': [],
+    '/rest/v1/rpc/forth_finish_intervals_refresh': payload => {
       assert.equal(payload.p_run_id, revision);
       assert.equal(payload.p_activities.length, 1);
       assert.equal(payload.p_activities[0].avgHrBpm, null);
@@ -176,7 +178,7 @@ test('imports an annual range in two provider requests and commits deduplicated 
   const response = await handleApi(request('intervals/sync', { data: { from: '2027-03-01', toExclusive: '2028-03-01' } }), env, fetcher);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).activities.quality.duplicates, 1);
-  assert.equal(calls.filter(call => call.pathname.includes('complete_intervals_sync')).length, 1);
+  assert.equal(calls.filter(call => call.pathname.includes('forth_finish_intervals_refresh')).length, 1);
   const providerCalls = calls.filter(call => call.pathname.startsWith('/api/v1/'));
   assert.equal(providerCalls.length, 2);
   for (const call of providerCalls) {
@@ -200,7 +202,7 @@ test('preserves stored data and forwards retry timing after provider failure wit
   assert.equal(response.status, 429);
   assert.equal(response.headers.get('Retry-After'), '45');
   assert.doesNotMatch(await response.text(), /confidential|synthetic-provider-key/);
-  assert.equal(calls.some(call => call.pathname.includes('complete_intervals_sync')), false);
+  assert.equal(calls.some(call => call.pathname.includes('forth_finish_intervals_refresh')), false);
 });
 
 test('previews a confirmed routine with Engine 2 and re-evaluates it before atomic approval', async () => {
@@ -256,4 +258,84 @@ test('exports only claimed approved sessions and records receipts by stable exte
   assert.equal(calls.length, 1);
   const result = await handleApi(request('intervals/export', { data }), { ...env, INTERVALS_EXPORT_ENABLED: 'true' }, fetcher);
   assert.deepEqual(await result.json(), { status: 'exported', count: 1 });
+});
+
+test('background refresh skips current imports and uses a two-week overlap after an annual baseline', async () => {
+  const current = fixture({
+    '/rest/v1/integration_accounts': [{ state: 'enabled', last_sync_at: new Date().toISOString(), retry_after: null }],
+  });
+  let response = await handleApi(request('intervals/refresh', { data: {} }), env, current.fetcher);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).state, 'current');
+  assert.equal(current.calls.some(call => call.pathname.startsWith('/api/v1/')), false);
+
+  const annual = fixture({
+    '/rest/v1/integration_accounts': [{ state: 'enabled', last_sync_at: new Date(Date.now() - 1_800_000).toISOString() }],
+    '/rest/v1/coverage_manifest': [{ oldest: '2025-12-23' }],
+    '/rest/v1/rpc/begin_intervals_sync': body => {
+      assert.equal((Date.parse(body.p_newest) - Date.parse(body.p_oldest)) / 86_400_000, 14);
+      return Response.json(revision);
+    },
+    '/api/v1/athlete/0/activities': [],
+    '/api/v1/athlete/0/wellness': [],
+    '/rest/v1/activities': [],
+    '/rest/v1/rpc/forth_finish_intervals_refresh': { activities: 0, wellness: 0 },
+  });
+  response = await handleApi(request('intervals/refresh', { data: {} }), env, annual.fetcher);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).state, 'refreshed');
+});
+
+test('retains a missing activity until its direct provider lookup confirms the deletion', async () => {
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/begin_intervals_sync': revision,
+    '/api/v1/athlete/0/activities': [],
+    '/api/v1/athlete/0/wellness': [],
+    '/rest/v1/activities': [
+      { id: owner, activity_sources: [{ source_id: 'removed' }, { source_id: 'moved' }, { source_id: 'limited' }] },
+    ],
+    '/api/v1/activity/removed': () => new Response(null, { status: 404 }),
+    '/api/v1/activity/moved': { id: 'moved' },
+    '/api/v1/activity/limited': () => new Response(null, { status: 403 }),
+    '/rest/v1/rpc/forth_finish_intervals_refresh': body => {
+      assert.deepEqual(body.p_deleted, ['removed']);
+      return Response.json({ activities: 0, wellness: 0 });
+    },
+  });
+  assert.equal((await handleApi(request('intervals/sync', {
+    data: { from: '2026-07-01', toExclusive: '2026-07-03' },
+  }), env, fetcher)).status, 200);
+});
+
+test('serves a versioned detail cache only after resolving the current owner and activity', async () => {
+  const payload = { streams: [{ type: 'time', samples: [0, 5] }], intervals: [] };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/activities': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.equal(query.get('activity_sources.provider_deleted_at'), 'is.null');
+      return Response.json([{ id: revision, version: 3, activity_sources: [{ source_id: 'fixture' }] }]);
+    },
+    '/rest/v1/intervals_activity_details': [{ activity_version: 3, payload, fetched_at: new Date().toISOString() }],
+  });
+  const response = await handleApi(request('intervals/detail', { data: { id: revision } }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { activityId: revision, detail: payload });
+  assert.equal(calls.some(call => call.pathname.startsWith('/api/v1/')), false);
+});
+
+test('a changed approved workout keeps the logical workout ID and scopes the new revision to the owner', async () => {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'UTC', dateStyle: 'short' }).format(new Date());
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_change_plan_session': body => {
+      assert.equal(body.p_session_id, revision);
+      assert.equal(body.p_day, day);
+      assert.equal(body.p_title, 'Updated title');
+      return Response.json('changed');
+    },
+  });
+  const response = await handleApi(request('plans/session', { data: {
+    revisionId: revision, sessionId: revision, mutationId: owner, day, title: 'Updated title', cancel: false,
+  } }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).revisionId, owner);
 });

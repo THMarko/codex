@@ -2,6 +2,7 @@ import { compileIntervalsWorkout, IntervalsClient, IntervalsError, type Interval
 import { ApiError, calendarDay, uuid } from './http';
 import { historyStart, maxHistoryDays } from '../../../packages/intervals/src/historyRange';
 import { Supabase } from './supabase';
+import type { ActivityDetail } from '../../../packages/intervals/src/detail';
 
 export function integrationError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
@@ -26,7 +27,13 @@ export async function importIntervals(db: Supabase, client: IntervalsClient, { f
   if (!runId) throw new ApiError(429, 'SYNC_BUSY', 'A sync is in progress or recently completed. Try again shortly.', 30);
   try {
     const [activities, wellness] = await Promise.all([client.getActivities({ from, toExclusive }), client.getWellness({ from, toExclusive })]);
-    const saved = await db.rpc<{ activities: number; wellness: number }>('complete_intervals_sync', {
+    const complete = [activities.quality, wellness.quality].every(q =>
+      q.rejected === 0 && q.conflicts === 0 && q.restricted === 0 && q.invalidMetrics === 0);
+    const deleted = complete
+      ? await confirmProviderDeletions(db, client, from, toExclusive, new Set(activities.records.map(a => a.sourceId)))
+      : [];
+    const saved = await db.rpc<{ activities: number; wellness: number }>('forth_finish_intervals_refresh', {
+      p_deleted: deleted,
       p_run_id: runId, p_activities: activities.records, p_wellness: wellness.records,
       p_quality: {
         activitiesReceived: activities.quality.received, activitiesRejected: activities.quality.rejected, activitiesDuplicates: activities.quality.duplicates,
@@ -51,6 +58,8 @@ export type ImportedWorkout = {
   elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null;
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
+export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
+type BodyComposition = { local_date: string; weight_kg: number | null; body_fat_percent: number | null };
 
 export async function readIntervalsHistory(db: Supabase, through: string | null) {
   if (!calendarDay(through) || through < '1901-01-01') throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid history date.');
@@ -60,17 +69,19 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   const activities = new URLSearchParams(filters);
   activities.set('select', 'id,sport,local_date,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider)');
   activities.set('activity_sources.provider', 'eq.intervals_icu');
+  activities.set('activity_sources.provider_deleted_at', 'is.null');
   activities.set('dedupe_status', 'eq.distinct');
   activities.set('order', 'id.asc');
   activities.set('limit', '500');
   const wellness = new URLSearchParams(filters);
-  wellness.set('select', 'local_date,weight_kg');
+  wellness.set('select', 'local_date,weight_kg,body_fat_percent');
+  wellness.set('order', 'local_date.asc');
   wellness.set('provider', 'eq.intervals_icu');
-  wellness.set('weight_kg', 'not.is.null');
+  wellness.set('or', '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
   wellness.set('limit', String(maxHistoryDays));
   const [firstPage, weights] = await Promise.all([
     db.data<ImportedWorkout[]>(`activities?${activities}`),
-    db.data<ImportedWeight[]>(`daily_wellness?${wellness}`),
+    db.data<BodyComposition[]>(`daily_wellness?${wellness}`),
   ]);
   const workouts = [...firstPage];
   let page = firstPage;
@@ -79,7 +90,12 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
     page = await db.data<ImportedWorkout[]>(`activities?${activities}`);
     workouts.push(...page);
   }
-  return { userId: db.owner, workouts, weights };
+  return {
+    userId: db.owner, workouts,
+    weights: weights.flatMap(row => row.weight_kg == null ? [] : [{ local_date: row.local_date, weight_kg: row.weight_kg }]),
+    bodyFat: weights.flatMap(row => row.body_fat_percent == null ? []
+      : [{ local_date: row.local_date, body_fat_percent: row.body_fat_percent }]),
+  };
 }
 
 type ExportClaim =
@@ -108,4 +124,112 @@ export async function exportIntervals(db: Supabase, client: IntervalsClient, rev
       p_retry_after_seconds: safe.retryAfter ?? 0 }).catch(() => {});
     throw safe;
   }
+}
+
+
+type IntervalSources = { source_id: string; stream_types?: string[] };
+type IntervalActivityRow = { id: string; local_date: string; version: number; activity_sources: IntervalSources[] };
+
+async function confirmProviderDeletions(
+  db: Supabase, client: IntervalsClient, from: string, toExclusive: string, seen: Set<string>
+) {
+  const query = new URLSearchParams({
+    select: 'id,local_date,activity_sources!inner(source_id)', user_id: 'eq.' + db.owner,
+    local_date: 'gte.' + from, 'activity_sources.provider': 'eq.intervals_icu',
+    'activity_sources.provider_deleted_at': 'is.null', order: 'id.asc', limit: '500',
+  });
+  query.append('local_date', 'lt.' + toExclusive);
+  const candidates: string[] = [];
+  for (;;) {
+    const rows = await db.data<IntervalActivityRow[]>('activities?' + query);
+    for (const row of rows) for (const source of row.activity_sources) {
+      if (!seen.has(source.source_id) && candidates.length < 8) candidates.push(source.source_id);
+    }
+    if (rows.length < 500 || candidates.length === 8) break;
+    query.set('id', 'gt.' + rows[rows.length - 1].id);
+  }
+  const checks = await Promise.allSettled(candidates.map(async id => await client.activityExists(id) ? null : id));
+  return checks.flatMap(check => check.status === 'fulfilled' && check.value !== null ? [check.value] : []);
+}
+
+type RefreshAccount = { last_sync_at: string | null; retry_after: string | null; state: string; export_enabled: boolean };
+export async function readIntervalsStatus(db: Supabase) {
+  const query = new URLSearchParams({
+    user_id: 'eq.' + db.owner, provider: 'eq.intervals_icu', select: 'last_sync_at,retry_after,state,export_enabled',
+  });
+  const [account] = await db.data<RefreshAccount[]>('integration_accounts?' + query);
+  return account;
+}
+
+const dayMs = 86_400_000;
+export async function refreshIntervals(db: Supabase, client: IntervalsClient, through: string, force: boolean) {
+  const account = await readIntervalsStatus(db);
+  if (account?.state === 'disabled') return { state: 'disabled', lastSyncAt: account.last_sync_at };
+  const now = Date.now();
+  if (account?.retry_after && Date.parse(account.retry_after) > now) {
+    return { state: 'deferred', lastSyncAt: account.last_sync_at };
+  }
+  if (!force && account?.last_sync_at && now - Date.parse(account.last_sync_at) < 15 * 60_000) {
+    return { state: 'current', lastSyncAt: account.last_sync_at };
+  }
+  const query = new URLSearchParams({
+    user_id: 'eq.' + db.owner, provider: 'eq.intervals_icu', select: 'oldest,newest_exclusive,known_at',
+    oldest: 'lte.' + new Date(Date.parse(through) - 340 * dayMs).toISOString().slice(0, 10),
+    newest_exclusive: 'gte.' + new Date(Date.parse(through) - 7 * dayMs).toISOString().slice(0, 10),
+    known_at: 'gte.' + new Date(now - 7 * dayMs).toISOString(), limit: '1',
+  });
+  const [annual] = await db.data<{ oldest: string }[]>('coverage_manifest?' + query);
+  const from = annual ? new Date(Date.parse(through) - 13 * dayMs).toISOString().slice(0, 10) : historyStart(through);
+  const toExclusive = new Date(Date.parse(through) + dayMs).toISOString().slice(0, 10);
+  let result;
+  try {
+    result = await importIntervals(db, client, { from, toExclusive });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'SYNC_BUSY') {
+      return { state: 'deferred', lastSyncAt: account?.last_sync_at ?? null };
+    }
+    throw error;
+  }
+  return { state: 'refreshed', lastSyncAt: new Date().toISOString(), result };
+}
+
+type DetailCache = { activity_version: number; fetched_at: string; payload: ActivityDetail };
+export async function readIntervalsDetail(db: Supabase, client: IntervalsClient, id: unknown) {
+  if (typeof id !== 'string' || !uuid.test(id)) throw new ApiError(400, 'INVALID_ACTIVITY', 'Choose an imported workout.');
+  const query = new URLSearchParams({
+    user_id: 'eq.' + db.owner, id: 'eq.' + id,
+    select: 'id,local_date,version,activity_sources!inner(source_id,stream_types)',
+    'activity_sources.provider': 'eq.intervals_icu', 'activity_sources.provider_deleted_at': 'is.null',
+  });
+  const [activity] = await db.data<IntervalActivityRow[]>('activities?' + query);
+  if (!activity?.activity_sources.length) throw new ApiError(404, 'ACTIVITY_UNAVAILABLE', 'This imported workout is unavailable.');
+  const cacheQuery = new URLSearchParams({ user_id: 'eq.' + db.owner, activity_id: 'eq.' + id,
+    select: 'activity_version,fetched_at,payload' });
+  const [cached] = await db.data<DetailCache[]>('intervals_activity_details?' + cacheQuery);
+  const ttl = cached?.payload.streams.length || cached?.payload.intervals.length ? 7 * dayMs : 15 * 60_000;
+  if (cached?.activity_version === activity.version && Date.now() - Date.parse(cached.fetched_at) < ttl) {
+    return { activityId: id, detail: cached.payload };
+  }
+  try {
+    const detail = await client.getActivityDetail(activity.activity_sources[0].source_id);
+    // Existing rows are updated conditionally so a slow response cannot overwrite a newer activity version.
+    await db.rpc('forth_cache_intervals_detail', { p_activity_id: id, p_version: activity.version, p_payload: detail }).catch(() => {});
+    return { activityId: id, detail };
+  } catch (error) {
+    if (cached?.activity_version === activity.version && !(error instanceof IntervalsError && [401, 403, 404].includes(error.upstreamStatus ?? 0))) {
+      return { activityId: id, detail: cached.payload, stale: true };
+    }
+    throw error;
+  }
+}
+
+export async function warmRecentIntervalsDetail(db: Supabase, client: IntervalsClient, today: string) {
+  const query = new URLSearchParams({
+    user_id: 'eq.' + db.owner, local_date: 'gte.' + new Date(Date.parse(today) - dayMs).toISOString().slice(0, 10),
+    'activity_sources.provider': 'eq.intervals_icu', 'activity_sources.provider_deleted_at': 'is.null',
+    'activity_sources.stream_types': 'neq.{}', select: 'id,activity_sources!inner(source_id)',
+    order: 'local_date.desc,started_at.desc.nullslast,id.asc', limit: '1',
+  });
+  const [recent] = await db.data<{ id: string }[]>('activities?' + query);
+  if (recent) await readIntervalsDetail(db, client, recent.id);
 }

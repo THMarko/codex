@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlanRequest } from '../../apps/backend/src/plans';
+import type { Workout } from '../../packages/engine-core/src/workouts';
+import { intervalsHistoryChanged } from './intervalsHistory';
 
 type PlanSport = PlanRequest['goals'][number]['sport'];
 export type ActivePlan = {
   revisionId: string | null;
-  sessions: { id: string; day: string; sport: PlanSport }[];
+  sessions: { id: string; day: string; sport: PlanSport; title?: string; workout?: Workout; linkedActivityId?: string | null }[];
 };
 export const planSportLabels: Record<PlanSport, string> = {
   RUN_OUTDOOR: 'Run',
@@ -37,7 +39,10 @@ function parsePlan(value: {
     if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== row.day) {
       throw new Error('Invalid session date.');
     }
-    sessions.push({ id: row.id, day: row.day, sport: row.sport });
+    sessions.push({ id: row.id, day: row.day, sport: row.sport,
+      ...(typeof row.title === 'string' ? { title: row.title } : {}),
+      ...(row.workout?.sport === row.sport && Array.isArray(row.workout.steps) ? { workout: row.workout } : {}),
+      ...(typeof row.linkedActivityId === 'string' ? { linkedActivityId: row.linkedActivityId } : {}) });
     ids.add(row.id);
   }
   if (value.revisionId === null && sessions.length) throw new Error('Approved sessions require a revision.');
@@ -111,11 +116,13 @@ export function useActivePlan(userId: string | null) {
     const timer = window.setInterval(refreshWhenVisible, 30_000);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     window.addEventListener('online', refresh);
+    window.addEventListener(intervalsHistoryChanged, refresh);
     return () => {
       pending.current?.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       window.removeEventListener('online', refresh);
+      window.removeEventListener(intervalsHistoryChanged, refresh);
     };
   }, [userId, refresh]);
 

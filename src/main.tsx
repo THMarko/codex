@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
 import WeightHistory from './WeightHistory';
@@ -20,6 +20,7 @@ import type { Session } from './account/api';
 import { registerOfflineShell } from './pwa/register';
 import { planSportLabels, useActivePlan } from './training/activePlan';
 import { useIntervalsHistory } from './training/intervalsHistory';
+import { ConnectedPlanSession, ImportedActivityData } from './training/ConnectedWorkout';
 import { historyStart, workoutCountdown } from '../packages/intervals/src/historyRange';
 import type { ImportedWorkout } from '../apps/backend/src/intervals';
 import { userStorage, userStorageChanged } from './sync/storage';
@@ -62,11 +63,19 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const [journalEntries, setEntries] = useState<TrainingEntry[]>([]);
   const activePlan = useActivePlan(session.userId);
   const imported = useIntervalsHistory(session.userId, today);
-  const entries: TrainingEntry[] = [...journalEntries, ...imported.workouts.map(workout => ({
-    id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout,
-  })), ...(activePlan.plan?.sessions.map(entry => ({
-    id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], planned: true, cloud: true as const,
-  })) ?? [])];
+  const entries = useMemo<TrainingEntry[]>(() => {
+    const sessions = activePlan.plan?.sessions ?? [];
+    const complete = new Set(imported.workouts.map(workout => workout.id));
+    const plannedByActivity = new Map(sessions.flatMap(entry => entry.linkedActivityId && complete.has(entry.linkedActivityId)
+      ? [[entry.linkedActivityId, entry.id] as const] : []));
+    return [...journalEntries, ...imported.workouts.map(workout => ({
+      id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout,
+      cloudSessionId: plannedByActivity.get(workout.id),
+    })), ...sessions.filter(entry => !entry.linkedActivityId || !complete.has(entry.linkedActivityId)).map(entry => ({
+      id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport],
+      planned: true, cloud: true as const, cloudSessionId: entry.id,
+    }))];
+  }, [journalEntries, imported.workouts, activePlan.plan]);
   const [sport, setSport] = useState(sports[0]);
   const [message, setMessage] = useState('');
   const [dancePlan, setDancePlan] = useState<DancePlan>({ defaults: [], dates: new Map() });
@@ -88,6 +97,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const detailsDialog = useRef<HTMLDialogElement>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const details = entries.find(entry => entry.id === detailsId);
+  const linkedPlan = activePlan.plan?.sessions.find(entry => entry.id === details?.cloudSessionId);
   useEffect(() => {
     if (moving) openGlassDialog(moveDialog.current);
   }, [moving]);
@@ -441,11 +451,11 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
           : <span className="next-workout-count">None scheduled</span>}
       </GlassTile>}
       {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose} />}
-      {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} />}
+      {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
       {isToday && <DailyHabits key={today} day={today} today={today} view="today" />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
-        cloudAuthenticated={session.authenticated} exportConfigured={session.exportConfigured} />}
+        cloudAuthenticated={session.authenticated} />}
       {view === 'Training' && <TrainingGoals />}
       {view === 'Training' && <TrainingProfile />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
@@ -457,7 +467,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         {plannedDance && <div className="planned"><strong>Folk dance</strong><span>Scheduled</span></div>}
         {daily.length ? <ul className="session-list">{daily.map(entry =>
           <li key={entry.id} data-status={workoutStatus(entry)}><div className="session-copy"><strong>{entry.sport}</strong>
-            <small className="session-state">{entry.cloud ? 'Approved plan' : workoutStatus(entry)}</small>
+            <small className="session-state">{entry.cloud ? 'Approved plan' : entry.cloudSessionId ? 'Completed · matched' : workoutStatus(entry)}</small>
             {entry.note && <p className="session-note">{entry.note}</p>}</div>
             <div className="session-actions">
               <button type="button" aria-haspopup="dialog" onClick={() => setDetailsId(entry.id)}>Details</button>
@@ -509,6 +519,11 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
           {details.imported && <ImportedWorkoutDetails workout={details.imported} />}
           {details.note && <div><dt>Note</dt><dd className="session-note">{details.note}</dd></div>}
         </dl>
+        {details.imported && <ImportedActivityData key={details.imported.id} activityId={details.imported.id} />}
+        {linkedPlan && activePlan.plan?.revisionId && <ConnectedPlanSession
+          key={activePlan.plan.revisionId + linkedPlan.id} revisionId={activePlan.plan.revisionId}
+          session={linkedPlan} today={today} blocked={target => currentCommitments(target).length > 0}
+          changed={() => { void closeGlassDialog(detailsDialog.current); void activePlan.refresh(); }} />}
       </> : <p className="empty">This workout is no longer available.</p>}
       <div className="weight-actions"><button type="button" onClick={() => void closeGlassDialog(detailsDialog.current)}>Close</button></div>
     </GlassDialog>

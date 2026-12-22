@@ -59,8 +59,8 @@ function SegmentList({ steps }: { steps: readonly Step[] }) {
       : step.end.by === 'TIME' ? `${step.end.seconds / 60} min` : 'Open duration'}</>}</li>)}</ul>;
 }
 
-export default function CloudTrainingPlan({ onApproved, exportConfigured, published, readError }: {
-  onApproved: () => void; exportConfigured: boolean; published: ActivePlan | null; readError: string;
+export default function CloudTrainingPlan({ onApproved, published, readError }: {
+  onApproved: () => void; published: ActivePlan | null; readError: string;
 }) {
   const [preview, setPreview] = useState<{ plan: Preview; inputs: PlanRequest; revisionId: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,10 +135,7 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
       <ul className="plan-workouts">{published.sessions.map(session => <li key={session.id}>
         <strong>{sports[session.sport]}</strong> <time dateTime={session.day}>{session.day}</time>
       </li>)}</ul>
-      {exportConfigured && <button className="cloud-plan-export" disabled={busy} onClick={() => void perform(async () => {
-        const result = await api<{ count?: number }>('intervals/export', { revisionId: published.revisionId });
-        setMessage(result.count === undefined ? 'This revision has already been exported.' : `${result.count} workouts sent to the Intervals.icu calendar.`);
-      })}>Send approved runs to Intervals.icu</button>}
+
     </>}
     {published && !published.revisionId && (activeSports.length ? <form className="cloud-plan-form" onSubmit={generate}>
       <p>Enter only workouts you already do comfortably. The plan uses your saved goals and available days.</p>

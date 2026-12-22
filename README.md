@@ -33,4 +33,6 @@ pnpm --silent engine:plan tests/fixtures/forth-engine-2-snapshot.json
 | `supabase/` | PostgreSQL-migrációk, RLS, Auth-beállítás és pgTAP |
 | `tests/` | Engine-, API-, integrációs és PWA-tesztek |
 
+A [2. fázis szinkronizációs leírása](docs/phase-2.md) tartalmazza az automatikus frissítés, az Intervals.icu naptár és a párosítás működését.
+
 Az [első fázis állapota és telepítési útmutatója](docs/phase-1.md) tartalmazza a működő folyamatokat és az éles próbák pontos lépéseit. A [korábbi helyi tervező](docs/forth-engine-v1.md) dokumentációja a meglévő böngészős tervekhez maradt elérhető.

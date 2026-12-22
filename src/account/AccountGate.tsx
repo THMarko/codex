@@ -4,10 +4,13 @@ import { dateKey } from '../journal';
 import { historyStart, maxHistoryDays } from '../../packages/intervals/src/historyRange';
 import { intervalsHistoryChanged } from '../training/intervalsHistory';
 import { startStandaloneStorage, startUserStorage } from '../sync/storage';
-import { AccountError, fetchSession, readSession, signIn, signOut, syncIntervals, syncTransport, type ImportCounts, type Session, type SyncResult } from './api';
+import { useSyncStatus } from '../sync/useSyncStatus';
+import { usePullToRefresh } from '../sync/usePullToRefresh';
+import { useIntervalsRefresh } from './useIntervalsRefresh';
+import { AccountError, fetchSession, fetchIntervalsStatus, readSession, workoutRequest, signIn, signOut, syncIntervals, syncTransport, type ImportCounts, type IntervalsStatus, type Session, type SyncResult } from './api';
 import './account.css';
 
-type Pending = 'sign-in' | 'sign-out' | 'sync';
+type Pending = 'sign-in' | 'sign-out' | 'sync' | 'calendar';
 const offlineSessionKey = 'forth.sync.v1.account';
 const offlineSessionLifetime = 7 * 86_400_000;
 
@@ -61,7 +64,10 @@ function ImportSummary({ label, counts }: { label: string; counts: ImportCounts 
 }
 
 export default function AccountGate({ children }: { children: (accountControls: ReactNode, session: Session) => ReactNode }) {
-  const [session, setSession] = useState<Session | null>(() => navigator.onLine ? null : readOfflineSession());
+  const [session, setSession] = useState<Session | null>(readOfflineSession);
+  const [validated, setValidated] = useState(false);
+  const [integrationStatus, setIntegrationStatus] = useState<IntervalsStatus | null>(null);
+  const personalSync = useSyncStatus();
   const [online, setOnline] = useState(navigator.onLine);
   const [checking, setChecking] = useState(true);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -73,6 +79,12 @@ export default function AccountGate({ children }: { children: (accountControls: 
   const sessionRequest = useRef<AbortController | null>(null);
   const operation = useRef<Pending | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
+  const statusRequest = useRef<AbortController | null>(null);
+  const provider = useIntervalsRefresh(validated && !!session?.intervalsConfigured, session?.userId ?? null);
+  const lastProviderSync = [provider.lastSyncAt, integrationStatus?.lastSyncAt].reduce<string | null>((latest, candidate) =>
+    candidate && (!latest || Date.parse(candidate) > Date.parse(latest)) ? candidate : latest, null);
+  usePullToRefresh(!!session?.authenticated);
+  useEffect(() => () => statusRequest.current?.abort(), [session?.userId]);
 
   const checkSession = useCallback(async () => {
     if (operation.current) return;
@@ -89,6 +101,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
       if (!controller.signal.aborted) {
         rememberSession(next);
         setSession(next);
+        setValidated(next.authenticated);
         if (!next.authenticated) setSynced(null);
         setError('');
       }
@@ -112,6 +125,8 @@ export default function AccountGate({ children }: { children: (accountControls: 
     function clearSession() {
       sessionRequest.current?.abort();
       setSession(signedOutSession);
+      setValidated(false);
+      setIntegrationStatus(null);
       setSynced(null);
       setChecking(false);
     }
@@ -204,6 +219,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
       form.reset();
       rememberSession(next);
       setSession(next);
+      setValidated(next.authenticated);
       if (next.authenticated) channel.current?.postMessage('signed-in');
     });
   }
@@ -221,6 +237,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
       setSynced(null);
       setSynced(await syncIntervals(range.from, new Date(end + dayMs).toISOString().slice(0, 10)));
       window.dispatchEvent(new Event(intervalsHistoryChanged));
+      loadIntegrationStatus();
     });
   }
 
@@ -236,10 +253,31 @@ export default function AccountGate({ children }: { children: (accountControls: 
       void closeGlassDialog(dialog.current);
       rememberSession(null);
       setSession(signedOutSession);
+      setValidated(false);
+      setIntegrationStatus(null);
       setSynced(null);
       setError(warning);
       channel.current?.postMessage('signed-out');
     });
+  }
+
+  function changeCalendarSync() {
+    const enabled = !integrationStatus?.exportEnabled;
+    void perform('calendar', async () => {
+      await workoutRequest('intervals/calendar', { enabled });
+      setIntegrationStatus(current => current ? { ...current, exportEnabled: enabled } : current);
+      loadIntegrationStatus();
+    });
+  }
+
+  function loadIntegrationStatus() {
+    if (!navigator.onLine || !session?.intervalsConfigured) return;
+    statusRequest.current?.abort();
+    const check = new AbortController();
+    statusRequest.current = check;
+    void fetchIntervalsStatus(check.signal).then(value => {
+      if (!check.signal.aborted) setIntegrationStatus(value);
+    }).catch(() => {});
   }
 
   if (!session?.authenticated && !standalone) {
@@ -270,6 +308,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
     <button className="profile-trigger" type="button" onClick={() => {
       setError('');
       openGlassDialog(dialog.current);
+      loadIntegrationStatus();
     }} aria-label="Profile and settings" aria-haspopup="dialog">
       <ProfileIcon />
     </button>
@@ -280,10 +319,34 @@ export default function AccountGate({ children }: { children: (accountControls: 
       </div>
       {!online && <p role="status">You’re offline. Sync and sign-out require a connection.</p>}
       {standalone && <p>Local workspace. Account and sync are available through Pages Functions.</p>}
+      <section aria-labelledby="sync-state-title">
+        <h3 id="sync-state-title">Synchronization</h3>
+        <p role="status">{personalSync}</p>
+        {session.intervalsConfigured && <p>
+          {provider.refreshing ? 'Refreshing Intervals.icu…' :
+            integrationStatus?.enabled === false ? 'Intervals.icu is paused.' :
+            lastProviderSync ? 'Intervals.icu updated ' + new Date(lastProviderSync).toLocaleString()
+              : 'Intervals.icu has no confirmed refresh yet.'}
+        </p>}
+        {provider.failure && <p role="alert">{provider.failure}</p>}
+        {session.exportConfigured && integrationStatus && <label className="cloud-plan-check">
+          <input type="checkbox" checked={integrationStatus.exportEnabled} disabled={!online || !!pending}
+            onChange={changeCalendarSync} /> Sync approved workouts to Intervals.icu
+        </label>}
+        {integrationStatus?.calendar && <>
+          <p>Calendar · {integrationStatus.calendar.pending} pending · {integrationStatus.calendar.failed} failed</p>
+          {integrationStatus.calendar.failed > 0 && <p>Check the connection or review the affected training plan.</p>}
+        </>}
+      </section>
       <section aria-labelledby="intervals-title">
         <h3 id="intervals-title">Intervals.icu</h3>
         <p>Import workout history and wellness records.</p>
-        {session?.intervalsConfigured ? <form className="account-form" onSubmit={submitSync}>
+        {session?.intervalsConfigured ? <>
+          <button className="account-action" type="button" disabled={!online || provider.refreshing || !!pending}
+            onClick={() => void provider.refresh(true).then(loadIntegrationStatus)}>Refresh now</button>
+          <details>
+          <summary>Import a date range</summary>
+          <form className="account-form" onSubmit={submitSync}>
           <div className="sync-range">
             <label>From<input type="date" min="1900-01-01" max={range.to} value={range.from} required
               onChange={event => setRange(current => ({ ...current, from: event.target.value }))} disabled={!!pending} /></label>
@@ -291,7 +354,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
               onChange={event => setRange(current => ({ ...current, to: event.target.value }))} disabled={!!pending} /></label>
           </div>
           <button type="submit" disabled={!online || !!pending}>{pending === 'sync' ? 'Syncing…' : 'Sync now'}</button>
-        </form> : <p>Connection pending server setup.</p>}
+        </form></details></> : <p>Connection pending server setup.</p>}
         {synced && <dl className="sync-result" aria-live="polite">
           <ImportSummary label="Workouts" counts={synced.activities} />
           <ImportSummary label="Wellness" counts={synced.wellness} />

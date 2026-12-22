@@ -43,7 +43,7 @@ test('reads the own-athlete endpoint with Basic Auth, inclusive dates, rate head
   assert.deepEqual(result.records, [{
     sourceId: 'i-test', source: 'intervals_icu', upstreamSource: 'UPLOAD', localDate: '2028-02-29',
     startedAt: '2028-02-28T23:35:00.000Z', sport: 'RUN_OUTDOOR', distanceM: 4100,
-    movingS: 1480, elapsedS: 1510, avgHrBpm: 133, ascentM: 0,
+    movingS: 1480, elapsedS: 1510, avgHrBpm: 133, ascentM: 0, trainingLoad: 57,
   }]);
   assert.deepEqual(result.quality, {
     received: 3, rejected: 0, restricted: 2, restrictedDays: ['2028-02-28'],
@@ -188,4 +188,34 @@ test('rejects unsupported or duplicate workouts before writing and rejects misma
   await assert.rejects(client.upsertWorkouts([{ ...session, workout }]), { code: 'INVALID_INPUT' });
   await assert.rejects(mock([{ id: 55, external_id: 'OTHER:session' }]).upsertWorkouts([session]), { code: 'INVALID_RESPONSE' });
   await assert.rejects(mock([]).upsertWorkouts([session]), { code: 'INVALID_RESPONSE' });
+});
+
+test('normalizes available activity streams without fabricating missing points or leaking other fields', async () => {
+  const client = new IntervalsClient({ apiKey: 'test-key', fetch: async url => {
+    if (new URL(url).pathname.endsWith('/streams')) return Response.json([
+      { type: 'time', data: [0, 5, 10] }, { type: 'heartrate', data: [100, null, 108] },
+      { type: 'latlng', data: [47.49, 100, 47.5], data2: [19.04, 19.04, 19.05] },
+      { type: 'unknown', data: [1] },
+    ]);
+    return Response.json({ icu_intervals: [{ start_index: 0, end_index: 2, type: 'WORK' }] });
+  } });
+  assert.deepEqual(await client.getActivityDetail('i-test'), {
+    streams: [{ type: 'time', samples: [0, 5, 10] }, { type: 'heartrate', samples: [100, null, 108] },
+      { type: 'latlng', samples: [[47.49, 19.04], null, [47.5, 19.05]] }],
+    intervals: [{ startIndex: 0, endIndex: 2, type: 'WORK' }],
+  });
+});
+
+test('cancels only a remote event that still has the exact FORTH external identifier', async () => {
+  const methods = [];
+  let externalId = 'unrelated';
+  const client = new IntervalsClient({ apiKey: 'test-key', fetch: async (_, init) => {
+    methods.push(init.method);
+    return init.method === 'GET' ? Response.json({ id: 123, external_id: externalId }) : new Response(null, { status: 204 });
+  } });
+  await assert.rejects(client.cancelEvent(123, 'FORTH:fixture'), { code: 'RESTRICTED' });
+  assert.deepEqual(methods, ['GET']);
+  externalId = 'FORTH:fixture';
+  await client.cancelEvent(123, 'FORTH:fixture');
+  assert.deepEqual(methods, ['GET', 'GET', 'DELETE']);
 });

@@ -99,7 +99,7 @@ type ActivityRow = {
   id: string; sport: Sport; local_date: string; started_at: string | null; known_at: string;
   distance_m: number | null; moving_s: number | null; elapsed_s: number | null;
   avg_hr_bpm: number | null; ascent_m: number | null; version: number;
-  activity_sources?: { provider: string; source_id: string; upstream_source: string | null }[];
+  activity_sources?: { provider: string; source_id: string; upstream_source: string | null; provider_deleted_at?: string | null }[];
 };
 
 type CoverageRow = { restricted_days: string[]; oldest: string; newest_exclusive: string; known_at: string };
@@ -124,14 +124,14 @@ async function coverage(db: Supabase, today: string): Promise<DayCoverageInput[]
 
 async function history(db: Supabase, localToday: string): Promise<ActivitySummaryInput[]> {
   const params = new URLSearchParams({
-    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source)',
+    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source,provider_deleted_at)',
     user_id: `eq.${db.owner}`, dedupe_status: 'eq.distinct', local_date: `gte.${shiftDay(localToday, -30)}`,
     order: 'local_date.asc,id.asc', limit: '1000',
   });
   params.append('local_date', `lte.${localToday}`);
   const rows = await db.data<ActivityRow[]>(`activities?${params}`);
   if (rows.length >= 1000) throw new ApiError(409, 'HISTORY_LIMIT', 'The planning history exceeds the current review limit.');
-  return rows.map(row => {
+  return rows.filter(row => !row.activity_sources?.length || row.activity_sources.some(source => !source.provider_deleted_at)).map(row => {
     const link = row.activity_sources?.length === 1 ? row.activity_sources[0] : undefined;
     return {
       id: row.id, sourceId: link?.source_id ?? row.id, source: link ? [link.provider, link.upstream_source].filter(Boolean).join(':') : 'canonical',
@@ -173,7 +173,7 @@ export async function buildPlan(db: Supabase, env: Bindings, raw: unknown) {
 }
 
 type RevisionRow = { id: string; input_fingerprint: string };
-type SessionRow = { logical_session_id: string; local_date: string; sport: PlanSport; workout: unknown };
+type SessionRow = { logical_session_id: string; local_date: string; sport: PlanSport; title: string; workout: unknown };
 
 async function getRevision(db: Supabase, revisionId?: string) {
   const params = new URLSearchParams({ select: 'id,input_fingerprint', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
@@ -185,10 +185,16 @@ async function getRevision(db: Supabase, revisionId?: string) {
 export async function readPublishedPlan(db: Supabase) {
   const revision = await getRevision(db);
   if (!revision) return { revisionId: null, sessions: [] };
-  const params = new URLSearchParams({ select: 'logical_session_id,local_date,sport,workout', user_id: `eq.${db.owner}`,
+  const params = new URLSearchParams({ select: 'logical_session_id,local_date,sport,title,workout', user_id: `eq.${db.owner}`,
     revision_id: `eq.${revision.id}`, status: 'eq.scheduled', order: 'local_date.asc,logical_session_id.asc' });
   const rows = await db.data<SessionRow[]>(`plan_session_versions?${params}`);
-  return { revisionId: revision.id, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date, sport: row.sport, workout: row.workout })) };
+  const matchQuery = new URLSearchParams({ user_id: 'eq.' + db.owner, is_current: 'eq.true',
+    logical_session_id: 'in.(' + rows.map(row => row.logical_session_id).join(',') + ')',
+    select: 'logical_session_id,activity_id' });
+  const matches = rows.length ? await db.data<{ logical_session_id: string; activity_id: string }[]>('activity_matches?' + matchQuery) : [];
+  const bySession = new Map(matches.map(match => [match.logical_session_id, match.activity_id]));
+  return { revisionId: revision.id, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
+    sport: row.sport, title: row.title, workout: row.workout, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }
 
 export async function publishPlan(db: Supabase, env: Bindings, { revisionId, fingerprint, inputs }: Record<string, unknown>) {

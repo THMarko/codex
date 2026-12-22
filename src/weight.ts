@@ -5,7 +5,7 @@ import type { ImportedWeight } from '../apps/backend/src/intervals';
 export const weightPrefix = 'forth.weight.';
 export const weightDateLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export type Measurement = { day: string; kg: number; savedAt: number };
-export type StoredMeasurement = Measurement & { id: string; imported?: true };
+export type StoredMeasurement = Measurement & { id: string; imported?: true; mirroredProvider?: true };
 
 function readMeasurements() {
   const rows: StoredMeasurement[] = [];
@@ -40,10 +40,17 @@ export function useWeightMeasurements(imported: readonly ImportedWeight[]) {
       window.removeEventListener(userStorageChanged, refresh);
     };
   }, []);
-  const providerRows: StoredMeasurement[] = imported.map(row => ({
-    id: 'intervals/' + row.local_date, day: row.local_date, kg: row.weight_kg, savedAt: 0, imported: true,
-  }));
-  const merged = [...(rows ?? []), ...providerRows].sort((a, b) =>
-    a.day.localeCompare(b.day) || Number(!!b.imported) - Number(!!a.imported) || a.savedAt - b.savedAt || a.id.localeCompare(b.id));
+  const manual = [...(rows ?? [])];
+  const byReading = new Map(manual.map((value, index) => [value.day + '/' + value.kg, index]));
+  const providerRows: StoredMeasurement[] = imported.flatMap(row => {
+    const sameReading = byReading.get(row.local_date + '/' + row.weight_kg);
+    if (sameReading !== undefined) {
+      manual[sameReading] = { ...manual[sameReading], mirroredProvider: true };
+      return [];
+    }
+    return [{ id: 'intervals/' + row.local_date, day: row.local_date, kg: row.weight_kg, savedAt: 0, imported: true }];
+  });
+  const merged = [...manual, ...providerRows].sort((a, b) =>
+    a.day.localeCompare(b.day) || Number(!!a.imported) - Number(!!b.imported) || a.savedAt - b.savedAt || a.id.localeCompare(b.id));
   return { rows: rows === null && merged.length === 0 ? null : merged, readError, refresh };
 }

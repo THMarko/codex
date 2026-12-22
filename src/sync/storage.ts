@@ -2,6 +2,7 @@ import { isDataKey } from '../../packages/user-sync/src/contract';
 import { Workspace, type SyncStatus, type SyncTransport } from './workspace';
 
 export const userStorageChanged = 'forth-user-storage-changed';
+export const userRefreshRequested = 'forth-refresh-requested';
 const statusChanged = 'forth-sync-status-changed';
 const changes = () => window.dispatchEvent(new Event(userStorageChanged));
 let status: SyncStatus = 'Offline';
@@ -146,6 +147,7 @@ export function startUserStorage(
       }
     });
   }, listeners);
+  window.addEventListener(userRefreshRequested, () => schedule(0), listeners);
   window.addEventListener('online', () => { setStatus('Syncing'); schedule(0); }, listeners);
   window.addEventListener('offline', () => setStatus('Offline'), listeners);
   document.addEventListener('visibilitychange', () => {
