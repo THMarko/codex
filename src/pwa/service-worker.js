@@ -3,9 +3,13 @@ const cachePrefix = 'forth-shell-';
 const shellPaths = new Set(shellUrls);
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shellUrls.map(path =>
-    new Request(new URL(path, self.location.origin), { cache: 'reload', credentials: 'omit' }),
-  ))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(shellUrls.map(path =>
+      new Request(new URL(path, self.location.origin), { cache: 'reload', credentials: 'omit' }),
+    ));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -27,6 +31,21 @@ self.addEventListener('fetch', event => {
 
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
-    return (await cache.match(new URL(path, self.location.origin))) ?? fetch(event.request);
+    const cached = cache.match(new URL(path, self.location.origin));
+    if (path !== '/') return (await cached) ?? fetch(event.request);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3_000);
+    try {
+      const response = await fetch(event.request, { cache: 'no-cache', signal: controller.signal });
+      if (response.ok) return response;
+      return (await cached) ?? response;
+    } catch (error) {
+      const offline = await cached;
+      if (offline) return offline;
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   })());
 });

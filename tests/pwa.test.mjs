@@ -42,13 +42,27 @@ test('service worker caches the static shell and leaves authenticated API reques
   const deleted = [];
   let releaseCache;
   let claimed = false;
+  let activatedWithoutWaiting = false;
+  let offline = false;
   runInNewContext(buildWorker(), {
     URL,
     Request,
-    fetch() { throw new Error('Known static assets must be available offline after installation.'); },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch(request, options) {
+      assert.equal(request.mode, 'navigate');
+      assert.equal(options.cache, 'no-cache');
+      if (offline) throw new Error('Network unavailable');
+      return new Response('live HTML');
+    },
     self: {
       location: { origin },
       addEventListener: (name, listener) => handlers.set(name, listener),
+      skipWaiting: async () => {
+        assert.ok(cached.has(origin + '/'));
+        activatedWithoutWaiting = true;
+      },
       clients: { claim: async () => { claimed = true; } },
     },
     caches: {
@@ -86,9 +100,13 @@ test('service worker caches the static shell and leaves authenticated API reques
   }
 
   await lifecycle('install');
+  assert.ok(activatedWithoutWaiting);
   await lifecycle('activate');
   assert.ok(claimed);
   assert.deepEqual(deleted, ['forth-shell-prior']);
+  assert.equal(await (await intercept('/', { mode: 'navigate' })).text(), 'live HTML');
+  assert.equal(await (await intercept('/index.html', { mode: 'navigate' })).text(), 'live HTML');
+  offline = true;
   assert.equal(await (await intercept('/', { mode: 'navigate' })).text(), 'static asset');
   assert.equal(await (await intercept('/index.html', { mode: 'navigate' })).text(), 'static asset');
   assert.equal(await (await intercept('/assets/app-xyz.js')).text(), 'static asset');
