@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { userStorage, userStorageChanged } from './sync/storage';
 
 const prefix = 'forth.personal-event.';
@@ -57,7 +58,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
   const dialog = useRef<HTMLDialogElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (draft && !dialog.current?.open) dialog.current?.showModal();
+    if (draft) openGlassDialog(dialog.current);
   }, [draft]);
 
   function open(event: PersonalEvent) {
@@ -83,7 +84,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
       }
       userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, day: date }));
       refresh();
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
       if (date !== day) {
         onChoose(date);
         addButton.current?.focus({ preventScroll: true });
@@ -121,17 +122,17 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
     <button type="button" ref={addButton} className="add-habit" aria-haspopup="dialog"
       onClick={() => open({ id: '', name: '', day })}>+ Add personal event</button>
     <p className="status" role="status">{notice}</p>
-    <dialog ref={dialog} className="weight-dialog" aria-labelledby="personal-event-editor-title" onClose={() => setDraft(null)}>
+    <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="personal-event-editor-title" onClose={() => setDraft(null)}>
       <h2 id="personal-event-editor-title">{draft?.id ? 'Edit personal event' : 'Add personal event'}</h2>
       {draft && <form className="habit-form" onSubmit={save}>
         <label>Event name<input name="name" autoFocus required maxLength={100} defaultValue={draft.name} /></label>
         <label>Event date<input name="day" type="date" required min="0001-01-01" max="9999-12-31" defaultValue={draft.day} /></label>
         {formError && <p role="alert">{formError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>
           <button type="submit" className="primary">Save event</button>
         </div>
       </form>}
-    </dialog>
+    </GlassDialog>
   </section>;
 }

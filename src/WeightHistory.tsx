@@ -3,6 +3,7 @@ import { dateKey } from './journal';
 import { useWeightMeasurements, weightDateLabel, type Measurement, type StoredMeasurement } from './weight';
 import { userStorage } from './sync/storage';
 import type { ImportedWeight } from '../apps/backend/src/intervals';
+import { WeightTrace } from './ui/Charts';
 
 function WeightPlot({ days, start, end }: { days: Measurement[]; start: string; end: string }) {
   let low = days[0].kg;
@@ -26,9 +27,10 @@ function WeightPlot({ days, start, end }: { days: Measurement[]; start: string; 
       {(high === low ? [50] : [6, 94]).map(y =>
         <line key={y} x1="0" x2="100%" y1={y + '%'} y2={y + '%'} stroke="#444" strokeDasharray="3 4" />)}
       <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <polyline points={points.map(p => p.x + ',' + p.y).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <WeightTrace points={points} />
       </svg>
-      {points.map(p => <circle key={p.day} cx={p.x + '%'} cy={p.y + '%'} r="3.5" fill="currentColor">
+      {points.length <= 24 && points.map(p => <circle key={p.day} className="weight-point"
+        cx={p.x + '%'} cy={p.y + '%'} r="3" fill="currentColor">
         <title>{weightDateLabel.format(Date.parse(p.day))} · {p.kg} kg</title>
       </circle>)}
     </svg>

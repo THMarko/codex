@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { generateWorkoutPlan } from './forthEngine';
 import { addLocalDays, dateKey, readDancePlan } from './journal';
 import { readPersonalEvents } from './PersonalEvents';
@@ -64,7 +65,7 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
   const approvalInProgress = useRef(false);
 
   useEffect(() => {
-    if (draft && !dialog.current?.open) dialog.current?.showModal();
+    if (draft) openGlassDialog(dialog.current);
   }, [draft]);
 
   function generate() {
@@ -96,7 +97,7 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
       onApproved();
       setPageMessage(reviewed.plan.workouts.length + (reviewed.plan.workouts.length === 1
         ? ' workout added to Calendar.' : ' workouts added to Calendar.'));
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
     } catch { setDialogMessage('Could not save the plan. Try approving it again.'); }
     finally {
       approvalInProgress.current = false;
@@ -112,7 +113,7 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
       <button type="button" className="primary" aria-haspopup="dialog" onClick={generate}>Generate plan</button>
     </div>
     <p className="status" role="status">{pageMessage}</p>
-    <dialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="plan-preview-title"
+    <GlassDialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="plan-preview-title"
       onCancel={event => { if (approvalInProgress.current) event.preventDefault(); }} onClose={() => setDraft(null)}>
       <h2 id="plan-preview-title">Training plan preview</h2>
       {plan && <>
@@ -147,12 +148,12 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
           </li>)}</ul>
         </section>}
         <div className="weight-actions">
-          <button type="button" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>
+          <button type="button" autoFocus disabled={busy} onClick={() => void closeGlassDialog(dialog.current)}>
             {plan.workouts.length ? 'Cancel' : 'Close'}
           </button>
           {plan.workouts.length > 0 && <button type="button" className="primary" disabled={busy} onClick={approve}>Approve plan</button>}
         </div>
       </>}
-    </dialog>
+    </GlassDialog>
   </section>;
 }

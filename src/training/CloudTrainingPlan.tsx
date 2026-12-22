@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { GlassCheck, GlassDialog, closeGlassDialog, openGlassDialog } from '../ui/Glass';
 import type { PlanRequest, buildPlan } from '../../apps/backend/src/plans';
 import type { Step } from '../../packages/engine-core/src/workouts';
 import { addLocalDays, dateKey, readDancePlan, weekdays } from '../journal';
@@ -78,7 +79,7 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
     return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
 
-  useEffect(() => { if (preview && !dialog.current?.open) dialog.current?.showModal(); }, [preview]);
+  useEffect(() => { if (preview) openGlassDialog(dialog.current); }, [preview]);
 
   async function perform(operation: () => Promise<void>) {
     if (running.current) return;
@@ -119,7 +120,7 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
       const original = Object.fromEntries(Object.keys(planningContext()).map(key => [key, review.inputs[key as keyof PlanRequest]]));
       if (JSON.stringify(planningContext()) !== JSON.stringify(original)) throw new Error('Training setup changed. Close this preview and generate a new one.');
       await api('plans/approve', { revisionId: review.revisionId, fingerprint: review.plan.fingerprint, inputs: review.inputs });
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
       onApproved();
       setMessage('Plan approved and saved.');
     });
@@ -152,11 +153,11 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
         </>}
       </fieldset>)}
       <label>Maximum familiar training minutes per week<input name="cap" type="number" min="1" max="3600" required /></label>
-      <label className="cloud-plan-check"><input name="restriction" type="checkbox" /> I have a current restriction affecting training</label>
-      <label className="cloud-plan-check"><input name="confirmed" type="checkbox" required /> I confirm these are my current routine and limits</label>
+      <label className="cloud-plan-check"><GlassCheck name="restriction" /> I have a current restriction affecting training</label>
+      <label className="cloud-plan-check"><GlassCheck name="confirmed" required /> I confirm these are my current routine and limits</label>
       <button type="submit" className="primary" disabled={busy}>Generate plan</button>
     </form> : <p>Add a supported goal and any required equipment access in Training setup.</p>)}
-    <dialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="cloud-plan-preview" onClose={() => setPreview(null)}
+    <GlassDialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="cloud-plan-preview" onClose={() => setPreview(null)}
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="cloud-plan-preview">Training plan preview</h2>
       {preview && <>
@@ -171,10 +172,10 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
           <SegmentList steps={session.workout.steps} />
         </li>)}</ul>
         <div className="weight-actions">
-          <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Close</button>
+          <button type="button" disabled={busy} onClick={() => void closeGlassDialog(dialog.current)}>Close</button>
           {preview.plan.canApprove && <button type="button" className="primary" disabled={busy} onClick={approvePlan}>Approve plan</button>}
         </div>
       </>}
-    </dialog>
+    </GlassDialog>
   </section>;
 }

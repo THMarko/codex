@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { hasScheduledDance, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
 import type { PersonalEvent } from './PersonalEvents';
+import MonthSlide from './ui/MonthSlide';
 import './month-calendar.css';
 
 export type MonthCalendarProps = {
@@ -181,13 +182,15 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
         </button>
       </div>
     </div>
-    <table ref={table} className="month-grid" aria-labelledby="month-title">
-      <thead><tr>
-        <th scope="col" className="week-number" aria-label="ISO week">Wk</th>
-        {weekdays.map(name => <th scope="col" key={name} aria-label={name}>{name[0]}</th>)}
-      </tr></thead>
-      <tbody>{rows}</tbody>
-    </table>
+    <MonthSlide month={day.slice(0, 7)}>
+      <table ref={table} className="month-grid" aria-labelledby="month-title">
+        <thead><tr>
+          <th scope="col" className="week-number" aria-label="ISO week">Wk</th>
+          {weekdays.map(name => <th scope="col" key={name} aria-label={name}>{name[0]}</th>)}
+        </tr></thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </MonthSlide>
     {(visibleSports.size > 0 || showsPersonal) && <ul className="calendar-legend" aria-label="Event types">
       {sports.filter(sport => visibleSports.has(sport)).map(sport =>
         <li key={sport}><span aria-hidden="true" className="legend-swatch" data-sport={sport} />{sport}</li>)}

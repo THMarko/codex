@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import './navigation.css';
 
 const items = [
@@ -48,14 +49,17 @@ type NavigationProps = {
 
 export default function Navigation({ active, onNavigate }: NavigationProps) {
   return <nav className="app-nav" aria-label="Main navigation">
-    {items.map(({ name, icon }) =>
-      <button key={name} type="button" className="app-nav-item"
-        aria-current={active === name ? 'page' : undefined} onClick={() => onNavigate(name)}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-          strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-          {icon}
-        </svg>
-        <span>{name}</span>
-      </button>)}
+    <div className="app-nav-track" style={{ '--tab-count': views.length, '--tab-active': views.indexOf(active) } as CSSProperties}>
+      <span className="app-nav-selection" aria-hidden="true" />
+      {items.map(({ name, icon }) =>
+        <button key={name} type="button" className="app-nav-item"
+          aria-current={active === name ? 'page' : undefined} onClick={() => onNavigate(name)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            {icon}
+          </svg>
+          <span>{name}</span>
+        </button>)}
+    </div>
   </nav>;
 }

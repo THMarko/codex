@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
 import WeightHistory from './WeightHistory';
@@ -22,9 +22,13 @@ import { planSportLabels, useActivePlan } from './training/activePlan';
 import { useIntervalsHistory } from './training/intervalsHistory';
 import { historyStart, workoutCountdown } from '../packages/intervals/src/historyRange';
 import type { ImportedWorkout } from '../apps/backend/src/intervals';
-import './style.css';
 import { userStorage, userStorageChanged } from './sync/storage';
 import { useSyncStatus } from './sync/useSyncStatus';
+import { AnimatedValue, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog, useRevealOnChange } from './ui/Glass';
+import { ActivityBars } from './ui/Charts';
+import { animateElement, completionFeedback, reducedMotion, spring } from './ui/motion';
+import './style.css';
+import './ui/glass.css';
 
 const workoutDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
 
@@ -67,6 +71,9 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const [message, setMessage] = useState('');
   const [dancePlan, setDancePlan] = useState<DancePlan>({ defaults: [], dates: new Map() });
   const [scheduleError, setScheduleError] = useState('');
+  const pageIntro = useRef<HTMLElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const calendarDetail = useRef<HTMLElement>(null);
   const dayHeading = useRef<HTMLHeadingElement>(null);
   const moveDialog = useRef<HTMLDialogElement>(null);
   const [moving, setMoving] = useState<TrainingEntry | null>(null);
@@ -82,16 +89,16 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const details = entries.find(entry => entry.id === detailsId);
   useEffect(() => {
-    if (moving && !moveDialog.current?.open) moveDialog.current?.showModal();
+    if (moving) openGlassDialog(moveDialog.current);
   }, [moving]);
   useEffect(() => {
-    if (scheduling && !scheduleDialog.current?.open) scheduleDialog.current?.showModal();
+    if (scheduling) openGlassDialog(scheduleDialog.current);
   }, [scheduling]);
   useEffect(() => {
-    if (editing && !editDialog.current?.open) editDialog.current?.showModal();
+    if (editing) openGlassDialog(editDialog.current);
   }, [editing]);
   useEffect(() => {
-    if (detailsId) detailsDialog.current?.showModal();
+    if (detailsId) openGlassDialog(detailsDialog.current);
   }, [detailsId]);
   useEffect(() => {
     let timer: number;
@@ -150,10 +157,13 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     return () => window.removeEventListener('popstate', onBack);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.title = view + ' · FORTH';
     window.scrollTo(0, 0);
   }, [view]);
+  useRevealOnChange(pageIntro, view, 'page');
+  useRevealOnChange(page, view, 'page');
+  useRevealOnChange(calendarDetail, view === 'Calendar' ? day : '', 'detail');
 
   function navigate(next: View) {
     if (next === view) return;
@@ -182,7 +192,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     if (window.matchMedia('(max-width: 920px)').matches) {
       requestAnimationFrame(() => {
         dayHeading.current?.focus({ preventScroll: true });
-        dayHeading.current?.scrollIntoView({ block: 'start' });
+        dayHeading.current?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
       });
     }
   }
@@ -190,12 +200,13 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   function backToMonth() {
     const selectedButton = document.querySelector<HTMLButtonElement>('.month-calendar button[aria-pressed="true"]');
     selectedButton?.focus({ preventScroll: true });
-    selectedButton?.closest('.month-calendar')?.scrollIntoView({ block: 'start' });
+    selectedButton?.closest('.month-calendar')?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
   function saveWorkout(date: string, type: string, planned: boolean) {
     writeEntry({ day: date, sport: type, planned });
     refresh();
     setMessage(type + (planned ? ' scheduled.' : ' saved.'));
+    if (!planned) completionFeedback();
   }
 
   function currentCommitments(date: string) {
@@ -239,7 +250,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         return;
       }
       saveWorkout(scheduling.day, scheduling.sport, true);
-      scheduleDialog.current?.close();
+      void closeGlassDialog(scheduleDialog.current);
     } catch { setScheduleWorkoutError('Could not save this workout.'); }
   }
   function remove(entry: TrainingEntry) {
@@ -263,11 +274,16 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     return true;
   }
 
-  function completeWorkout(entry: TrainingEntry) {
+  function completeWorkout(entry: TrainingEntry, row: Element | null) {
     if (entry.day > today) return;
     try {
-      setMessage(updateWorkout(entry, { planned: false })
-        ? entry.sport + ' marked as completed.' : 'This workout changed elsewhere. Review the updated list.');
+      if (!updateWorkout(entry, { planned: false })) {
+        setMessage('This workout changed elsewhere. Review the updated list.');
+        return;
+      }
+      setMessage(entry.sport + ' marked as completed.');
+      animateElement(row, [{ transform: 'scale(.986)' }, { transform: 'none' }], { duration: 260, easing: spring });
+      completionFeedback();
     } catch { setMessage('Could not update this workout.'); }
   }
 
@@ -299,7 +315,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         setEditError('This workout changed elsewhere. Close this window to review the updated list.');
         return;
       }
-      editDialog.current?.close();
+      void closeGlassDialog(editDialog.current);
       setMessage('Workout updated.');
     } catch { setEditError('Could not save these changes.'); }
   }
@@ -318,8 +334,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         setMoveError('This workout changed elsewhere. Close this window to review the updated list.');
         return;
       }
-      moveDialog.current?.close();
-      dayHeading.current?.focus({ preventScroll: true });
+      void closeGlassDialog(moveDialog.current).then(() => dayHeading.current?.focus({ preventScroll: true }));
       setMessage(moving.sport + ' moved to ' + workoutDate.format(target) + '.');
     } catch { setMoveError('Could not move this workout.'); }
   }
@@ -339,17 +354,15 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const skipped = breakdown.reduce((sum, row) => sum + row.Skipped, 0);
   const activeSports = breakdown.filter(row => row.Scheduled + row.Completed + row.Skipped > 0);
   const counts = weekKeys.map(key => completed.filter(entry => entry.day === key).length);
-  const maxCount = Math.max(1, ...counts);
   const shortDate = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' });
   const weekDate = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', year: 'numeric' });
   const previousWeek = addLocalDays(selected, -7);
   const nextWeek = addLocalDays(selected, 7);
 
-  return <main>
+  return <main className="app-shell">
     <header className="masthead">
       <div className="masthead-title">
         <button className="brand" aria-label="FORTH home, go to Today" onClick={() => navigate('Today')}>for<span>th</span></button>
-        <span className="page-name">{view}</span>
       </div>
       <Navigation active={view} onNavigate={navigate} />
       <div className="masthead-controls">
@@ -357,7 +370,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       </div>
     </header>
 
-    <section className="overview" aria-labelledby="greeting">
+    <section ref={pageIntro} className="overview" aria-labelledby="greeting">
       <div>
         {isToday && <time className="dateline" dateTime={day}>
           {selected.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -377,7 +390,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       })}</nav>}
     </section>
 
-    <div className={'dashboard view-' + view.toLowerCase()}>
+    <div ref={page} className={'dashboard view-' + view.toLowerCase()}>
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
       {(isToday || view === 'Progress') && <section className="card activity" aria-labelledby="activity-title">
@@ -394,23 +407,17 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
               onClick={() => choose(dateKey(nextWeek))}>›</button>
           </div>
           <dl className="workout-totals">
-            <div><dt>Scheduled</dt><dd>{scheduled}</dd></div>
-            <div><dt>Completed</dt><dd>{completed.length}</dd></div>
-            <div><dt>Skipped</dt><dd>{skipped}</dd></div>
+            <div><dt>Scheduled</dt><dd><AnimatedValue value={scheduled} /></dd></div>
+            <div><dt>Completed</dt><dd><AnimatedValue value={completed.length} /></dd></div>
+            <div><dt>Skipped</dt><dd><AnimatedValue value={skipped} /></dd></div>
           </dl>
         </>}
         <div className="activity-body">
           <div className="activity-total">
-            {isToday && <strong>{completed.length}</strong>}
+            {isToday && <strong><AnimatedValue value={completed.length} /></strong>}
             <span>{isToday ? 'Completed' : 'Completed by day'}</span>
           </div>
-          <ul className="chart" aria-label="Completed sessions by weekday">{counts.map((count, index) =>
-            <li key={weekdays[index]} aria-label={weekdays[index] + ': ' + count}>
-              <div className="bar-space"><div className="bar" style={{ height: count / maxCount * 70 + '%' }}>
-                <span className="bar-count">{count}</span>
-              </div></div>
-              <span className="bar-label">{weekdays[index][0]}</span>
-            </li>)}</ul>
+          <ActivityBars counts={counts} labels={weekdays} />
         </div>
         {isToday && <button className="today-log" onClick={() => {
           setJournalDay(today);
@@ -425,14 +432,14 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         </table>}
       </section>}
       {isToday && <WeightTile today={today} imported={imported.weights} />}
-      {isToday && <button type="button" className="card next-workout" onClick={() => {
+      {isToday && <GlassTile className="next-workout" onClick={() => {
         setJournalDay(upcoming?.day ?? today);
         navigate('Calendar');
       }}>
         <strong className="weight-tile-title">Next workout</strong>
-        {upcoming ? <time className="next-workout-count" dateTime={upcoming.day}>{workoutCountdown(today, upcoming.day)}</time>
+        {upcoming ? <time className="next-workout-count" dateTime={upcoming.day}><AnimatedValue value={workoutCountdown(today, upcoming.day)} /></time>
           : <span className="next-workout-count">None scheduled</span>}
-      </button>}
+      </GlassTile>}
       {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose} />}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} />}
       {isToday && <DailyHabits key={today} day={today} today={today} view="today" />}
@@ -441,7 +448,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         cloudAuthenticated={session.authenticated} exportConfigured={session.exportConfigured} />}
       {view === 'Training' && <TrainingGoals />}
       {view === 'Training' && <TrainingProfile />}
-      {view === 'Calendar' && <section className="card training" id="calendar-day-detail" aria-labelledby="training-title">
+      {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
         <div className="tile-heading">
           <h2 id="training-title" ref={dayHeading} tabIndex={-1}>
             {selected.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -455,7 +462,8 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
             <div className="session-actions">
               <button type="button" aria-haspopup="dialog" onClick={() => setDetailsId(entry.id)}>Details</button>
               {!entry.cloud && !entry.imported && <>
-              {entry.planned && entry.day <= today && <button type="button" onClick={() => completeWorkout(entry)}>Mark as done</button>}
+              {entry.planned && entry.day <= today && <button type="button"
+                onClick={event => completeWorkout(entry, event.currentTarget.closest('li'))}>Mark as done</button>}
               {entry.planned && <button type="button" aria-haspopup="dialog" onClick={() => {
                 setNewDay('');
                 setMoveError('');
@@ -489,7 +497,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       {view === 'Calendar' && <DanceSchedule key={day}
         monday={monday} today={today} plan={dancePlan} error={scheduleError} onChange={setDanceDay} />}
     </div>
-    <dialog ref={detailsDialog} className="weight-dialog workout-details" aria-labelledby="workout-details-title"
+    <GlassDialog ref={detailsDialog} className="weight-dialog workout-details" aria-labelledby="workout-details-title"
       onClose={() => setDetailsId(null)}>
       <h2 id="workout-details-title">Workout details</h2>
       {details ? <>
@@ -502,21 +510,21 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
           {details.note && <div><dt>Note</dt><dd className="session-note">{details.note}</dd></div>}
         </dl>
       </> : <p className="empty">This workout is no longer available.</p>}
-      <div className="weight-actions"><button type="button" onClick={() => detailsDialog.current?.close()}>Close</button></div>
-    </dialog>
-    <dialog ref={scheduleDialog} className="weight-dialog move-workout" aria-labelledby="schedule-workout-title" onClose={() => setScheduling(null)}>
+      <div className="weight-actions"><button type="button" onClick={() => void closeGlassDialog(detailsDialog.current)}>Close</button></div>
+    </GlassDialog>
+    <GlassDialog ref={scheduleDialog} className="weight-dialog move-workout" aria-labelledby="schedule-workout-title" onClose={() => setScheduling(null)}>
       <h2 id="schedule-workout-title">Confirm scheduled workout</h2>
       {scheduling && <form onSubmit={confirmSchedule}>
         <p><strong>{scheduling.sport}</strong><br />{workoutDate.format(Date.parse(scheduling.day))}</p>
         <WorkoutCommitments commitments={scheduleCommitments} />
         {scheduleWorkoutError && <p role="alert">{scheduleWorkoutError}</p>}
         <div className="weight-actions">
-          <button type="button" autoFocus onClick={() => scheduleDialog.current?.close()}>Cancel</button>
+          <button type="button" autoFocus onClick={() => void closeGlassDialog(scheduleDialog.current)}>Cancel</button>
           <button type="submit" className="primary">{scheduleCommitments.length ? 'Schedule anyway' : 'Confirm schedule'}</button>
         </div>
       </form>}
-    </dialog>
-    <dialog ref={moveDialog} className="weight-dialog move-workout" aria-labelledby="move-workout-title" onClose={() => setMoving(null)}>
+    </GlassDialog>
+    <GlassDialog ref={moveDialog} className="weight-dialog move-workout" aria-labelledby="move-workout-title" onClose={() => setMoving(null)}>
       <h2 id="move-workout-title">Move workout</h2>
       {moving && <form onSubmit={confirmMove}>
         <p><strong>{moving.sport}</strong><br />Currently scheduled for {workoutDate.format(Date.parse(moving.day))}</p>
@@ -527,14 +535,14 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         <div aria-live="polite"><WorkoutCommitments commitments={moveCommitments} /></div>
         {moveError && <p role="alert">{moveError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => moveDialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(moveDialog.current)}>Cancel</button>
           <button type="submit" className="primary" disabled={!newDay || newDay === moving.day}>
             {moveCommitments.length ? 'Move anyway' : 'Confirm move'}
           </button>
         </div>
       </form>}
-    </dialog>
-    <dialog ref={editDialog} className="weight-dialog move-workout" aria-labelledby="edit-workout-title" onClose={() => setEditing(null)}>
+    </GlassDialog>
+    <GlassDialog ref={editDialog} className="weight-dialog move-workout" aria-labelledby="edit-workout-title" onClose={() => setEditing(null)}>
       <h2 id="edit-workout-title">Edit workout</h2>
       {editing && <form key={editing.id} onSubmit={saveWorkoutDetails}>
         <label>Sport type<select name="sport" defaultValue={editing.sport} autoFocus>
@@ -543,11 +551,11 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         <label>Workout note<textarea name="note" rows={4} maxLength={500} defaultValue={editing.note} /></label>
         {editError && <p role="alert">{editError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => editDialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(editDialog.current)}>Cancel</button>
           <button type="submit" className="primary">Save changes</button>
         </div>
       </form>}
-    </dialog>
+    </GlassDialog>
     <footer role="status">{syncStatus}</footer>
   </main>;
 }

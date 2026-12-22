@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { GlassDialog, closeGlassDialog, openGlassDialog } from '../ui/Glass';
 import { dateKey } from '../journal';
 import { historyStart, maxHistoryDays } from '../../packages/intervals/src/historyRange';
 import { intervalsHistoryChanged } from '../training/intervalsHistory';
@@ -232,7 +233,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
         if (!(problem instanceof AccountError) || problem.code !== 'REMOTE_SIGN_OUT_FAILED') throw problem;
         warning = problem.message;
       }
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
       rememberSession(null);
       setSession(signedOutSession);
       setSynced(null);
@@ -268,14 +269,14 @@ export default function AccountGate({ children }: { children: (accountControls: 
     {!online && <span className="account-offline" role="status">Offline</span>}
     <button className="profile-trigger" type="button" onClick={() => {
       setError('');
-      dialog.current?.showModal();
+      openGlassDialog(dialog.current);
     }} aria-label="Profile and settings" aria-haspopup="dialog">
       <ProfileIcon />
     </button>
-    <dialog className="weight-dialog account-dialog" ref={dialog} aria-labelledby="profile-title">
+    <GlassDialog className="weight-dialog account-dialog" ref={dialog} aria-labelledby="profile-title">
       <div className="tile-heading">
         <h2 id="profile-title">Profile &amp; settings</h2>
-        <button type="button" className="account-close" onClick={() => dialog.current?.close()}>Close</button>
+        <button type="button" className="account-close" onClick={() => void closeGlassDialog(dialog.current)}>Close</button>
       </div>
       {!online && <p role="status">You’re offline. Sync and sign-out require a connection.</p>}
       {standalone && <p>Local workspace. Account and sync are available through Pages Functions.</p>}
@@ -299,6 +300,6 @@ export default function AccountGate({ children }: { children: (accountControls: 
       {error && <p role="alert">{error}</p>}
       {session?.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}
         onClick={logOut}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</button>}
-    </dialog>
+    </GlassDialog>
   </>, session);
 }

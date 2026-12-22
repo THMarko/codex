@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { goalPrefix as prefix, goalSports, isPriority, priorities, readGoal, readGoals, type Goal } from './trainingGoalsData';
 import { userStorage, userStorageChanged } from './sync/storage';
 
@@ -25,7 +26,7 @@ export default function TrainingGoals() {
     return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
   useEffect(() => {
-    if (draft && !dialog.current?.open) dialog.current?.showModal();
+    if (draft) openGlassDialog(dialog.current);
   }, [draft]);
 
   function open(goal: Goal) {
@@ -56,7 +57,7 @@ export default function TrainingGoals() {
       }
       userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, sport, priority }));
       refresh();
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
       setNotice(draft.id ? 'Sport goal updated.' : 'Sport goal added.');
     } catch { setFormError('Could not save this goal.'); }
   }
@@ -76,7 +77,7 @@ export default function TrainingGoals() {
       </li>)}
     </ul> : <p className="empty">Add a sport goal to set your training priorities.</p>}
     <p className="status" role="status">{notice}</p>
-    <dialog ref={dialog} className="weight-dialog" aria-labelledby="goal-editor-title" onClose={() => setDraft(null)}>
+    <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="goal-editor-title" onClose={() => setDraft(null)}>
       <h2 id="goal-editor-title">{draft?.id ? 'Edit sport goal' : 'Add sport goal'}</h2>
       {draft && <form onSubmit={save}>
         <label>Goal name<input name="name" autoFocus required maxLength={100} defaultValue={draft.name} /></label>
@@ -88,10 +89,10 @@ export default function TrainingGoals() {
         </select></label>
         {formError && <p role="alert">{formError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>
           <button type="submit" className="primary">Save goal</button>
         </div>
       </form>}
-    </dialog>
+    </GlassDialog>
   </section>;
 }

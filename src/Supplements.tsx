@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { GlassCheck } from './ui/Glass';
+import { completionFeedback } from './ui/motion';
 import { userStorage, userStorageChanged } from './sync/storage';
 
 const products = 'forth.supplement.product.';
@@ -101,6 +103,7 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
       if (taken) userStorage.setItem(intakeKey + key, '1');
       else userStorage.removeItem(intakeKey + key);
       refresh();
+      if (taken) completionFeedback();
     } catch { setError('Could not save this check-in.'); }
   }
 
@@ -112,7 +115,7 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
     {day > today && <p className="empty">Record intake on or after this date.</p>}
     <div className="habit-list">{items.map(item => <div className="supplement-row" key={item.key}>
       <label>
-        <input type="checkbox" aria-label={item.name} checked={item.taken} disabled={day > today} onChange={e => mark(item.key, e.target.checked)} />
+        <GlassCheck aria-label={item.name} checked={item.taken} disabled={day > today} onChange={e => mark(item.key, e.target.checked)} />
         <span>{item.name}{checklistOnly && item.reminder && !item.taken &&
           <small className={isDue(item) ? 'supplement-due' : undefined}>{isDue(item) ? 'Due since ' : 'Reminder at '}{item.reminder}</small>}</span>
       </label>

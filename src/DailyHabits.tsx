@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { completionPrefix, readHabits, saveHabit, type Habit } from './habits';
 import Supplements from './Supplements';
 import { userStorage, userStorageChanged } from './sync/storage';
+import { AnimatedValue, GlassCheck, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
+import { completionFeedback } from './ui/motion';
 
 type HabitView = 'lifestyle' | 'calendar' | 'today';
 
@@ -35,6 +37,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
       if (checked) userStorage.setItem(key, '1');
       else userStorage.removeItem(key);
       refresh();
+      if (checked) completionFeedback();
     } catch { setError('Could not save this habit.'); }
   }
   function closeForm() {
@@ -75,7 +78,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
     return <div className="habit-list">{items.map(habit =>
       <div className="habit-row" key={habit.id}>
         <label>
-          <input type="checkbox" disabled={day > today} checked={habit.checked} aria-label={habit.name}
+          <GlassCheck disabled={day > today} checked={habit.checked} aria-label={habit.name}
             onChange={event => mark(habit.id, event.target.checked)} />
           <span>{habit.name}{habit.weeklyTarget !== null &&
             <small>{habit.weekCount} {habit.weekCount === 1 ? 'day' : 'days'} this week · Goal {habit.weeklyTarget}</small>}</span>
@@ -87,7 +90,9 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
   const panel = <>
     <div className="tile-heading">
       <Heading id="habits-title">Daily habits</Heading>
-      {day <= today && !error && daily.length > 0 && <span className="date-range">{daily.filter(habit => habit.checked).length} / {daily.length}</span>}
+      {day <= today && !error && daily.length > 0 && <span className="date-range">
+        <AnimatedValue value={daily.filter(habit => habit.checked).length} /> / {daily.length}
+      </span>}
     </div>
     {day > today && <p className="empty">Check off habits on or after this date.</p>}
     {checklist(daily)}
@@ -110,18 +115,18 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
   if (view === 'today') {
     const remaining = daily.filter(habit => !habit.checked);
     return <>
-      <button type="button" className="card habits habit-tile" aria-haspopup="dialog" onClick={() => detail.current?.showModal()}>
+      <GlassTile className="habits habit-tile" aria-haspopup="dialog" onClick={event => openGlassDialog(detail.current, event.currentTarget)}>
         <strong className="weight-tile-title">Daily habits</strong>
         {error ? <span role="alert">{error}</span> : daily.length > 0 &&
-          <span className="habit-progress">{remaining.length ? remaining.length + ' left today' : 'All done today'}</span>}
+          <span className="habit-progress"><AnimatedValue value={remaining.length ? remaining.length + ' left today' : 'All done today'} /></span>}
         <span aria-live="polite" className="supplement-due">{supplementsDue > 0
           ? supplementsDue + (supplementsDue === 1 ? ' supplement due' : ' supplements due') : ''}</span>
-      </button>
-      <dialog ref={detail} className="habits habit-dialog" aria-labelledby="habits-title">
-        <button type="button" className="habit-close" onClick={() => detail.current?.close()}>Close</button>
+      </GlassTile>
+      <GlassDialog ref={detail} className="habits habit-dialog" aria-labelledby="habits-title" expanded>
+        <button type="button" className="habit-close" onClick={() => void closeGlassDialog(detail.current)}>Close</button>
         {panel}
         <Supplements day={today} today={today} checklistOnly onDueCount={setSupplementsDue} />
-      </dialog>
+      </GlassDialog>
     </>;
   }
   return <section className={embedded ? 'habits embedded' : 'card habits'} aria-labelledby="habits-title">{panel}</section>;

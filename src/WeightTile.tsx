@@ -1,7 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useWeightMeasurements, weightDateLabel, weightPrefix, type Measurement } from './weight';
 import { userStorage } from './sync/storage';
 import type { ImportedWeight } from '../apps/backend/src/intervals';
+import { AnimatedValue, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
 
 export default function WeightTile({ today, imported }: { today: string; imported: ImportedWeight[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -26,23 +27,23 @@ export default function WeightTile({ today, imported }: { today: string; importe
       return;
     }
     refresh();
-    dialog.current?.close();
+    void closeGlassDialog(dialog.current);
   }
 
-  function openForm() {
+  function openForm(event: MouseEvent<HTMLButtonElement>) {
     dialog.current?.querySelector('form')?.reset();
     setSaveError('');
-    dialog.current?.showModal();
+    openGlassDialog(dialog.current, event.currentTarget);
   }
 
   return <>
-    <button type="button" className="card weight-tile" aria-haspopup="dialog" onClick={openForm}>
+    <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={openForm}>
       <span className="weight-tile-title">Weight</span>
-      {latest ? <span className="weight-value">{latest.kg} <small>kg</small></span>
+      {latest ? <span className="weight-value"><AnimatedValue value={latest.kg} /> <small>kg</small></span>
         : <span className="next-workout-count">{readError ? 'Unavailable' : 'No measurement'}</span>}
-    </button>
-    <dialog ref={dialog} className="weight-dialog" aria-labelledby="weight-title">
-      <h2 id="weight-title">Add weight</h2>
+    </GlassTile>
+    <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="weight-title" expanded lightOrigin>
+      <h2 id="weight-title" tabIndex={-1} autoFocus>Add weight</h2>
       {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}</p>}
       <form onSubmit={save}>
         <label>Weight (kg)
@@ -53,10 +54,10 @@ export default function WeightTile({ today, imported }: { today: string; importe
         </label>
         {saveError && <p role="alert">{saveError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>
           <button type="submit" className="primary">Save</button>
         </div>
       </form>
-    </dialog>
+    </GlassDialog>
   </>;
 }

@@ -1,0 +1,267 @@
+:root {
+  --ease-spring: cubic-bezier(.2, .8, .26, 1.06);
+  --ease-out: cubic-bezier(.2, .65, .26, 1);
+  --glass-rim: rgb(255 255 255 / .13);
+  --glass-rim-light: rgb(255 255 255 / .28);
+  --glass-card: radial-gradient(ellipse at 16% 0%, #ffffff14, transparent 65%),
+    linear-gradient(145deg, #ffffff06, transparent 60%), rgb(21 21 21 / .91);
+  --glass-white: radial-gradient(ellipse at 15% 0%, #fff, transparent 76%),
+    linear-gradient(148deg, #fdfdfd, #e7e7e7);
+}
+
+button {
+  transition: background-color 160ms, border-color 160ms, transform 245ms var(--ease-spring);
+}
+
+button:enabled:active { transform: scale(.975); }
+
+.card {
+  background: var(--glass-card);
+  border-color: var(--glass-rim);
+  border-top-color: var(--glass-rim-light);
+  box-shadow: inset 0 1px 0 #ffffff05, 0 12px 26px -22px #000;
+}
+
+.glass-tile {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.glass-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 19rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--tile-light, #ffffff24), transparent 67%);
+  opacity: 0;
+  transform: translate3d(var(--light-x, 30px), var(--light-y, 10px), 0) translate(-50%, -50%);
+  transition: opacity 220ms var(--ease-out);
+}
+
+.glass-tile:enabled:is(:active, [data-pressed]) {
+  transform: scale(.978);
+  transition: transform 105ms var(--ease-out);
+}
+.glass-tile:enabled:is(:active, [data-pressed])::before, .glass-tile:focus-visible::before { opacity: 1; }
+
+@media (hover: hover) {
+  .glass-tile:enabled:hover::before { opacity: .72; }
+}
+
+.weight-tile {
+  --tile-light: #fff;
+  color: #101010;
+  background: var(--glass-white);
+  border-color: #f7f7f7;
+  box-shadow: inset 0 1px 0 #fff, 0 12px 26px -22px #ffffff45;
+}
+
+.animated-value { display: inline-block; }
+
+.glass-check {
+  position: relative;
+  display: inline-grid;
+  place-items: stretch;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+}
+
+.glass-check--switch { inline-size: 37px; block-size: 22px; }
+
+.glass-check input[type=checkbox] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: pointer;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.glass-check-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffffff52;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #ffffff1a, #ffffff08);
+  box-shadow: inset 0 1px 0 #ffffff17;
+  pointer-events: none;
+  transition: background-color 180ms, border-color 180ms, transform 260ms var(--ease-spring);
+}
+
+.glass-check--check .glass-check-face::after {
+  content: "";
+  inline-size: 5px;
+  block-size: 9px;
+  border: solid #151515;
+  border-width: 0 2px 2px 0;
+  opacity: 0;
+  transform: translateY(-1px) rotate(42deg) scale(.6);
+  transition: transform 255ms var(--ease-spring), opacity 135ms;
+}
+
+.glass-check--check input:checked + .glass-check-face::after {
+  opacity: 1;
+  transform: translateY(-1px) rotate(42deg) scale(1);
+}
+
+.glass-check--switch .glass-check-face { border-radius: 12px; justify-items: start; }
+.glass-check--switch .glass-check-face::after {
+  content: "";
+  inline-size: 14px;
+  block-size: 14px;
+  margin-inline-start: 3px;
+  border-radius: 50%;
+  background: #d0d0d0;
+  transition: transform 265ms var(--ease-spring), background-color 165ms;
+}
+.glass-check--switch input:checked + .glass-check-face::after { background: #151515; transform: translateX(15px); }
+.glass-check input:checked + .glass-check-face { border-color: #fff; background-color: #f6f6f6; }
+.glass-check input:enabled:active + .glass-check-face { transform: scale(.91); }
+.glass-check input:focus-visible + .glass-check-face { outline: 2px solid #fff; outline-offset: 3px; }
+.glass-check input:disabled + .glass-check-face { opacity: .48; }
+.glass-check input:disabled { cursor: default; }
+
+.glass-dialog {
+  --dialog-height: calc(100vh - 40px);
+  --dialog-height: calc(100dvh - 40px);
+  --veil-exit: 190ms;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  inline-size: min(28rem, calc(100% - 32px));
+  max-block-size: var(--dialog-height);
+  border: 0;
+  border-radius: 26px;
+  overflow: hidden;
+  color: #fafafa;
+  background: transparent;
+  box-shadow: 0 24px 74px #0009;
+}
+
+.glass-dialog.history-dialog { inline-size: min(50rem, calc(100% - 32px)); }
+
+.glass-dialog::backdrop {
+  background: rgb(0 0 0 / .61);
+  animation: glass-veil-in 230ms var(--ease-out) both;
+}
+
+.glass-dialog[data-closing]::backdrop { animation: glass-veil-out var(--veil-exit) var(--ease-out) both; }
+
+@keyframes glass-veil-in { from { opacity: 0; } }
+@keyframes glass-veil-out { to { opacity: 0; } }
+
+.glass-dialog-surface {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--glass-rim);
+  border-top-color: var(--glass-rim-light);
+  border-radius: inherit;
+  transform-origin: top left;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 19% 0%, #ffffff12, transparent 60%), #171717;
+}
+
+.glass-dialog-content {
+  position: relative;
+  max-block-size: var(--dialog-height);
+  padding: clamp(22px, 4vw, 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.glass-dialog--expanded {
+  --dialog-height: 100%;
+  --veil-exit: 305ms;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100%;
+  block-size: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.glass-dialog--expanded .glass-dialog-surface {
+  background: radial-gradient(ellipse at 25% 0%, #222, #0a0a0a 66%);
+}
+
+.glass-dialog--expanded .glass-dialog-content {
+  block-size: 100%;
+  padding: max(clamp(30px, 9vh, 94px), env(safe-area-inset-top, 0px))
+    max(20px, env(safe-area-inset-right, 0px))
+    max(32px, env(safe-area-inset-bottom, 0px))
+    max(20px, env(safe-area-inset-left, 0px));
+}
+
+.glass-dialog-inner { width: min(100%, 35rem); margin-inline: auto; }
+
+.glass-dialog-tile {
+  position: absolute;
+  transform-origin: top left;
+  border: 1px solid var(--glass-rim);
+  border-top-color: var(--glass-rim-light);
+  background: var(--glass-card);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.glass-dialog-tile--light { background: var(--glass-white); border-color: #f7f7f7; }
+
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .glass-dialog:not(.glass-dialog--expanded) .glass-dialog-surface {
+    background: radial-gradient(ellipse at 19% 0%, #ffffff12, transparent 60%), rgb(23 23 23 / .88);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+
+@media (max-width: 660px) {
+  .glass-dialog:not(.glass-dialog--expanded) {
+    --dialog-height: calc(100vh - 16px);
+    --dialog-height: calc(100dvh - max(16px, env(safe-area-inset-top, 0px)));
+    inset: auto 0 0;
+    margin: 0;
+    inline-size: 100%;
+    max-inline-size: none;
+    border-radius: 26px 26px 0 0;
+  }
+  .glass-dialog:not(.glass-dialog--expanded) .glass-dialog-content {
+    padding: 24px max(20px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-dialog:not(.glass-dialog--expanded) .glass-dialog-surface {
+    background: #191919;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  button:enabled:active, .glass-tile:enabled:is(:active, [data-pressed]),
+  .glass-check input:enabled:active + .glass-check-face { transform: none; }
+}
+
+@media (forced-colors: active) {
+  .glass-check-face { border-color: ButtonText; forced-color-adjust: none; background: Canvas; }
+  .glass-check input:checked + .glass-check-face { background: Highlight; border-color: Highlight; }
+  .glass-check--check input:checked + .glass-check-face::after { border-color: HighlightText; }
+  .glass-check--switch .glass-check-face::after { background: ButtonText; }
+  .glass-check--switch input:checked + .glass-check-face::after { background: HighlightText; }
+  .glass-check input:focus-visible + .glass-check-face { outline-color: Highlight; }
+}

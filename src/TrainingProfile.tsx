@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { GlassCheck, GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { weekdays } from './journal';
 import { equipmentOptions, profileKey, readTrainingProfile, type TrainingProfile as Profile } from './planningProfile';
 import { userStorage, userStorageChanged } from './sync/storage';
@@ -25,7 +26,7 @@ export default function TrainingProfile() {
     return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
   useEffect(() => {
-    if (editing && !dialog.current?.open) dialog.current?.showModal();
+    if (editing) openGlassDialog(dialog.current);
   }, [editing]);
 
   function openSetup() {
@@ -62,7 +63,7 @@ export default function TrainingProfile() {
       }
       userStorage.setItem(profileKey, JSON.stringify({ version: 1, ...next }));
       refresh();
-      dialog.current?.close();
+      void closeGlassDialog(dialog.current);
       setNotice('Training setup saved.');
     } catch { setFormError('Could not save your training setup.'); }
   }
@@ -83,7 +84,7 @@ export default function TrainingProfile() {
       {profile.constraints && <div><dt>Planning notes</dt><dd>{profile.constraints}</dd></div>}
     </dl> : <p className="empty">Set your usual availability and equipment for future training plans.</p>}
     <p className="status" role="status">{notice}</p>
-    <dialog ref={dialog} className="weight-dialog setup-dialog" aria-labelledby="setup-editor-title" onClose={() => setEditing(false)}>
+    <GlassDialog ref={dialog} className="weight-dialog setup-dialog" aria-labelledby="setup-editor-title" onClose={() => setEditing(false)}>
       <h2 id="setup-editor-title">Training setup</h2>
       {editing && <form onSubmit={save}>
         <fieldset className="setup-fields">
@@ -92,7 +93,7 @@ export default function TrainingProfile() {
             const weekday = index + 1;
             const enabled = days.includes(weekday);
             return <div className="setup-day" key={name}>
-              <label><input type="checkbox" checked={enabled} onChange={event => {
+              <label><GlassCheck variant="switch" checked={enabled} onChange={event => {
                 if (event.target.checked) setDays([...days, weekday]);
                 else setDays(days.filter(day => day !== weekday));
               }} />{name}</label>
@@ -102,16 +103,16 @@ export default function TrainingProfile() {
         <fieldset className="setup-fields setup-equipment">
           <legend>Equipment and facilities</legend>
           {equipmentOptions.map(({ id, label }) => <label key={id}>
-            <input type="checkbox" name={id} defaultChecked={opening?.equipment.includes(id)} />{label}
+            <GlassCheck name={id} defaultChecked={opening?.equipment.includes(id)} />{label}
           </label>)}
         </fieldset>
         <label>Planning notes<textarea name="constraints" maxLength={500} rows={3} defaultValue={opening?.constraints} /></label>
         {formError && <p role="alert">{formError}</p>}
         <div className="weight-actions">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>
           <button type="submit" className="primary">Save setup</button>
         </div>
       </form>}
-    </dialog>
+    </GlassDialog>
   </section>;
 }
