@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { dateKey } from './journal';
 import { useWeightMeasurements, weightDateLabel, type Measurement, type StoredMeasurement } from './weight';
 import { userStorage } from './sync/storage';
+import type { ImportedWeight } from '../apps/backend/src/intervals';
 
 function WeightPlot({ days, start, end }: { days: Measurement[]; start: string; end: string }) {
   let low = days[0].kg;
@@ -38,8 +39,8 @@ function WeightPlot({ days, start, end }: { days: Measurement[]; start: string; 
   </figure>;
 }
 
-export default function WeightHistory({ week }: { week: Date[] }) {
-  const { rows, readError } = useWeightMeasurements();
+export default function WeightHistory({ week, imported }: { week: Date[]; imported: ImportedWeight[] }) {
+  const { rows, readError } = useWeightMeasurements(imported);
   const [inWeek, setInWeek] = useState(false);
   const [editing, setEditing] = useState<StoredMeasurement | null>(null);
   const [notice, setNotice] = useState('');
@@ -94,13 +95,15 @@ export default function WeightHistory({ week }: { week: Date[] }) {
     </div>
     {readError ? <p role="alert">{readError}</p> : rows !== null && (days.length ? <>
       <WeightPlot days={days} start={inWeek ? start : days[0].day} end={inWeek ? end : days[days.length - 1].day} />
-      {daily.size < measurements.length && <p className="measurement-note">The chart uses the last entry saved for each date.</p>}
+      {daily.size < measurements.length && <p className="measurement-note">The chart uses the latest manual entry when several readings share a date.</p>}
       <details><summary>Measurements ({measurements.length})</summary>
         <table><thead><tr><th scope="col">Measurement date</th><th scope="col">Weight (kg)</th><th scope="col" aria-label="Actions" /></tr></thead>
           <tbody>{measurements.slice().reverse().map(row => <tr key={row.id}>
             <td><time dateTime={row.day}>{weightDateLabel.format(Date.parse(row.day))}</time></td><td>{row.kg}</td>
-            <td><button className="weight-edit" onClick={() => { setNotice(''); setEditing(row); }}>Edit</button>
-              <button className="weight-edit" onClick={() => removeMeasurement(row)}>Delete</button></td>
+            <td>{row.imported ? <small>Intervals.icu</small> : <>
+              <button className="weight-edit" onClick={() => { setNotice(''); setEditing(row); }}>Edit</button>
+              <button className="weight-edit" onClick={() => removeMeasurement(row)}>Delete</button>
+            </>}</td>
           </tr>)}</tbody>
         </table>
       </details>

@@ -1,13 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useWeightMeasurements, weightDateLabel, weightPrefix, type Measurement } from './weight';
-import WeightHistory from './WeightHistory';
 import { userStorage } from './sync/storage';
+import type { ImportedWeight } from '../apps/backend/src/intervals';
 
-export default function WeightTile({ today, week }: { today: string; week: Date[] }) {
+export default function WeightTile({ today, imported }: { today: string; imported: ImportedWeight[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const historyDialog = useRef<HTMLDialogElement>(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const { rows, readError, refresh } = useWeightMeasurements();
+  const { rows, readError, refresh } = useWeightMeasurements(imported);
   const latest = rows?.at(-1);
   const [saveError, setSaveError] = useState('');
 
@@ -38,32 +36,14 @@ export default function WeightTile({ today, week }: { today: string; week: Date[
   }
 
   return <>
-    <div className="weight-card-wrap">
     <button type="button" className="card weight-tile" aria-haspopup="dialog" onClick={openForm}>
       <span className="weight-tile-title">Weight</span>
-      <span className="weight-reading">
-        {latest ? <>
-          <span className="weight-value">{latest.kg} <small>kg</small></span>
-          <time dateTime={latest.day}>{weightDateLabel.format(Date.parse(latest.day))}</time>
-        </> : <>
-          <span className="weight-value" aria-hidden="true">— <small>kg</small></span>
-          {!readError && <span className="measurement-note">No measurement yet</span>}
-        </>}
-      </span>
-      {readError && <span role="alert">{readError}</span>}
-      <span className="weight-action"><span aria-hidden="true" className="plus">+</span>Add weight</span>
+      {latest ? <span className="weight-value">{latest.kg} <small>kg</small></span>
+        : <span className="next-workout-count">{readError ? 'Unavailable' : 'No measurement'}</span>}
     </button>
-    <button type="button" className="view-weight-history" aria-haspopup="dialog" onClick={() => {
-      setShowHistory(true);
-      historyDialog.current?.showModal();
-    }}>View history</button>
-    </div>
-    <dialog ref={historyDialog} className="history-dialog" aria-label="Weight history" onClose={() => setShowHistory(false)}>
-      <button type="button" className="habit-close" onClick={() => historyDialog.current?.close()}>Close</button>
-      {showHistory && <WeightHistory week={week} />}
-    </dialog>
     <dialog ref={dialog} className="weight-dialog" aria-labelledby="weight-title">
       <h2 id="weight-title">Add weight</h2>
+      {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}</p>}
       <form onSubmit={save}>
         <label>Weight (kg)
           <input name="kg" type="number" inputMode="decimal" min="0.01" step="0.01" required />

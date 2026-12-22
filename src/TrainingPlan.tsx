@@ -24,7 +24,10 @@ function readPlanInputs() {
   const today = dateKey(now);
   const lastRelevantDay = dateKey(addLocalDays(now, 15));
   const inRange = ({ day }: { day: string }) => day >= today && day <= lastRelevantDay;
-  const profile = readTrainingProfile();
+  const savedProfile = readTrainingProfile();
+  const profile = savedProfile && {
+    ...savedProfile, availability: savedProfile.availability.map(({ weekday }) => ({ weekday })),
+  };
   const goals = readGoals();
   const entries = readEntries().filter(inRange);
   const personalEvents = readPersonalEvents().filter(inRange);
@@ -129,7 +132,7 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
               <time dateTime={workout.day}>{fullDate.format(Date.parse(workout.day))}</time>
             </div>
             <p>{workout.goalIds.map(id => goalNames.get(id)).filter(Boolean).join(' · ')}</p>
-            <small>{workout.availableMinutes} min available · {workout.reason.priority} priority · {workout.reason.existingWorkouts} existing and {workout.reason.previouslyProposed} earlier proposed for this sport</small>
+            <small>{workout.reason.priority} priority · {workout.reason.existingWorkouts} existing and {workout.reason.previouslyProposed} earlier proposed for this sport</small>
             {workout.reason.nearbyDance.length > 0 && <small>Nearby folk dance: {workout.reason.nearbyDance.map(day => dateLabel.format(Date.parse(day))).join(', ')}</small>}
             {workout.reason.nearbyWorkouts.length > 0 && <small>Nearby workout: {workout.reason.nearbyWorkouts.map(day => dateLabel.format(Date.parse(day))).join(', ')}</small>}
           </li>)}

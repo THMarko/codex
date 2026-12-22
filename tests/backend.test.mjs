@@ -64,6 +64,34 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.match(response.headers.get('cache-control'), /no-store/);
 });
 
+test('returns annual imported history and weight only for the signed-in owner', async () => {
+  const { fetcher, calls } = fixture({
+    '/rest/v1/activities': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.deepEqual(query.getAll('local_date'), ['gte.2023-03-01', 'lte.2024-02-29']);
+      assert.equal(query.get('activity_sources.provider'), 'eq.intervals_icu');
+      assert.match(query.get('select'), /activity_sources!inner/);
+      return Response.json([{ id: revision, local_date: '2024-02-29', sport: 'WALK' }]);
+    },
+    '/rest/v1/daily_wellness': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.equal(query.get('provider'), 'eq.intervals_icu');
+      assert.equal(query.get('weight_kg'), 'not.is.null');
+      return Response.json([{ local_date: '2024-02-29', weight_kg: 70 }]);
+    },
+  });
+  const path = 'intervals/history?through=2024-02-29';
+  const unauthenticated = await handleApi(request(path, { method: 'GET', authenticated: false }), env, fetcher);
+  assert.equal(unauthenticated.status, 401);
+  assert.equal(calls.length, 0);
+  const response = await handleApi(request(path, { method: 'GET' }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    userId: owner, workouts: [{ id: revision, local_date: '2024-02-29', sport: 'WALK' }],
+    weights: [{ local_date: '2024-02-29', weight_kg: 70 }],
+  });
+});
+
 test('binds the native fetch receiver before contacting Supabase', async t => {
   t.mock.method(globalThis, 'fetch', function (url, init) {
     assert.equal(this, globalThis);
@@ -128,26 +156,33 @@ test('uploads and retrieves browser records through owner-RLS RPCs', async () =>
   assert.match(response.headers.get('cache-control'), /private, no-store/);
 });
 
-test('commits validated Intervals records in one owner-scoped RPC with coverage and quality', async () => {
+test('imports an annual range in two provider requests and commits deduplicated workouts and weight', async () => {
   const row = { id: 'synthetic', type: 'Run', start_date_local: '2028-02-29T01:00:00', distance: 2500 };
   const { fetcher, calls } = fixture({
     '/rest/v1/rpc/begin_intervals_sync': revision,
     '/api/v1/athlete/0/activities': [row, { ...row }],
-    '/api/v1/athlete/0/wellness': [{ id: '2028-02-29', sleepSecs: 23100 }],
+    '/api/v1/athlete/0/wellness': [{ id: '2028-02-29', sleepSecs: 23100, weight: 72.6 }],
     '/rest/v1/rpc/complete_intervals_sync': payload => {
       assert.equal(payload.p_run_id, revision);
       assert.equal(payload.p_activities.length, 1);
       assert.equal(payload.p_activities[0].avgHrBpm, null);
       assert.equal(payload.p_wellness[0].sleepSeconds, 23100);
+      assert.equal(payload.p_wellness[0].weightKg, 72.6);
       assert.equal(payload.p_quality.activitiesReceived, 2);
       assert.equal(payload.p_quality.activitiesDuplicates, 1);
       return Response.json({ activities: 1, wellness: 1 });
     },
   });
-  const response = await handleApi(request('intervals/sync', { data: { from: '2028-02-29', toExclusive: '2028-03-01' } }), env, fetcher);
+  const response = await handleApi(request('intervals/sync', { data: { from: '2027-03-01', toExclusive: '2028-03-01' } }), env, fetcher);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).activities.quality.duplicates, 1);
   assert.equal(calls.filter(call => call.pathname.includes('complete_intervals_sync')).length, 1);
+  const providerCalls = calls.filter(call => call.pathname.startsWith('/api/v1/'));
+  assert.equal(providerCalls.length, 2);
+  for (const call of providerCalls) {
+    assert.equal(call.searchParams.get('oldest'), '2027-03-01');
+    assert.equal(call.searchParams.get('newest'), '2028-02-29');
+  }
 });
 
 test('preserves stored data and forwards retry timing after provider failure without disclosing its body', async () => {
@@ -171,7 +206,7 @@ test('preserves stored data and forwards retry timing after provider failure wit
 test('previews a confirmed routine with Engine 2 and re-evaluates it before atomic approval', async () => {
   const inputs = {
     goals: [{ id: 'synthetic-run', sport: 'RUN_OUTDOOR', priority: 5 }],
-    availability: Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, minutes: 35 })),
+    availability: Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1 })),
     routine: [{ sport: 'RUN_OUTDOOR', count: 2, minutes: 25, warmup: 5, cooldown: 5, maxMeters: 5000 }],
     weeklyMinutes: 50, confirmed: true, restriction: false, blockedDates: [], recurringDanceWeekdays: [6], danceOverrides: [],
   };

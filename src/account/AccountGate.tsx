@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { addLocalDays, dateKey } from '../journal';
+import { dateKey } from '../journal';
+import { historyStart, maxHistoryDays } from '../../packages/intervals/src/historyRange';
+import { intervalsHistoryChanged } from '../training/intervalsHistory';
 import { startStandaloneStorage, startUserStorage } from '../sync/storage';
 import { AccountError, fetchSession, readSession, signIn, signOut, syncIntervals, syncTransport, type ImportCounts, type Session, type SyncResult } from './api';
 import './account.css';
@@ -39,8 +41,8 @@ function ProfileIcon() {
 }
 
 function defaultRange() {
-  const now = new Date();
-  return { from: dateKey(addLocalDays(now, -29)), to: dateKey(now) };
+  const to = dateKey(new Date());
+  return { from: historyStart(to), to };
 }
 
 function ImportSummary({ label, counts }: { label: string; counts: ImportCounts }) {
@@ -210,13 +212,14 @@ export default function AccountGate({ children }: { children: (accountControls: 
     const start = Date.parse(range.from);
     const end = Date.parse(range.to);
     const dayMs = 86_400_000;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start >= 90 * dayMs) {
-      setError('Choose a date range of up to 90 days.');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start >= maxHistoryDays * dayMs) {
+      setError('Choose a date range of up to one year.');
       return;
     }
     void perform('sync', async () => {
       setSynced(null);
       setSynced(await syncIntervals(range.from, new Date(end + dayMs).toISOString().slice(0, 10)));
+      window.dispatchEvent(new Event(intervalsHistoryChanged));
     });
   }
 

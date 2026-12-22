@@ -1,4 +1,5 @@
 import { dayNumber, localDate } from '../../engine-core/src/dates';
+import { maxHistoryDays } from './historyRange';
 
 export type DateRange = { from: string; toExclusive: string };
 
@@ -29,7 +30,7 @@ export function rangeQuery(range: DateRange): URLSearchParams {
   try {
     const start = dayNumber(range.from);
     const end = dayNumber(range.toExclusive);
-    if (start >= end || end - start > 90) throw new IntervalsError('INVALID_INPUT');
+    if (start >= end || end - start > maxHistoryDays) throw new IntervalsError('INVALID_INPUT');
     return new URLSearchParams({ oldest: range.from, newest: localDate(end - 1) });
   } catch {
     throw new IntervalsError('INVALID_INPUT');

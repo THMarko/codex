@@ -23,8 +23,8 @@ select ok(not has_function_privilege('authenticated', 'public.claim_intervals_ex
 set local role service_role;
 
 select throws_ok(
-  $$select begin_intervals_sync('00000000-0000-4000-8000-000000000001','2026-07-01','2026-10-01')$$,
-  '22023', 'INVALID_SYNC_RANGE', 'Sync bounds prohibit over 90 days'
+  $$select begin_intervals_sync('00000000-0000-4000-8000-000000000001','2025-07-02','2026-07-04')$$,
+  '22023', 'INVALID_SYNC_RANGE', 'Sync bounds prohibit over 366 days'
 );
 select ok(set_config('forth.sync_run', begin_intervals_sync(
   '00000000-0000-4000-8000-000000000001', '2026-07-01', '2026-07-04'
@@ -165,6 +165,24 @@ select throws_ok(
   $$select * from daily_wellness$$,
   '42501', 'permission denied for table daily_wellness', 'Anon cannot read sensitive data'
 );
+reset role;
+
+update integration_accounts set last_sync_at = clock_timestamp() - interval '1 minute';
+insert into daily_wellness (user_id, provider, local_date, weight_kg, known_at)
+values ('00000000-0000-4000-8000-000000000001', 'manual', '2026-07-01', 73.5, now());
+set local role service_role;
+select ok(set_config('forth.yearly_sync', begin_intervals_sync(
+  '00000000-0000-4000-8000-000000000001', '2025-07-03', '2026-07-04'
+)::text, true) <> '', 'Full 366-day import acquires a lease');
+select is(complete_intervals_sync(
+  '00000000-0000-4000-8000-000000000001', current_setting('forth.yearly_sync')::uuid,
+  '[{"sourceId":"fixture-A","source":"intervals_icu","localDate":"2026-07-01","sport":"RUN_OUTDOOR","distanceM":5600}]',
+  (select jsonb_agg(jsonb_build_object('localDate', date '2025-07-03' + day, 'weightKg', 70))
+   from generate_series(0, 365) as day)
+), '{"activities":1,"wellness":366}'::jsonb, '366 wellness rows and the same provider activity are accepted');
+select is((select count(*) from activities), 1::bigint, 'Annual reimport keeps one canonical activity');
+select is((select weight_kg::double precision from daily_wellness where provider = 'manual'), 73.5::double precision,
+  'Imported weights leave the manual measurement untouched');
 reset role;
 
 select * from finish();

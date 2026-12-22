@@ -60,6 +60,8 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
   const visibleSports = new Set<string>();
   let showsSkipped = false;
   let showsPersonal = false;
+  let showsScheduled = false;
+  let showsCompleted = false;
   const table = useRef<HTMLTableElement>(null);
   const focusSelection = useRef(false);
 
@@ -131,8 +133,15 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
             showsSkipped = true;
             description.push(sport + ' skipped' + (skipped > 1 ? ' × ' + skipped : ''));
           }
-          if (completed + scheduled) segments.push(<span key={sport} className="event-segment" data-sport={sport}
-            style={{ flexGrow: completed + scheduled }} />);
+          if (completed) {
+            showsCompleted = true;
+            segments.push(<span key={sport} className="event-segment" data-sport={sport} style={{ flexGrow: completed }} />);
+          }
+          if (scheduled) {
+            showsScheduled = true;
+            segments.push(<span key={sport + '-scheduled'} className="event-segment scheduled-event" data-sport={sport}
+              style={{ flexGrow: scheduled }} />);
+          }
           if (skipped) segments.push(<span key={sport + '-skipped'} className="event-segment skipped-event"
             data-sport={sport} style={{ flexGrow: skipped }} />);
         }
@@ -182,6 +191,8 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
     {(visibleSports.size > 0 || showsPersonal) && <ul className="calendar-legend" aria-label="Event types">
       {sports.filter(sport => visibleSports.has(sport)).map(sport =>
         <li key={sport}><span aria-hidden="true" className="legend-swatch" data-sport={sport} />{sport}</li>)}
+      {showsCompleted && <li><span aria-hidden="true" className="legend-swatch" data-sport="Completed" />Completed</li>}
+      {showsScheduled && <li><span aria-hidden="true" className="legend-swatch scheduled-event" data-sport="Scheduled" />Scheduled</li>}
       {showsSkipped && <li><span aria-hidden="true" className="legend-swatch skipped-event" data-sport="Skipped" />Skipped</li>}
       {showsPersonal && <li><span aria-hidden="true" className="legend-swatch personal-event-marker" />Personal event</li>}
     </ul>}

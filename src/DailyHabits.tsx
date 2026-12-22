@@ -109,17 +109,11 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
   </>;
   if (view === 'today') {
     const remaining = daily.filter(habit => !habit.checked);
-    const weeklyMet = weekly.filter(habit => habit.weekCount >= habit.weeklyTarget!).length;
     return <>
       <button type="button" className="card habits habit-tile" aria-haspopup="dialog" onClick={() => detail.current?.showModal()}>
-        <span className="tile-heading"><strong className="weight-tile-title">Daily habits</strong>
-          <span aria-hidden="true" className="habit-open">↗</span></span>
-        {error ? <span role="alert">{error}</span> : daily.length > 0 && <>
-          <span className="habit-progress">{remaining.length ? remaining.length + ' left today' : 'All done today'}</span>
-          {remaining.length > 0 && <span className="habit-preview">{remaining.slice(0, 4).map(habit => habit.name).join(' · ')}
-            {remaining.length > 4 && ' · +' + (remaining.length - 4) + ' more'}</span>}
-          {weekly.length > 0 && <span className="habit-week-summary">Weekly goals met · {weeklyMet} / {weekly.length}</span>}
-        </>}
+        <strong className="weight-tile-title">Daily habits</strong>
+        {error ? <span role="alert">{error}</span> : daily.length > 0 &&
+          <span className="habit-progress">{remaining.length ? remaining.length + ' left today' : 'All done today'}</span>}
         <span aria-live="polite" className="supplement-due">{supplementsDue > 0
           ? supplementsDue + (supplementsDue === 1 ? ' supplement due' : ' supplements due') : ''}</span>
       </button>

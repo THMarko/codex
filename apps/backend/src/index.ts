@@ -1,7 +1,7 @@
 import { IntervalsClient } from '../../../packages/intervals/src/index';
 import { isDataKey, isRevision, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
-import { exportIntervals, importIntervals, integrationError } from './intervals';
+import { exportIntervals, importIntervals, integrationError, readIntervalsHistory } from './intervals';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, Supabase, type Bindings } from './supabase';
 
@@ -39,6 +39,9 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     }
     const token = await db.ownerToken(request);
     if (!token) throw new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
+    if (path === '/api/intervals/history' && request.method === 'GET') {
+      return json(await readIntervalsHistory(db, url.searchParams.get('through')));
+    }
 
     if (path === '/api/data-sync') {
       if (request.headers.get('x-forth-user') !== db.owner) {

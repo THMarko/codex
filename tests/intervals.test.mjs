@@ -93,7 +93,7 @@ test('validates range and credentials before sending a provider request', async 
   assert.throws(() => new IntervalsClient({}), { code: 'CONFIGURATION' });
   assert.throws(() => new IntervalsClient({ apiKey: `\n${key}` }), { code: 'CONFIGURATION' });
   for (const invalid of [
-    { from: '2027-02-29', toExclusive: '2027-03-01' }, { from: '2028-01-01', toExclusive: '2028-06-01' },
+    { from: '2027-02-29', toExclusive: '2027-03-01' }, { from: '2028-01-01', toExclusive: '2029-01-02' },
     { from: range.from, toExclusive: range.from }, { from: '2028-02-28T00:00:00', toExclusive: range.toExclusive },
   ]) await assert.rejects(client.getActivities(invalid), { code: 'INVALID_INPUT' });
 });

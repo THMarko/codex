@@ -1,5 +1,6 @@
 import { compileIntervalsWorkout, IntervalsClient, IntervalsError, type IntervalsPlannedWorkout } from '../../../packages/intervals/src/index';
 import { ApiError, calendarDay, uuid } from './http';
+import { historyStart, maxHistoryDays } from '../../../packages/intervals/src/historyRange';
 import { Supabase } from './supabase';
 
 export function integrationError(error: unknown): ApiError {
@@ -17,8 +18,9 @@ export function integrationError(error: unknown): ApiError {
 }
 
 export async function importIntervals(db: Supabase, client: IntervalsClient, { from, toExclusive }: Record<string, unknown>) {
-  if (!calendarDay(from) || !calendarDay(toExclusive) || Date.parse(toExclusive) - Date.parse(from) > 90 * 86_400_000
-    || from >= toExclusive) throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid period of at most 90 days.');
+  if (!calendarDay(from) || !calendarDay(toExclusive) || from < '1900-01-01'
+    || Date.parse(toExclusive) - Date.parse(from) > maxHistoryDays * 86_400_000
+    || from >= toExclusive) throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid period of up to one year.');
 
   const runId = await db.rpc<string | null>('begin_intervals_sync', { p_oldest: from, p_newest: toExclusive });
   if (!runId) throw new ApiError(429, 'SYNC_BUSY', 'A sync is in progress or recently completed. Try again shortly.', 30);
@@ -42,6 +44,42 @@ export async function importIntervals(db: Supabase, client: IntervalsClient, { f
       p_retry_after_seconds: safe.retryAfter ?? 0 }).catch(() => {});
     throw safe;
   }
+}
+
+export type ImportedWorkout = {
+  id: string; sport: string; local_date: string; distance_m: number | null; moving_s: number | null;
+  elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null;
+};
+export type ImportedWeight = { local_date: string; weight_kg: number };
+
+export async function readIntervalsHistory(db: Supabase, through: string | null) {
+  if (!calendarDay(through) || through < '1901-01-01') throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid history date.');
+  const oldest = historyStart(through);
+  const filters = new URLSearchParams({ user_id: `eq.${db.owner}`, local_date: `gte.${oldest}` });
+  filters.append('local_date', `lte.${through}`);
+  const activities = new URLSearchParams(filters);
+  activities.set('select', 'id,sport,local_date,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider)');
+  activities.set('activity_sources.provider', 'eq.intervals_icu');
+  activities.set('dedupe_status', 'eq.distinct');
+  activities.set('order', 'id.asc');
+  activities.set('limit', '500');
+  const wellness = new URLSearchParams(filters);
+  wellness.set('select', 'local_date,weight_kg');
+  wellness.set('provider', 'eq.intervals_icu');
+  wellness.set('weight_kg', 'not.is.null');
+  wellness.set('limit', String(maxHistoryDays));
+  const [firstPage, weights] = await Promise.all([
+    db.data<ImportedWorkout[]>(`activities?${activities}`),
+    db.data<ImportedWeight[]>(`daily_wellness?${wellness}`),
+  ]);
+  const workouts = [...firstPage];
+  let page = firstPage;
+  while (page.length === 500) {
+    activities.set('id', `gt.${page[page.length - 1].id}`);
+    page = await db.data<ImportedWorkout[]>(`activities?${activities}`);
+    workouts.push(...page);
+  }
+  return { userId: db.owner, workouts, weights };
 }
 
 type ExportClaim =

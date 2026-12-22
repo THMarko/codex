@@ -23,7 +23,7 @@ button, select, input { transition: background-color .16s, border-color .16s; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 button:disabled { opacity: .5; cursor: default; }
 
-.masthead, .masthead-title, .date-control, .tile-heading, .weight-action,
+.masthead, .masthead-title, .tile-heading,
 .planned, .session-list li, .weight-actions { display: flex; align-items: center; }
 .masthead { min-height: 84px; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
 .masthead-title { gap: 20px; }
@@ -40,11 +40,13 @@ button:disabled { opacity: .5; cursor: default; }
   aspect-ratio: 1; transform: translateY(-50%); border-radius: 24%; background: #fff;
 }
 .page-name { border-left: 1px solid #424242; padding-left: 20px; color: #ccc; font-size: 14px; }
-.date-control { gap: 12px; min-width: 0; color: var(--muted); font-size: 13px; }
+.date-control { display: grid; grid-template-columns: auto minmax(0, 11rem); align-items: center; gap: 12px; min-width: 0; color: var(--muted); font-size: 13px; }
 .date-control input, select, .weight-dialog input, .weight-actions button {
   background: #191919; border: 1px solid #444; border-radius: 11px; min-height: 44px; padding: 9px 12px;
 }
 .date-control input { color: #fafafa; max-width: 100%; font-variant-numeric: tabular-nums; }
+input[type="date"] { display: block; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; min-block-size: 44px; font-size: 16px; }
+input[type="date"]::-webkit-date-and-time-value { min-width: 0; margin: 0; text-align: start; }
 
 .overview { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 44px 0 36px; }
 .dateline, .date-range, .bar-label, .bar-count { font-family: ui-monospace, Consolas, monospace; }
@@ -85,7 +87,7 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
     color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px;
   }
 }
-.dashboard.view-training { grid-template-areas: "plan plan" "goals setup" "workout-history training"; align-items: start; }
+.dashboard.view-training { grid-template-areas: "plan plan" "goals setup"; align-items: start; }
 .training-plan { grid-area: plan; }
 .training-plan .tile-heading, .plan-workouts .tile-heading { flex-wrap: wrap; }
 .plan-preview h3 { margin: 0 0 6px; font-size: 17px; }
@@ -133,22 +135,11 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .training-profile-summary dd { margin: 3px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .setup-fields { margin: 0; min-width: 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--line); }
 .setup-fields legend { font-size: 14px; padding-right: 6px; }
-.setup-day { display: grid; grid-template-columns: minmax(0, 1fr) 78px; align-items: center; gap: 8px; padding-top: 6px; }
+.setup-day { padding-top: 6px; }
 .setup-day label, .setup-equipment label { display: flex; align-items: center; min-height: 44px; gap: 8px; }
 .setup-fields input[type=checkbox] { width: 19px; min-height: 19px; height: 19px; margin: 0; padding: 0; accent-color: white; }
-.setup-day input[type=number] { margin: 0; }
-.setup-day input:disabled { opacity: .5; }
 .setup-equipment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
 .setup-dialog textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 12px; background: #191919; border: 1px solid #444; border-radius: 11px; color: inherit; font: inherit; font-size: 16px; resize: vertical; }
-.training-overview { grid-area: workout-history; }
-.training-filters { flex-wrap: wrap; margin-top: 16px; }
-.training-sport-filter { display: block; margin-top: 14px; color: var(--muted); font-size: 14px; }
-.training-date-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }
-.training-date-filter legend, .training-date-filter label { color: var(--muted); font-size: 13px; }
-.training-date-filter label { flex: 1 1 110px; min-width: 0; }
-.training-date-filter input { display: block; width: 100%; min-width: 0; min-height: 44px; margin-top: 5px; padding: 6px; border: 1px solid #444; border-radius: 9px; background: #191919; }
-.training-date-filter button { min-height: 44px; align-self: end; text-decoration: underline; }
-.session-list .workout-details-link { text-align: left; padding: 0; font-size: inherit; font-weight: 600; }
 .workout-details dl { display: grid; gap: 12px; }
 .workout-details dt { color: var(--muted); font-size: 13px; }
 .workout-details dd { margin: 3px 0 0; }
@@ -163,13 +154,14 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .workout-totals div { min-width: 0; padding: 6px; border-top: 1px solid #ccc; }
 .workout-totals dt { font-size: 12px; color: #505050; overflow-wrap: anywhere; }
 .workout-totals dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.dashboard.view-today { grid-template-areas: "activity weight" "next habits" "training schedule"; }
-.next-workout { grid-area: next; display: grid; align-content: start; gap: 8px; text-align: left; }
-.next-workout:hover { border-color: #777; }
-.next-workout-name { font-size: 24px; font-weight: 600; }
-.next-workout time, .session-state { color: var(--muted); font-size: 13px; }
-.next-workout-link { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
-.session-state { display: block; margin-top: 4px; }
+.dashboard.view-today { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "activity activity" "weight next" "habits habits"; }
+.today-log { align-self: flex-start; min-height: 44px; padding: 0; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.today-log:focus-visible { outline-color: #111; }
+.next-workout { grid-area: next; }
+.next-workout-count { font-size: clamp(19px, 3vw, 34px); letter-spacing: -.04em; line-height: 1.05; }
+.session-state { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+.session-list [data-status="Completed"] .session-state { color: #fafafa; }
+.session-list [data-status="Scheduled"] .session-state { text-decoration: underline dotted; text-underline-offset: 4px; }
 .dashboard.view-progress { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); grid-template-areas: "activity consistency" "weights weights"; align-items: start; }
 .weight-history { grid-area: weights; }
 .weight-history .tile-heading { flex-wrap: wrap; }
@@ -201,7 +193,7 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 @media (max-width: 920px) {
   .dashboard.view-progress { grid-template-columns: minmax(0, 1fr); grid-template-areas: "activity" "consistency" "weights"; }
 }
-.dashboard.view-lifestyle { grid-template-areas: "habits supplements" "schedule supplements"; align-items: start; }
+.dashboard.view-lifestyle { grid-template-areas: "habits supplements"; align-items: start; }
 .supplements { grid-area: supplements; }
 .supplements .tile-heading { flex-wrap: wrap; }
 .supplement-row + .supplement-row { border-top: 1px solid var(--line); }
@@ -213,7 +205,6 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .supplement-reminder .habit-actions { flex-wrap: wrap; }
 .supplement-due, .habit-list .supplement-due { color: #f4cf91; font-size: 14px; }
 .habit-tile .supplement-due:empty { position: absolute; }
-.greeting-line { margin-top: 8px; color: #858585; font-size: clamp(15px, 1.35vw, 18px); }
 @media (min-width: 921px) { .page-name { display: none; } }
 .card {
   min-width: 0; padding: clamp(22px, 2.6vw, 34px);
@@ -225,10 +216,10 @@ h2, .weight-tile-title { font-size: clamp(21px, 2.1vw, 28px); font-weight: 600; 
 .activity { grid-area: activity; display: flex; flex-direction: column; justify-content: space-between; gap: 26px; background: #f4f4f4; color: #111; border-color: #f4f4f4; }
 .activity .date-range, .activity-total span, .bar-label { color: #505050; }
 .activity-body { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(0, 1.4fr); align-items: end; gap: 24px; }
-.activity-total, .weight-reading { display: grid; gap: 8px; }
+.activity-total { display: grid; gap: 8px; }
 .activity-total strong, .weight-value { font-variant-numeric: tabular-nums; font-weight: 520; letter-spacing: -.07em; line-height: .96; }
 .activity-total strong { font-size: clamp(60px, 6vw, 86px); }
-.activity-total span, .weight-reading time, .measurement-note { font-size: 14px; }
+.activity-total span, .measurement-note { font-size: 14px; }
 .chart {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center;
   background: repeating-linear-gradient(to top, #d3d3d3 0 1px, transparent 1px 50%);
@@ -239,23 +230,20 @@ h2, .weight-tile-title { font-size: clamp(21px, 2.1vw, 28px); font-weight: 600; 
 .bar-count { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 3px; font-size: 11px; }
 .bar-label { display: block; height: 20px; padding-top: 5px; font-size: 11px; }
 
-.weight-tile { grid-area: weight; display: grid; align-content: space-between; justify-items: start; gap: 16px; width: 100%; text-align: left; background: var(--surface-secondary); }
-.weight-card-wrap { grid-area: weight; position: relative; min-width: 0; }
-.weight-card-wrap .weight-tile { min-height: 100%; }
-.weight-card-wrap .weight-tile-title { padding-right: 98px; }
-.view-weight-history { position: absolute; top: 12px; right: 14px; min-height: 44px; padding: 0 10px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.weight-tile, .next-workout {
+  display: grid; align-content: space-between; justify-items: start; min-height: clamp(108px, 17vw, 180px);
+  gap: 14px; text-align: left; overflow-wrap: anywhere;
+}
+.weight-tile { grid-area: weight; background: #fafafa; border-color: #fafafa; color: #111; }
 .history-dialog { width: min(50rem, calc(100% - 28px)); max-height: 90dvh; padding: 20px; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 20px; }
 .history-dialog .weight-history { padding: 0; border: 0; }
 .history-dialog::backdrop { background: rgb(0 0 0 / .75); }
 @media (max-width: 660px) {
   .history-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); }
 }
-.weight-value { font-size: clamp(38px, 4vw, 54px); }
-.weight-value small { color: #bdbdbd; font-size: 18px; font-weight: 450; letter-spacing: -.02em; }
-.weight-reading { gap: 5px; }
-.weight-reading time, .measurement-note { color: var(--muted); }
-.weight-action { gap: 8px; font-size: 14px; font-weight: 600; }
-.plus { display: inline-grid; place-items: center; width: 23px; height: 23px; border: 1px solid #747474; border-radius: 50%; font-size: 17px; font-weight: 400; line-height: 1; }
+.weight-value { font-size: clamp(27px, 5vw, 54px); }
+.weight-value small { color: #444; font-size: clamp(13px, 2vw, 18px); font-weight: 450; letter-spacing: -.02em; }
+.measurement-note { color: var(--muted); }
 
 .training { grid-area: training; }
 .schedule { grid-area: schedule; }
@@ -301,10 +289,7 @@ select, .weight-dialog input { display: block; width: 100%; min-width: 0; margin
 .habits { grid-area: habits; }
 .habit-tile { display: grid; gap: 6px; text-align: left; }
 .habit-tile .tile-heading { margin-bottom: 6px; }
-.habit-open { color: var(--muted); font-size: 19px; }
 .habit-progress { font-size: 17px; font-weight: 600; }
-.habit-preview, .habit-week-summary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.habit-week-summary { margin-top: 6px; }
 .habit-dialog { width: min(32rem, calc(100% - 28px)); max-height: 85dvh; border: 1px solid var(--line); border-radius: 24px; padding: 26px; background: var(--surface); color: inherit; }
 .habit-dialog::backdrop { background: rgb(0 0 0 / .75); }
 .habit-close { display: block; margin: 0 0 12px auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; }
@@ -341,7 +326,8 @@ footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line);
 
 @media (hover: hover) {
   .week-strip button:not([aria-pressed=true]):hover, .weekdays button:not([aria-pressed=true]):hover { background: #303030; }
-  .weight-tile:hover { background: #202020; border-color: #777; }
+  .weight-tile:hover { background: #e9e9e9; border-color: #e9e9e9; }
+  .next-workout:hover { border-color: #777; background: #1b1b1b; }
   .primary:hover, .weight-actions .primary:hover { background: #dedede; }
 }
 
@@ -355,26 +341,22 @@ footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line);
 }
 
 @media (max-width: 660px) {
-  .date-control > span { display: none; }
-  .date-control input { font-size: 14px; }
+  .date-control { grid-template-columns: auto minmax(0, 1fr); width: min(100%, 17rem); }
   .masthead-title { gap: 12px; }
   .page-name { padding-left: 12px; }
   .brand { font-size: 31px; }
   .dashboard { grid-template-columns: minmax(0, 1fr); grid-template-areas: "activity" "weight" "training" "schedule"; }
-  .dashboard.view-training { grid-template-areas: "plan" "goals" "setup" "workout-history" "training"; }
-  .dashboard.view-today { grid-template-areas: "activity" "weight" "next" "habits" "training" "schedule"; }
+  .dashboard.view-training { grid-template-areas: "plan" "goals" "setup"; }
   .dashboard.view-calendar .training-form { flex-wrap: wrap; }
   .dashboard.view-calendar .training-form label { flex-basis: 120px; }
   .habit-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
-  .dashboard.view-lifestyle { grid-template-areas: "habits" "supplements" "schedule"; }
+  .dashboard.view-lifestyle { grid-template-areas: "habits" "supplements"; }
   .card { border-radius: 20px; padding: 21px; }
   .activity { gap: 24px; }
   .activity-body { grid-template-columns: minmax(72px, .72fr) minmax(0, 1.4fr); gap: 12px; }
   .activity-total span { font-size: 13px; }
-  .weight-tile { grid-template-columns: minmax(0, 1fr) auto; }
-  .weight-tile-title { grid-column: 1 / -1; }
-  .weight-action { align-self: end; }
-  .weight-tile [role=alert] { grid-column: 1 / -1; }
+  .dashboard.view-today :is(.weight-tile, .next-workout) { padding: clamp(12px, 4vw, 22px); }
+  .dashboard.view-today :is(.weight-tile, .next-workout) .weight-tile-title { font-size: clamp(17px, 4.4vw, 21px); }
   .weight-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: max(24px, env(safe-area-inset-top)) 20px; }
 }
 

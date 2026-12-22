@@ -88,7 +88,7 @@ export function generateWorkoutPlan({ today, profile, goals, entries, personalEv
         + Number(dance && group.sport === 'Folk dance');
     }
     const minutes = availability.get(date.weekday + 1) ?? 0;
-    if (!minutes || dance || occupied.has(date.day)) continue;
+    if (!availability.has(date.weekday + 1) || dance || occupied.has(date.day)) continue;
     const adjacent = [days[index].day, days[index + 2].day];
     candidates.push({
       day: date.day, index, minutes,

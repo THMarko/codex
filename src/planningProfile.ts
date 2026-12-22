@@ -12,7 +12,7 @@ export const equipmentOptions = [
 ] as const;
 
 type Equipment = typeof equipmentOptions[number]['id'];
-type Availability = { weekday: number; minutes: number };
+type Availability = { weekday: number; minutes?: number };
 export type TrainingProfile = {
   // ISO weekdays: Monday is 1, Sunday is 7. Omitted days are unavailable.
   availability: Availability[];
@@ -35,9 +35,10 @@ export function readTrainingProfile(): TrainingProfile | null {
   const availability: Availability[] = [];
   for (const slot of record.availability) {
     if (!slot || !Number.isInteger(slot.weekday) || slot.weekday < 1 || slot.weekday > 7
-      || !validTrainingMinutes(slot.minutes) || seen.has(slot.weekday)) throw new Error('Invalid training availability');
+      || (slot.minutes !== undefined && !validTrainingMinutes(slot.minutes))
+      || seen.has(slot.weekday)) throw new Error('Invalid training availability');
     seen.add(slot.weekday);
-    availability.push({ weekday: slot.weekday, minutes: slot.minutes });
+    availability.push(slot.minutes === undefined ? { weekday: slot.weekday } : { weekday: slot.weekday, minutes: slot.minutes });
   }
   return {
     availability: availability.sort((a, b) => a.weekday - b.weekday),

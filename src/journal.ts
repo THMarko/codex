@@ -5,7 +5,9 @@ export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday',
 
 export const dancePrefix = 'forth.folk-dance.';
 export type DancePlan = { defaults: string[]; dates: Map<string, boolean> };
-export type TrainingEntry = { id: string; day: string; sport: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true };
+import type { ImportedWorkout } from '../apps/backend/src/intervals';
+
+export type TrainingEntry = { id: string; day: string; sport: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true; imported?: ImportedWorkout };
 
 export function workoutStatus(entry: TrainingEntry) {
   return entry.skipped ? 'Skipped' : entry.planned ? 'Scheduled' : 'Completed';

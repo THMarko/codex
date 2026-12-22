@@ -7,7 +7,7 @@ export const planSports = ['RUN_OUTDOOR', 'WALK', 'HIKE', 'BIKE_INDOOR', 'POOL_S
 type PlanSport = typeof planSports[number];
 
 export type PlanRequest = {
-  availability: { weekday: number; minutes: number }[];
+  availability: { weekday: number; minutes?: number }[];
   goals: { id: string; sport: PlanSport; priority: number }[];
   routine: { sport: PlanSport; count: number; minutes: number; warmup?: number; cooldown?: number; maxMeters?: number }[];
   blockedDates: string[];
@@ -45,9 +45,13 @@ function shiftDay(date: string, offset: number): string {
 function getPlanInputs(raw: unknown) {
   const data = record(raw);
   if (data.confirmed !== true || typeof data.restriction !== 'boolean') invalid();
+  const weeklyMinutes = integer(data.weeklyMinutes, 1, 3600);
   const availability = unique(array(data.availability, 7).map(item => {
     const row = record(item);
-    return { weekday: integer(row.weekday, 1, 7), minutes: integer(row.minutes, 1, 1440) };
+    // Day selection opens a slot. The Engine sizes candidates using the confirmed routine,
+    // recent activity and recovery, within the existing rolling training budget.
+    return { weekday: integer(row.weekday, 1, 7),
+      minutes: row.minutes === undefined ? Math.min(weeklyMinutes, 1440) : integer(row.minutes, 1, 1440) };
   }), item => item.weekday);
   const goals: PlanningGoal[] = unique(array(data.goals, 40).map(item => {
     const row = record(item);
@@ -86,7 +90,7 @@ function getPlanInputs(raw: unknown) {
   const profile: EngineInput['profile'] = {
     mode: 'GUIDED', horizonDays: 14, availability,
     routine: sessions.length ? { id: 'confirmed-routine', sessions,
-      caps: { rolling: { totalS: integer(data.weeklyMinutes, 1, 3600) * 60 }, maxDemandingIn7Days: 0 } } : null,
+      caps: { rolling: { totalS: weeklyMinutes * 60 }, maxDemandingIn7Days: 0 } } : null,
   };
   return { profile, goals, calendar, activeRestrictions: data.restriction ? ['OWNER_REPORTED_RESTRICTION'] : [] };
 }

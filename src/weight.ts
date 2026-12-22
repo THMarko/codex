@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { userStorage, userStorageChanged } from './sync/storage';
+import type { ImportedWeight } from '../apps/backend/src/intervals';
 
 export const weightPrefix = 'forth.weight.';
 export const weightDateLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export type Measurement = { day: string; kg: number; savedAt: number };
-export type StoredMeasurement = Measurement & { id: string };
+export type StoredMeasurement = Measurement & { id: string; imported?: true };
 
 function readMeasurements() {
   const rows: StoredMeasurement[] = [];
@@ -23,7 +24,7 @@ function readMeasurements() {
   return rows.sort((a, b) => a.day.localeCompare(b.day) || a.savedAt - b.savedAt || a.id.localeCompare(b.id));
 }
 
-export function useWeightMeasurements() {
+export function useWeightMeasurements(imported: readonly ImportedWeight[]) {
   const [rows, setRows] = useState<StoredMeasurement[] | null>(null);
   const [readError, setReadError] = useState('');
   function refresh() {
@@ -39,5 +40,10 @@ export function useWeightMeasurements() {
       window.removeEventListener(userStorageChanged, refresh);
     };
   }, []);
-  return { rows, readError, refresh };
+  const providerRows: StoredMeasurement[] = imported.map(row => ({
+    id: 'intervals/' + row.local_date, day: row.local_date, kg: row.weight_kg, savedAt: 0, imported: true,
+  }));
+  const merged = [...(rows ?? []), ...providerRows].sort((a, b) =>
+    a.day.localeCompare(b.day) || Number(!!b.imported) - Number(!!a.imported) || a.savedAt - b.savedAt || a.id.localeCompare(b.id));
+  return { rows: rows === null && merged.length === 0 ? null : merged, readError, refresh };
 }

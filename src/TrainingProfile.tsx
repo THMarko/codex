@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weekdays } from './journal';
-import { equipmentOptions, profileKey, readTrainingProfile, validTrainingMinutes, type TrainingProfile as Profile } from './planningProfile';
+import { equipmentOptions, profileKey, readTrainingProfile, type TrainingProfile as Profile } from './planningProfile';
 import { userStorage, userStorageChanged } from './sync/storage';
 
 export default function TrainingProfile() {
@@ -45,13 +45,13 @@ export default function TrainingProfile() {
     const next: Profile = {
       availability: weekdays.flatMap((_, index) => {
         const weekday = index + 1;
-        return days.includes(weekday) ? [{ weekday, minutes: Number(fields.get('minutes-' + weekday)) }] : [];
+        return days.includes(weekday) ? [opening?.availability.find(slot => slot.weekday === weekday) ?? { weekday }] : [];
       }),
       equipment: equipmentOptions.filter(option => fields.has(option.id)).map(option => option.id),
       constraints: String(fields.get('constraints') ?? '').trim(),
     };
-    if (next.availability.some(slot => !validTrainingMinutes(slot.minutes)) || next.constraints.length > 500) {
-      setFormError('Enter valid minutes for each available day and keep notes under 500 characters.');
+    if (next.constraints.length > 500) {
+      setFormError('Keep notes under 500 characters.');
       return;
     }
     try {
@@ -77,7 +77,7 @@ export default function TrainingProfile() {
     </div>
     {loadError ? <p role="alert">{loadError}</p> : profile ? <dl className="training-profile-summary">
       <div><dt>Availability</dt><dd>{profile.availability.length
-        ? profile.availability.map(({ weekday, minutes }) => weekdays[weekday - 1].slice(0, 3) + ' ' + minutes + ' min').join(' · ')
+        ? profile.availability.map(({ weekday }) => weekdays[weekday - 1].slice(0, 3)).join(' · ')
         : 'No days selected'}</dd></div>
       <div><dt>Equipment and facilities</dt><dd>{equipment.join(', ') || 'None selected'}</dd></div>
       {profile.constraints && <div><dt>Planning notes</dt><dd>{profile.constraints}</dd></div>}
@@ -96,9 +96,6 @@ export default function TrainingProfile() {
                 if (event.target.checked) setDays([...days, weekday]);
                 else setDays(days.filter(day => day !== weekday));
               }} />{name}</label>
-              <input aria-label={name + ' minutes'} type="number" inputMode="numeric" name={'minutes-' + weekday} min="1" max="1440" step="1"
-                placeholder="min" defaultValue={opening?.availability.find(slot => slot.weekday === weekday)?.minutes}
-                required={enabled} disabled={!enabled} />
             </div>;
           })}
         </fieldset>

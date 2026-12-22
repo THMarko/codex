@@ -37,7 +37,7 @@ function planningContext() {
     return sport ? [{ id: goal.id, sport, priority: priorities[goal.priority] }] : [];
   });
   return {
-    goals, availability: profile?.availability ?? [],
+    goals, availability: profile?.availability.map(({ weekday }) => ({ weekday })) ?? [],
     recurringDanceWeekdays: dance.defaults.map(day => weekdays.indexOf(day) + 1),
     danceOverrides: [...dance.dates].filter(([day]) => inRange(day)).map(([date, scheduled]) => ({ date, scheduled })),
     blockedDates: [...new Set([
