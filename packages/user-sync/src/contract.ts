@@ -1,0 +1,29 @@
+const dataPrefixes = [
+  'forth.session.', 'forth.approved-plan.', 'forth.personal-event.', 'forth.folk-dance.',
+  'forth.habit-definition.', 'forth.habit.', 'forth.supplement.product.',
+  'forth.supplement.intake.', 'forth.supplement.reminder.', 'forth.training-goal.', 'forth.weight.',
+];
+
+export const syncPageSize = 100;
+export const syncBatchSize = 20;
+export const syncBodyLimit = 12 * 1024 * 1024;
+
+export type SyncRecord = { key: string; value: string | null; revision: number };
+export type SyncOperation = {
+  id: string; key: string; value: string | null; base: string | null; baseRevision: number; legacy: boolean; previousId?: string;
+};
+
+export function isDataKey(key: unknown): key is string {
+  return typeof key === 'string' && (key === 'forth.training-profile'
+    || dataPrefixes.some(prefix => key.startsWith(prefix) && key.length > prefix.length));
+}
+
+export function isRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function isSyncRecord(entry: unknown): entry is SyncRecord {
+  if (typeof entry !== 'object' || entry === null) return false;
+  const { key, value, revision } = entry as SyncRecord;
+  return isDataKey(key) && (typeof value === 'string' || value === null) && isRevision(revision) && revision > 0;
+}

@@ -1,4 +1,5 @@
 import { sports, type TrainingEntry } from './journal';
+import { userStorage } from './sync/storage';
 
 const sessionPrefix = 'forth.session.';
 const planPrefix = 'forth.approved-plan.';
@@ -17,7 +18,7 @@ function parseWorkout(id: string, entry: StoredWorkout | null): TrainingEntry | 
 }
 
 function readPlan(key: string): SavedPlan | null {
-  const batch = parse(localStorage.getItem(key));
+  const batch = parse(userStorage.getItem(key));
   return batch?.sessions && typeof batch.sessions === 'object' && !Array.isArray(batch.sessions) ? batch : null;
 }
 
@@ -30,13 +31,13 @@ function planMember(id: string) {
 
 export function readEntry(id: string): TrainingEntry | null {
   const location = planMember(id);
-  if (!location) return parseWorkout(id, parse(localStorage.getItem(id)));
+  if (!location) return parseWorkout(id, parse(userStorage.getItem(id)));
   return parseWorkout(id, readPlan(location.key)?.sessions[location.member] ?? null);
 }
 
 export function readEntries() {
   const entries: TrainingEntry[] = [];
-  for (const key of Object.keys(localStorage).sort()) {
+  for (const key of userStorage.keys().sort()) {
     if (key.startsWith(sessionPrefix)) {
       const entry = readEntry(key);
       if (entry) entries.push(entry);
@@ -56,33 +57,33 @@ export function readEntries() {
 export function writeEntry(data: StoredWorkout, id = sessionPrefix + crypto.randomUUID()) {
   const location = planMember(id);
   if (!location) {
-    localStorage.setItem(id, JSON.stringify(data));
+    userStorage.setItem(id, JSON.stringify(data));
     return;
   }
   const batch = readPlan(location.key);
   if (!batch || !Object.hasOwn(batch.sessions, location.member)) throw new Error('Workout no longer exists');
   batch.sessions[location.member] = data;
-  localStorage.setItem(location.key, JSON.stringify(batch));
+  userStorage.setItem(location.key, JSON.stringify(batch));
 }
 
 export function removeEntry(id: string) {
   const location = planMember(id);
   if (!location) {
-    localStorage.removeItem(id);
+    userStorage.removeItem(id);
     return;
   }
   const batch = readPlan(location.key);
   if (!batch) return;
   delete batch.sessions[location.member];
-  localStorage.setItem(location.key, JSON.stringify(batch));
+  userStorage.setItem(location.key, JSON.stringify(batch));
 }
 
 export function isPlanApproved(id: string) {
-  return localStorage.getItem(planPrefix + id) !== null;
+  return userStorage.getItem(planPrefix + id) !== null;
 }
 
 export function saveApprovedPlan(id: string, workouts: readonly Pick<TrainingEntry, 'day' | 'sport'>[]) {
   if (isPlanApproved(id)) return;
   const sessions = Object.fromEntries(workouts.map(({ day, sport }, index) => [index, { day, sport, planned: true }]));
-  localStorage.setItem(planPrefix + id, JSON.stringify({ sessions }));
+  userStorage.setItem(planPrefix + id, JSON.stringify({ sessions }));
 }

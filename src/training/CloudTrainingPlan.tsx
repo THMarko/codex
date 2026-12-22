@@ -7,6 +7,7 @@ import { readTrainingProfile } from '../planningProfile';
 import { readGoals } from '../trainingGoalsData';
 import { readEntries } from '../trainingJournal';
 import { planSportLabels as sports, type ActivePlan } from './activePlan';
+import { userStorageChanged } from '../sync/storage';
 
 type PlanSport = PlanRequest['goals'][number]['sport'];
 type Preview = Awaited<ReturnType<typeof buildPlan>>;
@@ -73,14 +74,8 @@ export default function CloudTrainingPlan({ onApproved, exportConfigured, publis
       catch { setMessage('Check the goals and availability saved in Training setup.'); }
     };
     refresh();
-    window.addEventListener('storage', refresh);
-    window.addEventListener('forth-training-setup-changed', refresh);
-    window.addEventListener('forth-training-goals-changed', refresh);
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('forth-training-setup-changed', refresh);
-      window.removeEventListener('forth-training-goals-changed', refresh);
-    };
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
 
   useEffect(() => { if (preview && !dialog.current?.open) dialog.current?.showModal(); }, [preview]);

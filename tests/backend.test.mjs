@@ -18,8 +18,9 @@ const env = {
   INTERVALS_API_KEY: 'synthetic-provider-key', FORTH_TIME_ZONE: 'UTC',
 };
 
-function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie } = {}) {
+function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie, account } = {}) {
   const headers = new Headers({ Origin: from });
+  if (account) headers.set('X-Forth-User', account);
   if (data) headers.set('Content-Type', 'application/json');
   if (cookie || authenticated) headers.set('Cookie', cookie || `__Host-forth-access=${token}`);
   return new Request(origin + '/api/' + path, { method, headers, body: data && JSON.stringify(data) });
@@ -36,7 +37,11 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
-    if (pathname.startsWith('/rest/v1/')) {
+    if (pathname.startsWith('/rest/v1/rpc/forth_')) {
+      assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(headers.get('Authorization'), `Bearer ${token}`);
+      assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
+    } else if (pathname.startsWith('/rest/v1/')) {
       assert.equal(headers.get('apikey'), env.SUPABASE_SERVER_KEY);
       assert.equal(headers.has('Authorization'), false);
       if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, owner);
@@ -80,12 +85,47 @@ test('sets secure HttpOnly cookies for the owner and only returns public session
     authenticated: false, data: { email: 'synthetic@example.test', password: 'synthetic-password' },
   }), env, fetcher);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { configured: true, authenticated: true, intervalsConfigured: true, exportConfigured: false });
+  assert.deepEqual(await response.json(), { configured: true, authenticated: true, userId: owner, intervalsConfigured: true, exportConfigured: false });
   const cookies = response.headers.getSetCookie();
   assert.equal(cookies.length, 2);
   for (const cookie of cookies) assert.match(cookie, /^__Host-forth-.+; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
   const renewed = await handleApi(request('session', { method: 'GET', cookie: '__Host-forth-refresh=synthetic-refresh' }), env, fetcher);
   assert.equal((await renewed.json()).authenticated, true);
+});
+
+test('uploads and retrieves browser records through owner-RLS RPCs', async () => {
+  const key = 'forth.session.' + revision;
+  const value = JSON.stringify({ day: '2026-10-12', sport: 'Walk', note: 'Synced' });
+  const operation = { id: revision, key, value, base: null, baseRevision: 0, legacy: true };
+  const rows = [{ key, value, revision: 1 }];
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_apply_sync': payload => {
+      assert.deepEqual(payload, { p_operations: [operation] });
+      return Response.json(rows);
+    },
+    '/rest/v1/rpc/forth_read_sync': payload => {
+      assert.deepEqual(payload, { p_after: 0 });
+      return Response.json(rows);
+    },
+  });
+  const data = { operations: [{ ...operation, userId: revision }], userId: revision };
+  let response = await handleApi(request('data-sync', { data, account: revision }), env, fetcher);
+  assert.equal(response.status, 409);
+  response = await handleApi(request('data-sync', { data, account: owner, authenticated: false }), env, fetcher);
+  assert.equal(response.status, 401);
+  response = await handleApi(request('data-sync', { account: owner, data: { operations: [{ ...operation, key: 'other-site-token' }] } }), env, fetcher);
+  assert.equal(response.status, 400);
+  response = await handleApi(request('data-sync?after=-1', { account: owner, method: 'GET' }), env, fetcher);
+  assert.equal(response.status, 400);
+  assert.equal(calls.some(call => call.pathname.startsWith('/rest/')), false);
+
+  response = await handleApi(request('data-sync', { data, account: owner }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { rows });
+  response = await handleApi(request('data-sync?after=0', { account: owner, method: 'GET' }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { rows });
+  assert.match(response.headers.get('cache-control'), /private, no-store/);
 });
 
 test('commits validated Intervals records in one owner-scoped RPC with coverage and quality', async () => {

@@ -44,13 +44,39 @@ function parsePlan(value: {
   return { revisionId: value.revisionId, sessions };
 }
 
-export function useActivePlan(enabled: boolean) {
-  const [plan, setPlan] = useState<ActivePlan | null>(null);
+type PlanSnapshot = { userId: string; plan: ActivePlan };
+
+function activePlanCacheKey(userId: string) {
+  return 'forth.cache.active-plan.' + userId;
+}
+
+function readCachedPlan(userId: string | null): PlanSnapshot | null {
+  if (!userId) return null;
+  try {
+    const cached = localStorage.getItem(activePlanCacheKey(userId));
+    return cached ? { userId, plan: parsePlan(JSON.parse(cached)) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function cachePlan(userId: string, plan: ActivePlan) {
+  try {
+    const key = activePlanCacheKey(userId);
+    const value = JSON.stringify(plan);
+    if (localStorage.getItem(key) !== value) localStorage.setItem(key, value);
+  } catch {
+    // The latest response is still usable when the browser cannot cache it.
+  }
+}
+
+export function useActivePlan(userId: string | null) {
+  const [snapshot, setSnapshot] = useState(() => readCachedPlan(userId));
   const [error, setError] = useState('');
   const pending = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!userId || !navigator.onLine) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -61,23 +87,37 @@ export function useActivePlan(enabled: boolean) {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
       });
       if (!response.ok) throw new Error('Unable to fetch the approved plan.');
-      const next = parsePlan(await response.json());
+      const value = await response.json();
+      if (value?.userId !== userId) throw new Error('The approved plan belongs to a different session.');
+      const plan = parsePlan(value);
       if (!controller.signal.aborted) {
-        setPlan(next);
+        cachePlan(userId, plan);
+        setSnapshot({ userId, plan });
         setError('');
       }
     } catch {
       if (!controller.signal.aborted) setError('The latest approved plan could not be loaded. Reconnect or reload to try again.');
     }
-  }, [enabled]);
+  }, [userId]);
 
   useEffect(() => {
+    setSnapshot(readCachedPlan(userId));
+    setError('');
+    if (!userId) return;
     void refresh();
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') void refresh();
+    }
+    const timer = window.setInterval(refreshWhenVisible, 30_000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     window.addEventListener('online', refresh);
     return () => {
       pending.current?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
       window.removeEventListener('online', refresh);
     };
-  }, [refresh]);
-  return { plan: enabled ? plan : null, error: enabled ? error : '', refresh };
+  }, [userId, refresh]);
+
+  return { plan: snapshot?.userId === userId ? snapshot.plan : null, error: userId ? error : '', refresh };
 }

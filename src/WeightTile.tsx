@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useWeightMeasurements, weightDateLabel, weightPrefix, type Measurement } from './weight';
 import WeightHistory from './WeightHistory';
+import { userStorage } from './sync/storage';
 
 export default function WeightTile({ today, week }: { today: string; week: Date[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -21,9 +22,9 @@ export default function WeightTile({ today, week }: { today: string; week: Date[
     }
     try {
       const entry: Measurement = { day, kg, savedAt: Date.now() };
-      localStorage.setItem(weightPrefix + crypto.randomUUID(), JSON.stringify(entry));
+      userStorage.setItem(weightPrefix + crypto.randomUUID(), JSON.stringify(entry));
     } catch {
-      setSaveError('Could not save this measurement on this device. Please try again.');
+      setSaveError('Could not save this measurement. Please try again.');
       return;
     }
     refresh();

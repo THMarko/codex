@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 const products = 'forth.supplement.product.';
 const intakes = 'forth.supplement.intake.';
@@ -18,25 +19,22 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
   function refresh() {
     try {
       const list: Product[] = [];
-      for (const key of Object.keys(localStorage).filter(key => key.startsWith(products)).sort()) {
-        const name = localStorage.getItem(key);
+      for (const key of userStorage.keys().filter(key => key.startsWith(products)).sort()) {
+        const name = userStorage.getItem(key);
         if (!name) continue;
         const id = key.slice(products.length);
-        const reminder = localStorage.getItem(reminders + id) ?? '';
-        list.push({ key: id, name, taken: localStorage.getItem(intakeKey + id) === '1', reminder: timeFormat.test(reminder) ? reminder : '' });
+        const reminder = userStorage.getItem(reminders + id) ?? '';
+        list.push({ key: id, name, taken: userStorage.getItem(intakeKey + id) === '1', reminder: timeFormat.test(reminder) ? reminder : '' });
       }
       setItems(list);
       setError('');
-    } catch { setError('Could not read supplements on this device.'); }
+    } catch { setError('Could not read supplements.'); }
   }
 
   useEffect(() => {
     refresh();
-    function sync(event: StorageEvent) {
-      if (!event.key || event.key.startsWith(products) || event.key.startsWith(intakeKey) || event.key.startsWith(reminders)) refresh();
-    }
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, [intakeKey]);
 
   useEffect(() => {
@@ -73,13 +71,13 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
       return;
     }
     try {
-      if (turnOff) localStorage.removeItem(reminders + item.key);
-      else localStorage.setItem(reminders + item.key, time);
+      if (turnOff) userStorage.removeItem(reminders + item.key);
+      else userStorage.setItem(reminders + item.key, time);
       refresh();
       setNotice(turnOff ? 'Reminder turned off for ' + item.name + '.' : 'Reminder saved for ' + item.name + '.');
     } catch {
       setNotice('');
-      setError('Could not save the reminder on this device.');
+      setError('Could not save the reminder.');
     }
   }
 
@@ -90,20 +88,20 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
     if (!name) { setError('Enter a supplement name.'); return; }
     try {
       const key = products + name.toLowerCase();
-      if (localStorage.getItem(key) !== null) { setError('This supplement is already on your list.'); return; }
-      localStorage.setItem(key, name);
+      if (userStorage.getItem(key) !== null) { setError('This supplement is already on your list.'); return; }
+      userStorage.setItem(key, name);
       form.reset();
       refresh();
-    } catch { setError('Could not add this supplement on this device.'); }
+    } catch { setError('Could not add this supplement.'); }
   }
 
   function mark(key: string, taken: boolean) {
     if (day > today) return;
     try {
-      if (taken) localStorage.setItem(intakeKey + key, '1');
-      else localStorage.removeItem(intakeKey + key);
+      if (taken) userStorage.setItem(intakeKey + key, '1');
+      else userStorage.removeItem(intakeKey + key);
       refresh();
-    } catch { setError('Could not save this check-in on this device.'); }
+    } catch { setError('Could not save this check-in.'); }
   }
 
   const Heading = checklistOnly ? 'h3' : 'h2';

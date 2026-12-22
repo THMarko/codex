@@ -1,22 +1,25 @@
 import { IntervalsClient } from '../../../packages/intervals/src/index';
-import { ApiError, body, json, sameOrigin } from './http';
+import { isDataKey, isRevision, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
+import { ApiError, body, json, record, sameOrigin, uuid } from './http';
 import { exportIntervals, importIntervals, integrationError } from './intervals';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, Supabase, type Bindings } from './supabase';
 
 export async function handleApi(request: Request, env: Bindings, fetcher: typeof fetch = globalThis.fetch.bind(globalThis)): Promise<Response> {
   try {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const db = new Supabase(env, fetcher);
     const status = (authenticated: boolean) => ({
       configured: db.configured, authenticated,
+      userId: authenticated ? db.owner : null,
       intervalsConfigured: authenticated && !!env.INTERVALS_API_KEY,
       exportConfigured: authenticated && !!env.INTERVALS_API_KEY && env.INTERVALS_EXPORT_ENABLED === 'true',
     });
     sameOrigin(request);
     if (path === '/api/session' && request.method === 'GET') {
       if (!db.configured) return json(status(false));
-      if (await db.isOwner(request)) return json(status(true));
+      if (await db.ownerToken(request)) return json(status(true));
       const tokens = await db.renew(request);
       return json(status(!!tokens), 200, sessionCookies(tokens ?? undefined));
     }
@@ -34,9 +37,45 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       catch { return json({ error: { code: 'REMOTE_SIGN_OUT_FAILED', message: 'Local session cleared. Supabase could not confirm sign-out.' } }, 503, sessionCookies()); }
       return json(null, 204, sessionCookies());
     }
-    if (!await db.isOwner(request)) throw new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
+    const token = await db.ownerToken(request);
+    if (!token) throw new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
 
-    if (path === '/api/plans/active' && request.method === 'GET') return json(await readPublishedPlan(db));
+    if (path === '/api/data-sync') {
+      if (request.headers.get('x-forth-user') !== db.owner) {
+        throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again to sync.');
+      }
+      if (request.method === 'GET') {
+        const after = url.searchParams.get('after');
+        if (after === null || !/^\d+$/.test(after) || !isRevision(Number(after))) {
+          throw new ApiError(400, 'INVALID_CURSOR', 'Invalid sync cursor.');
+        }
+        const rows = await db.userRpc<SyncRecord[]>('forth_read_sync', { p_after: Number(after) }, token);
+        return json({ rows });
+      }
+      if (request.method === 'POST') {
+        const { operations } = await body(request, syncBodyLimit);
+        if (!Array.isArray(operations) || !operations.length || operations.length > syncBatchSize) {
+          throw new ApiError(400, 'INVALID_MUTATIONS', 'Invalid sync operation batch.');
+        }
+        const ids = new Set<string>();
+        const intents = operations.map(operation => {
+          const { id, key, value, base, baseRevision, legacy, previousId } = record(operation);
+          if (typeof id !== 'string' || !uuid.test(id) || ids.has(id.toLowerCase()) || !isDataKey(key)
+            || (value !== null && typeof value !== 'string') || (base !== null && typeof base !== 'string')
+            || !isRevision(baseRevision) || typeof legacy !== 'boolean'
+            || (previousId !== undefined && (typeof previousId !== 'string' || !uuid.test(previousId)))
+            || (legacy && (value === null || base !== null || baseRevision !== 0 || previousId !== undefined))) {
+            throw new ApiError(400, 'INVALID_MUTATION', 'Invalid sync operation.');
+          }
+          ids.add(id.toLowerCase());
+          return { id, key, value, base, baseRevision, legacy, previousId };
+        });
+        const rows = await db.userRpc<SyncRecord[]>('forth_apply_sync', { p_operations: intents }, token);
+        return json({ rows });
+      }
+    }
+
+    if (path === '/api/plans/active' && request.method === 'GET') return json({ ...await readPublishedPlan(db), userId: db.owner });
     if (path === '/api/plans/preview' && request.method === 'POST') return json(await buildPlan(db, env, (await body(request)).inputs));
     if (path === '/api/plans/approve' && request.method === 'POST') return json(await publishPlan(db, env, await body(request)));
     if (request.method === 'POST' && (path === '/api/intervals/sync' || path === '/api/intervals/export')) {

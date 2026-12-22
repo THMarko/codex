@@ -1,3 +1,5 @@
+import { userStorage } from './sync/storage';
+
 export const sports = ['Run', 'Walk', 'Hike', 'Strength training', 'Folk dance', 'Indoor cycling', 'Indoor swimming', 'Mobility', 'Other'];
 export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -11,15 +13,15 @@ export function workoutStatus(entry: TrainingEntry) {
 
 export function readDancePlan(): DancePlan {
   const dates = new Map<string, boolean>();
-  for (const key of Object.keys(localStorage)) {
+  for (const key of userStorage.keys()) {
     if (!key.startsWith(dancePrefix)) continue;
     const day = key.slice(dancePrefix.length);
     if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-      const value = localStorage.getItem(key);
+      const value = userStorage.getItem(key);
       if (value === '1' || value === '0') dates.set(day, value === '1');
     }
   }
-  return { dates, defaults: weekdays.filter(name => localStorage.getItem(dancePrefix + name) === '1') };
+  return { dates, defaults: weekdays.filter(name => userStorage.getItem(dancePrefix + name) === '1') };
 }
 
 export function hasScheduledDance(day: string, today: string, weekday: string, plan: DancePlan) {

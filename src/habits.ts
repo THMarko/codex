@@ -1,4 +1,5 @@
 import { addLocalDays, dateKey } from './journal';
+import { userStorage } from './sync/storage';
 
 export type Habit = { id: string; name: string; weeklyTarget: number | null };
 type GoalChange = { monday: string; target: number | null };
@@ -34,8 +35,8 @@ function goalFor(habit: Pick<HabitDefinition, 'goalChanges' | 'weeklyTarget'>, m
 
 function readHabitDefinitions() {
   const habits = [...defaults];
-  for (const key of Object.keys(localStorage).filter(key => key.startsWith(definitionPrefix)).sort()) {
-    const raw = localStorage.getItem(key);
+  for (const key of userStorage.keys().filter(key => key.startsWith(definitionPrefix)).sort()) {
+    const raw = userStorage.getItem(key);
     if (!raw) continue;
     let item;
     try { item = JSON.parse(raw); } catch { continue; }
@@ -58,8 +59,8 @@ export function saveHabit(name: string, weeklyTarget: number | null, today: stri
   }
   if (!original) {
     const key = definitionPrefix + nameKey(label);
-    const availableKey = localStorage.getItem(key) === null ? key : definitionPrefix + crypto.randomUUID();
-    localStorage.setItem(availableKey, JSON.stringify({ name: label, weeklyTarget }));
+    const availableKey = userStorage.getItem(key) === null ? key : definitionPrefix + crypto.randomUUID();
+    userStorage.setItem(availableKey, JSON.stringify({ name: label, weeklyTarget }));
     return;
   }
   const stored = habits.find(habit => habit.id === original.id && habit.id.startsWith(customPrefix));
@@ -70,7 +71,7 @@ export function saveHabit(name: string, weeklyTarget: number | null, today: stri
   const goalChanges = stored.goalChanges.filter(change => change.monday !== monday);
   if (weeklyTarget !== goalFor({ ...stored, goalChanges }, monday)) goalChanges.push({ monday, target: weeklyTarget });
   goalChanges.sort((a, b) => a.monday.localeCompare(b.monday));
-  localStorage.setItem(definitionPrefix + stored.id.slice(customPrefix.length), JSON.stringify({
+  userStorage.setItem(definitionPrefix + stored.id.slice(customPrefix.length), JSON.stringify({
     name: label, weeklyTarget: stored.weeklyTarget, goalChanges,
   }));
 }
@@ -79,7 +80,7 @@ export function readHabitWeek(monday: Date) {
   const dates = Array.from({ length: 7 }, (_, i) => dateKey(addLocalDays(monday, i)));
   return readHabitDefinitions().map(({ id, name, ...definition }) => ({
     id, name, weeklyTarget: goalFor(definition, dates[0]),
-    checks: dates.map(date => localStorage.getItem(completionPrefix + date + '.' + id) === '1'),
+    checks: dates.map(date => userStorage.getItem(completionPrefix + date + '.' + id) === '1'),
   }));
 }
 

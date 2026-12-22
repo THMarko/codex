@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { dateKey } from './journal';
-import { useWeightMeasurements, weightChanged, weightDateLabel, type Measurement, type StoredMeasurement } from './weight';
+import { useWeightMeasurements, weightDateLabel, type Measurement, type StoredMeasurement } from './weight';
+import { userStorage } from './sync/storage';
 
 function WeightPlot({ days, start, end }: { days: Measurement[]; start: string; end: string }) {
   let low = days[0].kg;
@@ -46,16 +47,15 @@ export default function WeightHistory({ week }: { week: Date[] }) {
     const date = weightDateLabel.format(Date.parse(row.day));
     if (!window.confirm('Delete the ' + row.kg + ' kg measurement from ' + date + '?')) return;
     try {
-      const stored = JSON.parse(localStorage.getItem(row.id) ?? 'null');
+      const stored = JSON.parse(userStorage.getItem(row.id) ?? 'null');
       if (!stored || stored.day !== row.day || stored.kg !== row.kg || stored.savedAt !== row.savedAt) {
         setNotice('This measurement changed elsewhere. Review the list before deleting it.');
         return;
       }
-      localStorage.removeItem(row.id);
+      userStorage.removeItem(row.id);
       if (editing?.id === row.id) setEditing(null);
-      window.dispatchEvent(new Event(weightChanged));
       setNotice('Measurement deleted.');
-    } catch { setNotice('Could not delete this measurement on this device.'); }
+    } catch { setNotice('Could not delete this measurement.'); }
   }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,17 +68,16 @@ export default function WeightHistory({ week }: { week: Date[] }) {
       return;
     }
     try {
-      const stored = JSON.parse(localStorage.getItem(editing.id) ?? 'null');
+      const stored = JSON.parse(userStorage.getItem(editing.id) ?? 'null');
       if (!stored || stored.kg !== editing.kg || stored.day !== editing.day || stored.savedAt !== editing.savedAt) {
         setEditing(null);
         setNotice('This measurement changed elsewhere. Reopen it to edit the latest value.');
         return;
       }
-      localStorage.setItem(editing.id, JSON.stringify({ ...stored, kg, day }));
-      window.dispatchEvent(new Event(weightChanged));
+      userStorage.setItem(editing.id, JSON.stringify({ ...stored, kg, day }));
       setEditing(null);
       setNotice('Measurement updated.');
-    } catch { setNotice('Could not save this correction on this device.'); }
+    } catch { setNotice('Could not save this correction.'); }
   }
   const start = dateKey(week[0]);
   const end = week[6].getFullYear() > 9999 ? '9999-12-31' : dateKey(week[6]);

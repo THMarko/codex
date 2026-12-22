@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { goalPrefix as prefix, goalSports, isPriority, priorities, readGoal, readGoals, type Goal } from './trainingGoalsData';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 export default function TrainingGoals() {
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -15,16 +16,13 @@ export default function TrainingGoals() {
       goals.sort((a, b) => priorities.indexOf(a.priority) - priorities.indexOf(b.priority) || a.name.localeCompare(b.name));
       setGoals(goals);
       setLoadError('');
-    } catch { setLoadError('Could not read your sport goals on this device.'); }
+    } catch { setLoadError('Could not read your sport goals.'); }
   }
 
   useEffect(() => {
     refresh();
-    function onStorage(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(prefix)) refresh();
-    }
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
   useEffect(() => {
     if (draft && !dialog.current?.open) dialog.current?.showModal();
@@ -56,12 +54,11 @@ export default function TrainingGoals() {
           return;
         }
       }
-      localStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, sport, priority }));
-      window.dispatchEvent(new Event('forth-training-goals-changed'));
+      userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, sport, priority }));
       refresh();
       dialog.current?.close();
       setNotice(draft.id ? 'Sport goal updated.' : 'Sport goal added.');
-    } catch { setFormError('Could not save this goal on this device.'); }
+    } catch { setFormError('Could not save this goal.'); }
   }
 
   return <section className="card training-goals" aria-labelledby="training-goals-title">

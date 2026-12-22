@@ -95,13 +95,13 @@ export class Supabase {
     return tokens as Tokens;
   }
 
-  async isOwner(request: Request) {
+  async ownerToken(request: Request) {
     const token = cookie(request);
-    if (!token) return false;
+    if (!token) return null;
     const response = await this.auth('user', 'GET', undefined, token);
-    if (!response) return false;
+    if (!response) return null;
     const user = await response.json() as { id?: string };
-    return user.id?.toLowerCase() === this.owner;
+    return user.id?.toLowerCase() === this.owner ? token : null;
   }
 
   async signOut(request: Request) {
@@ -120,5 +120,12 @@ export class Supabase {
 
   rpc<T>(name: string, args: object) {
     return this.data<T>(`rpc/${name}`, 'POST', { ...args, p_user_id: this.owner });
+  }
+
+  async userRpc<T>(name: string, args: object, token: string): Promise<T> {
+    const response = await this.send(`/rest/v1/rpc/${name}`, this.env.SUPABASE_PUBLISHABLE_KEY!, 'POST', args, token);
+    if (response.status === 401) throw new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
+    if (!response.ok) throw new ApiError(502, 'DATABASE_REQUEST_FAILED', 'FORTH could not complete the database request.');
+    return await response.json() as T;
   }
 }

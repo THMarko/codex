@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { completionPrefix, definitionPrefix, readHabitWeek } from './habits';
+import { readHabitWeek } from './habits';
 import { addLocalDays, dateKey, weekdays } from './journal';
+import { userStorageChanged } from './sync/storage';
 
 const rangeLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -18,11 +19,8 @@ export default function HabitProgress({ week, day, today, onChoose }: Props) {
       } catch { setError(true); }
     }
     refresh();
-    function onStorage(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(definitionPrefix) || event.key.startsWith(completionPrefix)) refresh();
-    }
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, [monday]);
 
   const selected = new Date(day + 'T12:00:00');
@@ -35,7 +33,7 @@ export default function HabitProgress({ week, day, today, onChoose }: Props) {
       <strong aria-live="polite">{rangeLabel.formatRange(week[0], week[6])}</strong>
       <button aria-label="Next habit week" disabled={next.getFullYear() > 9999} onClick={() => onChoose(dateKey(next))}>›</button>
     </div>
-    {error ? <p role="alert">Could not read habits on this device.</p> : <>
+    {error ? <p role="alert">Could not read habits.</p> : <>
       <table className="habit-matrix" aria-label="Habit check-ins for the selected week">
         <thead><tr><th scope="col">Habit</th>{week.map((date, i) =>
           <th key={i} scope="col" aria-label={weekdays[i] + ' ' + rangeLabel.format(date)}>

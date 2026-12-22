@@ -1,3 +1,5 @@
+import { userStorage } from './sync/storage';
+
 export const profileKey = 'forth.training-profile';
 export const equipmentOptions = [
   { id: 'dumbbells', label: 'Dumbbells' },
@@ -23,7 +25,7 @@ export function validTrainingMinutes(value: number) {
 }
 
 export function readTrainingProfile(): TrainingProfile | null {
-  const raw = localStorage.getItem(profileKey);
+  const raw = userStorage.getItem(profileKey);
   if (raw === null) return null;
   const record = JSON.parse(raw);
   if (record?.version !== 1 || !Array.isArray(record.availability) || !Array.isArray(record.equipment) || typeof record.constraints !== 'string') {

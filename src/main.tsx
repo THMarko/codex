@@ -21,6 +21,8 @@ import type { Session } from './account/api';
 import { registerOfflineShell } from './pwa/register';
 import { planSportLabels, useActivePlan } from './training/activePlan';
 import './style.css';
+import { userStorage, userStorageChanged } from './sync/storage';
+import { useSyncStatus } from './sync/useSyncStatus';
 
 const workoutDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
 
@@ -47,14 +49,15 @@ function openingGreeting() {
 const greeting = openingGreeting();
 
 function App({ accountControls, session }: { accountControls: ReactNode; session: Session }) {
+  const syncStatus = useSyncStatus();
   const [today, setToday] = useState(() => dateKey(new Date()));
   const [view, setView] = useState<View>('Today');
   const personalEvents = usePersonalEvents(view === 'Calendar' || view === 'Training' || view === 'Today');
   const [journalDay, setJournalDay] = useState(today);
   const day = view === 'Today' ? today : journalDay;
-  const [localEntries, setEntries] = useState<TrainingEntry[]>([]);
-  const activePlan = useActivePlan(session.authenticated);
-  const entries: TrainingEntry[] = [...localEntries, ...(activePlan.plan?.sessions.map(entry => ({
+  const [journalEntries, setEntries] = useState<TrainingEntry[]>([]);
+  const activePlan = useActivePlan(session.userId);
+  const entries: TrainingEntry[] = [...journalEntries, ...(activePlan.plan?.sessions.map(entry => ({
     id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], planned: true, cloud: true as const,
   })) ?? [])];
   const [sport, setSport] = useState(sports[0]);
@@ -113,10 +116,10 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   function setDanceDay(nameOrDate: string, enabled: boolean) {
     try {
       const key = dancePrefix + nameOrDate;
-      if (weekdays.includes(nameOrDate) && !enabled) localStorage.removeItem(key);
-      else localStorage.setItem(key, enabled ? '1' : '0');
+      if (weekdays.includes(nameOrDate) && !enabled) userStorage.removeItem(key);
+      else userStorage.setItem(key, enabled ? '1' : '0');
       refreshSchedule();
-    } catch { setScheduleError('Could not save your weekly schedule on this device.'); }
+    } catch { setScheduleError('Could not save your weekly schedule.'); }
   }
   function refresh() {
     try { setEntries(readEntries()); }
@@ -125,11 +128,11 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   useEffect(() => {
     refresh();
     refreshSchedule();
-    window.addEventListener('storage', refreshSchedule);
-    window.addEventListener('storage', refresh);
+    window.addEventListener(userStorageChanged, refreshSchedule);
+    window.addEventListener(userStorageChanged, refresh);
     return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('storage', refreshSchedule);
+      window.removeEventListener(userStorageChanged, refresh);
+      window.removeEventListener(userStorageChanged, refreshSchedule);
     };
   }, []);
 
@@ -215,7 +218,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         return;
       }
       saveWorkout(day, sport, planned);
-    } catch { setMessage('Could not save on this device. Check browser storage and try again.'); }
+    } catch { setMessage('Could not save this workout. Try again.'); }
   }
 
   function confirmSchedule(event: FormEvent<HTMLFormElement>) {
@@ -232,7 +235,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       }
       saveWorkout(scheduling.day, scheduling.sport, true);
       scheduleDialog.current?.close();
-    } catch { setScheduleWorkoutError('Could not save this workout on this device.'); }
+    } catch { setScheduleWorkoutError('Could not save this workout.'); }
   }
   function remove(entry: TrainingEntry) {
     try {
@@ -260,7 +263,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     try {
       setMessage(updateWorkout(entry, { planned: false })
         ? entry.sport + ' marked as completed.' : 'This workout changed elsewhere. Review the updated list.');
-    } catch { setMessage('Could not update this workout on this device.'); }
+    } catch { setMessage('Could not update this workout.'); }
   }
 
   function skipWorkout(entry: TrainingEntry) {
@@ -268,7 +271,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     try {
       setMessage(updateWorkout(entry, { planned: false, skipped: true })
         ? entry.sport + ' marked as skipped.' : 'This workout changed elsewhere. Review the updated list.');
-    } catch { setMessage('Could not update this workout on this device.'); }
+    } catch { setMessage('Could not update this workout.'); }
   }
 
   function restoreWorkout(entry: TrainingEntry) {
@@ -276,7 +279,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     try {
       setMessage(updateWorkout(entry, { planned: true, skipped: false })
         ? entry.sport + ' set to scheduled.' : 'This workout changed elsewhere. Review the updated list.');
-    } catch { setMessage('Could not update this workout on this device.'); }
+    } catch { setMessage('Could not update this workout.'); }
   }
 
   function saveWorkoutDetails(event: FormEvent<HTMLFormElement>) {
@@ -293,7 +296,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       }
       editDialog.current?.close();
       setMessage('Workout updated.');
-    } catch { setEditError('Could not save these changes on this device.'); }
+    } catch { setEditError('Could not save these changes.'); }
   }
 
   function confirmMove(event: FormEvent<HTMLFormElement>) {
@@ -313,7 +316,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       moveDialog.current?.close();
       dayHeading.current?.focus({ preventScroll: true });
       setMessage(moving.sport + ' moved to ' + workoutDate.format(target) + '.');
-    } catch { setMoveError('Could not move this workout on this device.'); }
+    } catch { setMoveError('Could not move this workout.'); }
   }
 
   const dayCommitments = day > today ? workoutCommitments(day, today, personalEvents.events, dancePlan) : [];
@@ -545,7 +548,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         </div>
       </form>}
     </dialog>
-    <footer>Journal entries are saved on this device</footer>
+    <footer role="status">{syncStatus}</footer>
   </main>;
 }
 

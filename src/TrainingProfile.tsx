@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { weekdays } from './journal';
 import { equipmentOptions, profileKey, readTrainingProfile, validTrainingMinutes, type TrainingProfile as Profile } from './planningProfile';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 export default function TrainingProfile() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -16,15 +17,12 @@ export default function TrainingProfile() {
     try {
       setProfile(readTrainingProfile());
       setLoadError('');
-    } catch { setLoadError('Could not read your training setup on this device.'); }
+    } catch { setLoadError('Could not read your training setup.'); }
   }
   useEffect(() => {
     refresh();
-    function onStorage(event: StorageEvent) {
-      if (event.key === null || event.key === profileKey) refresh();
-    }
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, []);
   useEffect(() => {
     if (editing && !dialog.current?.open) dialog.current?.showModal();
@@ -38,7 +36,7 @@ export default function TrainingProfile() {
       setFormError('');
       setNotice('');
       setEditing(true);
-    } catch { setLoadError('Could not open your training setup on this device.'); }
+    } catch { setLoadError('Could not open your training setup.'); }
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -62,12 +60,11 @@ export default function TrainingProfile() {
         setFormError('Your training setup changed elsewhere. Reopen it to see the latest version.');
         return;
       }
-      localStorage.setItem(profileKey, JSON.stringify({ version: 1, ...next }));
-      window.dispatchEvent(new Event('forth-training-setup-changed'));
+      userStorage.setItem(profileKey, JSON.stringify({ version: 1, ...next }));
       refresh();
       dialog.current?.close();
       setNotice('Training setup saved.');
-    } catch { setFormError('Could not save your training setup on this device.'); }
+    } catch { setFormError('Could not save your training setup.'); }
   }
 
   const equipment = equipmentOptions.filter(option => profile?.equipment.includes(option.id)).map(option => option.label);

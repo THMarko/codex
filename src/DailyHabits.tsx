@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { completionPrefix, definitionPrefix, readHabits, saveHabit, type Habit } from './habits';
+import { completionPrefix, readHabits, saveHabit, type Habit } from './habits';
 import Supplements from './Supplements';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 type HabitView = 'lifestyle' | 'calendar' | 'today';
 
@@ -19,25 +20,22 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
     try {
       setHabits(readHabits(day));
       setError('');
-    } catch { setError('Could not read habits on this device.'); }
+    } catch { setError('Could not read habits.'); }
   }
   useEffect(() => {
     refresh();
-    function sync(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(completionPrefix) || event.key.startsWith(definitionPrefix)) refresh();
-    }
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, [day]);
 
   function mark(id: string, checked: boolean) {
     if (day > today) return;
     try {
       const key = completionPrefix + day + '.' + id;
-      if (checked) localStorage.setItem(key, '1');
-      else localStorage.removeItem(key);
+      if (checked) userStorage.setItem(key, '1');
+      else userStorage.removeItem(key);
       refresh();
-    } catch { setError('Could not save this habit on this device.'); }
+    } catch { setError('Could not save this habit.'); }
   }
   function closeForm() {
     setAdding(false);
@@ -54,7 +52,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
       setEditing(current);
       setFormError('');
       setGoal(current.weeklyTarget === null ? 'daily' : 'weekly');
-    } catch { setError('Could not open this habit on this device.'); }
+    } catch { setError('Could not open this habit.'); }
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +61,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
     try {
       saveHabit(String(fields.get('name') ?? ''), goal === 'weekly' ? Number(fields.get('days')) : null, today, editing ?? undefined);
     } catch (err) {
-      setFormError(err instanceof Error && !(err instanceof DOMException) ? err.message : 'Could not save this habit on this device.');
+      setFormError(err instanceof Error && !(err instanceof DOMException) ? err.message : 'Could not save this habit.');
       return;
     }
     refresh();

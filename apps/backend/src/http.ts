@@ -18,7 +18,7 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export async function body(request: Request): Promise<Record<string, unknown>> {
+export async function body(request: Request, limit = 24_576): Promise<Record<string, unknown>> {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
     throw new ApiError(415, 'MEDIA_TYPE', 'Send application/json.');
   }
@@ -32,7 +32,7 @@ export async function body(request: Request): Promise<Record<string, unknown>> {
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 24_576) {
+      if (length > limit) {
         await reader.cancel();
         throw new ApiError(413, 'BODY_TOO_LARGE', 'The request body is too large.');
       }

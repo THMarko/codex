@@ -1,9 +1,35 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { addLocalDays, dateKey } from '../journal';
-import { AccountError, fetchSession, signIn, signOut, syncIntervals, type ImportCounts, type Session, type SyncResult } from './api';
+import { startStandaloneStorage, startUserStorage } from '../sync/storage';
+import { AccountError, fetchSession, readSession, signIn, signOut, syncIntervals, syncTransport, type ImportCounts, type Session, type SyncResult } from './api';
 import './account.css';
 
 type Pending = 'sign-in' | 'sign-out' | 'sync';
+const offlineSessionKey = 'forth.sync.v1.account';
+const offlineSessionLifetime = 7 * 86_400_000;
+
+function readOfflineSession(): Session | null {
+  try {
+    const cached = JSON.parse(localStorage.getItem(offlineSessionKey) ?? 'null');
+    if (!cached || !Number.isFinite(cached.until) || cached.until <= Date.now()) return null;
+    const session = readSession(cached.session);
+    return session.authenticated ? session : null;
+  } catch { return null; }
+}
+
+function rememberSession(session: Session | null) {
+  try {
+    if (session?.authenticated) {
+      localStorage.setItem(offlineSessionKey, JSON.stringify({ session, until: Date.now() + offlineSessionLifetime }));
+    } else {
+      localStorage.removeItem(offlineSessionKey);
+    }
+  } catch { /* Online access still works when offline session storage is unavailable. */ }
+}
+
+function signedOutSession(current: Session | null): Session | null {
+  return current && { ...current, authenticated: false, userId: null, intervalsConfigured: false, exportConfigured: false };
+}
 
 function ProfileIcon() {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -32,13 +58,14 @@ function ImportSummary({ label, counts }: { label: string; counts: ImportCounts 
 }
 
 export default function AccountGate({ children }: { children: (accountControls: ReactNode, session: Session) => ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | null>(() => navigator.onLine ? null : readOfflineSession());
   const [online, setOnline] = useState(navigator.onLine);
   const [checking, setChecking] = useState(true);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
   const [synced, setSynced] = useState<SyncResult | null>(null);
   const [range, setRange] = useState(defaultRange);
+  const [readyWorkspace, setReadyWorkspace] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const sessionRequest = useRef<AbortController | null>(null);
   const operation = useRef<Pending | null>(null);
@@ -57,12 +84,13 @@ export default function AccountGate({ children }: { children: (accountControls: 
     try {
       const next = await fetchSession(AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
       if (!controller.signal.aborted) {
+        rememberSession(next);
         setSession(next);
         if (!next.authenticated) setSynced(null);
         setError('');
       }
     } catch {
-      if (!controller.signal.aborted && navigator.onLine) setSession(null);
+      if (!controller.signal.aborted) setSession(current => current?.authenticated ? current : readOfflineSession());
     } finally {
       if (!controller.signal.aborted) setChecking(false);
     }
@@ -78,14 +106,27 @@ export default function AccountGate({ children }: { children: (accountControls: 
     function visible() {
       if (document.visibilityState === 'visible') void checkSession();
     }
+    function clearSession() {
+      sessionRequest.current?.abort();
+      setSession(signedOutSession);
+      setSynced(null);
+      setChecking(false);
+    }
+    function accountChanged(event: StorageEvent) {
+      if (event.key !== offlineSessionKey && event.key !== null) return;
+      const saved = readOfflineSession();
+      if (!saved) return clearSession();
+      let previousId: unknown;
+      try { previousId = JSON.parse(event.oldValue ?? 'null')?.session?.userId; } catch { /* Revalidate. */ }
+      if (previousId === saved.userId) return;
+      clearSession();
+      if (navigator.onLine) void checkSession();
+    }
     if ('BroadcastChannel' in window) {
       channel.current = new BroadcastChannel('forth-account-session');
       channel.current.onmessage = event => {
         if (event.data === 'signed-out') {
-          sessionRequest.current?.abort();
-          setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
-          setSynced(null);
-          setChecking(false);
+          clearSession();
         } else if (event.data === 'signed-in') {
           void checkSession();
         }
@@ -93,15 +134,31 @@ export default function AccountGate({ children }: { children: (accountControls: 
     }
     window.addEventListener('online', onlineAgain);
     window.addEventListener('offline', offline);
+    window.addEventListener('storage', accountChanged);
     document.addEventListener('visibilitychange', visible);
     return () => {
       window.removeEventListener('online', onlineAgain);
       window.removeEventListener('offline', offline);
+      window.removeEventListener('storage', accountChanged);
       document.removeEventListener('visibilitychange', visible);
       sessionRequest.current?.abort();
       channel.current?.close();
     };
   }, [checkSession]);
+
+  const standalone = import.meta.env.DEV && session?.configured === false;
+  const workspace = session?.userId ?? (standalone ? 'development' : null);
+  useEffect(() => {
+    if (!workspace) {
+      setReadyWorkspace(null);
+      return;
+    }
+    const stop = workspace === 'development' ? startStandaloneStorage() : startUserStorage(workspace, syncTransport(workspace), error => {
+      if (error instanceof AccountError && (error.status === 401 || error.code === 'ACCOUNT_CHANGED')) void checkSession();
+    });
+    setReadyWorkspace(workspace);
+    return stop;
+  }, [checkSession, workspace]);
 
   async function perform(action: Pending, run: () => Promise<void>) {
     if (operation.current) return;
@@ -110,14 +167,15 @@ export default function AccountGate({ children }: { children: (accountControls: 
     setChecking(false);
     setPending(action);
     setError('');
+    let revalidate = false;
     try {
       await run();
     } catch (problem) {
       if (problem instanceof AccountError) {
         if (action === 'sync' && problem.status === 401) {
-          setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
+          revalidate = true;
           setSynced(null);
-          setError('Your session expired. Sign in again to continue.');
+          setError('Your session expired. Try again after your account reconnects.');
         } else {
           const wait = problem.retryAfter && /^\d+$/.test(problem.retryAfter)
             ? ` Try again in ${problem.retryAfter} seconds.`
@@ -130,6 +188,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
     } finally {
       operation.current = null;
       setPending(null);
+      if (revalidate) void checkSession();
     }
   }
 
@@ -140,6 +199,7 @@ export default function AccountGate({ children }: { children: (accountControls: 
     void perform('sign-in', async () => {
       const next = await signIn(String(fields.get('email') ?? '').trim(), String(fields.get('password') ?? ''));
       form.reset();
+      rememberSession(next);
       setSession(next);
       if (next.authenticated) channel.current?.postMessage('signed-in');
     });
@@ -170,14 +230,14 @@ export default function AccountGate({ children }: { children: (accountControls: 
         warning = problem.message;
       }
       dialog.current?.close();
-      setSession(current => current ? { ...current, authenticated: false, intervalsConfigured: false, exportConfigured: false } : null);
+      rememberSession(null);
+      setSession(signedOutSession);
       setSynced(null);
       setError(warning);
       channel.current?.postMessage('signed-out');
     });
   }
 
-  const standalone = import.meta.env.DEV && session?.configured === false;
   if (!session?.authenticated && !standalone) {
     return <main className="account-entry">
       <div className="brand account-wordmark" aria-label="FORTH">for<span>th</span></div>
@@ -198,6 +258,8 @@ export default function AccountGate({ children }: { children: (accountControls: 
       </section>
     </main>;
   }
+
+  if (!session || readyWorkspace !== workspace) return null;
 
   return children(<>
     {!online && <span className="account-offline" role="status">Offline</span>}

@@ -1,4 +1,8 @@
-export type Session = { configured: boolean; authenticated: boolean; intervalsConfigured: boolean; exportConfigured: boolean };
+import { isSyncRecord, type SyncOperation, type SyncRecord } from '../../packages/user-sync/src/contract';
+
+export type Session = {
+  configured: boolean; authenticated: boolean; userId: string | null; intervalsConfigured: boolean; exportConfigured: boolean;
+};
 export type ImportCounts = {
   saved: number;
   quality: { received: number; rejected: number; duplicates: number; conflicts: number; invalidMetrics: number; restricted: number; empty: number };
@@ -6,7 +10,7 @@ export type ImportCounts = {
 export type SyncResult = { activities: ImportCounts; wellness: ImportCounts };
 
 export const localSession: Session = {
-  configured: false, authenticated: false, intervalsConfigured: false, exportConfigured: false,
+  configured: false, authenticated: false, userId: null, intervalsConfigured: false, exportConfigured: false,
 };
 
 export class AccountError extends Error {
@@ -21,9 +25,12 @@ export class AccountError extends Error {
 }
 
 async function request(path: string, init: RequestInit, timeout = 15_000) {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  if (init.body) headers.set('Content-Type', 'application/json');
   return fetch(path, {
     ...init,
-    headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    headers,
     credentials: 'same-origin',
     cache: 'no-store',
     signal: init.signal ?? AbortSignal.timeout(timeout),
@@ -43,14 +50,17 @@ async function readResult(response: Response) {
   return value;
 }
 
-function readSession(value: unknown): Session {
+export function readSession(value: unknown): Session {
   if (typeof value === 'object' && value !== null
     && 'configured' in value && typeof value.configured === 'boolean'
     && 'authenticated' in value && typeof value.authenticated === 'boolean'
+    && (!value.authenticated || ('userId' in value && typeof value.userId === 'string'
+      && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(value.userId)))
     && 'intervalsConfigured' in value && typeof value.intervalsConfigured === 'boolean') {
     return {
       configured: value.configured,
       authenticated: value.authenticated,
+      userId: value.authenticated && 'userId' in value ? value.userId as string : null,
       intervalsConfigured: value.intervalsConfigured,
       exportConfigured: 'exportConfigured' in value && value.exportConfigured === true,
     };
@@ -74,6 +84,24 @@ export async function signIn(email: string, password: string): Promise<Session> 
 
 export async function signOut() {
   await readResult(await request('/api/session', { method: 'DELETE' }));
+}
+
+export function syncTransport(owner: string) {
+  async function sync(path: string, signal: AbortSignal, operations?: SyncOperation[]): Promise<SyncRecord[]> {
+    const response = await request(path, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+      headers: { 'X-Forth-User': owner },
+      method: operations ? 'POST' : 'GET',
+      body: operations ? JSON.stringify({ operations }) : undefined,
+    });
+    const result = await readResult(response);
+    if (!Array.isArray(result?.rows) || !result.rows.every(isSyncRecord)) throw new Error('Invalid sync result');
+    return result.rows;
+  }
+  return {
+    pull: (after: number, signal: AbortSignal) => sync('/api/data-sync?after=' + after, signal),
+    push: (operations: SyncOperation[], signal: AbortSignal) => sync('/api/data-sync', signal, operations),
+  };
 }
 
 export async function syncIntervals(from: string, toExclusive: string): Promise<SyncResult> {

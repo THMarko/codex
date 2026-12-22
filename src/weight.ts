@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 export const weightPrefix = 'forth.weight.';
 export const weightDateLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export type Measurement = { day: string; kg: number; savedAt: number };
 export type StoredMeasurement = Measurement & { id: string };
-export const weightChanged = 'forth-weight-changed';
 
 function readMeasurements() {
   const rows: StoredMeasurement[] = [];
-  for (const id of Object.keys(localStorage)) {
+  for (const id of userStorage.keys()) {
     if (!id.startsWith(weightPrefix)) continue;
-    const raw = localStorage.getItem(id);
+    const raw = userStorage.getItem(id);
     if (!raw) continue;
     let entry: Measurement | null;
     try { entry = JSON.parse(raw); } catch { continue; }
@@ -34,14 +34,9 @@ export function useWeightMeasurements() {
   }
   useEffect(() => {
     refresh();
-    function sync(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(weightPrefix)) refresh();
-    }
-    window.addEventListener('storage', sync);
-    window.addEventListener(weightChanged, refresh);
+    window.addEventListener(userStorageChanged, refresh);
     return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener(weightChanged, refresh);
+      window.removeEventListener(userStorageChanged, refresh);
     };
   }, []);
   return { rows, readError, refresh };

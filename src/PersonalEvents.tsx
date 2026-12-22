@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { userStorage, userStorageChanged } from './sync/storage';
 
 const prefix = 'forth.personal-event.';
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
@@ -11,7 +12,7 @@ function isDate(day: string) {
 }
 
 function readEvent(id: string): PersonalEvent | null {
-  const raw = localStorage.getItem(id);
+  const raw = userStorage.getItem(id);
   if (!raw) return null;
   let item;
   try { item = JSON.parse(raw); } catch { return null; }
@@ -25,7 +26,7 @@ function unchanged(event: PersonalEvent) {
 }
 
 export function readPersonalEvents() {
-  return Object.keys(localStorage).filter(key => key.startsWith(prefix)).map(readEvent)
+  return userStorage.keys().filter(key => key.startsWith(prefix)).map(readEvent)
     .filter(event => event !== null).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -41,11 +42,8 @@ export function usePersonalEvents(active: boolean) {
   useEffect(() => {
     if (!active) return;
     refresh();
-    function onStorage(event: StorageEvent) {
-      if (event.key === null || event.key.startsWith(prefix)) refresh();
-    }
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(userStorageChanged, refresh);
+    return () => window.removeEventListener(userStorageChanged, refresh);
   }, [active]);
   return { events, readError, refresh };
 }
@@ -83,7 +81,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
         setFormError('This event changed elsewhere. Reopen it to edit the latest version.');
         return;
       }
-      localStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, day: date }));
+      userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, day: date }));
       refresh();
       dialog.current?.close();
       if (date !== day) {
@@ -91,7 +89,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
         addButton.current?.focus({ preventScroll: true });
       }
       setNotice(draft.id ? 'Personal event updated.' : 'Personal event added.');
-    } catch { setFormError('Could not save this event on this device.'); }
+    } catch { setFormError('Could not save this event.'); }
   }
   function remove(event: PersonalEvent) {
     if (!window.confirm('Delete “' + event.name + '” on ' + fullDate.format(Date.parse(event.day)) + '?')) return;
@@ -101,11 +99,11 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
         setNotice('This event changed elsewhere. Review the updated list.');
         return;
       }
-      localStorage.removeItem(event.id);
+      userStorage.removeItem(event.id);
       refresh();
       addButton.current?.focus({ preventScroll: true });
       setNotice('Personal event deleted.');
-    } catch { setNotice('Could not delete this event on this device.'); }
+    } catch { setNotice('Could not delete this event.'); }
   }
 
   const daily = events.filter(event => event.day === day);
