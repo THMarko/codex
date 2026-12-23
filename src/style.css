@@ -172,7 +172,6 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .session-state { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
 .session-list [data-status="Completed"] .session-state { color: #fafafa; }
 .session-list [data-status="Scheduled"] .session-state { text-decoration: underline dotted; text-underline-offset: 4px; }
-.dashboard.view-progress { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); grid-template-areas: "volume consistency" "weights weights"; align-items: start; }
 .weight-history { grid-area: weights; }
 .weight-history .tile-heading { flex-wrap: wrap; }
 .weight-period { display: flex; gap: 4px; }
@@ -213,7 +212,6 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .habit-cell.done { background: #f5f5f5; color: #101010; font-weight: 700; }
 .habit-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
 @media (max-width: 920px) {
-  .dashboard.view-progress { grid-template-columns: minmax(0, 1fr); grid-template-areas: "volume" "consistency" "weights"; }
 }
 .dashboard.view-lifestyle { grid-template-areas: "habits supplements" "habit-history habit-history"; align-items: start; }
 .supplements { grid-area: supplements; }

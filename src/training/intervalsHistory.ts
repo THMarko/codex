@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ImportedBodyFat, ImportedWeight, ImportedWorkout } from '../../apps/backend/src/intervals';
+import type { ImportedBodyFat, ImportedRecovery, ImportedWeight, ImportedWorkout } from '../../apps/backend/src/intervals';
 import { historyStart } from '../../packages/intervals/src/historyRange';
 
 export const intervalsHistoryChanged = 'forth-intervals-history-changed';
-const empty = { workouts: [], weights: [], bodyFat: [] };
-type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[]; bodyFat?: ImportedBodyFat[] };
+const empty = { workouts: [], weights: [], bodyFat: [], recovery: [] };
+type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[]; bodyFat?: ImportedBodyFat[]; recovery?: ImportedRecovery[] };
 
 function readCache(key: string): History | null {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') as History | null; }
@@ -60,7 +60,7 @@ export function useIntervalsHistory(userId: string | null, today: string) {
     const oldest = historyStart(today);
     const withinWindow = (row: { local_date: string }) => row.local_date >= oldest && row.local_date <= today;
     return { workouts: history.workouts.filter(withinWindow), weights: history.weights.filter(withinWindow),
-      bodyFat: (history.bodyFat ?? []).filter(withinWindow) };
+      bodyFat: (history.bodyFat ?? []).filter(withinWindow), recovery: (history.recovery ?? []).filter(withinWindow) };
   }, [history, today, userId]);
   return { ...data, failed, loaded: history?.userId === userId && history !== null };
 }

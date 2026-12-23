@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
 import TodayDashboard from './ui/TodayDashboard';
 import TodayFocus from './ui/TodayFocus';
-import WeightHistory from './WeightHistory';
+import Progress from './Progress';
+import Reminders, { ReminderSettingsPanel } from './ReminderPanel';
 import Navigation, { views, type View } from './Navigation';
 import MonthCalendar from './MonthCalendar';
 import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './PersonalEvents';
@@ -14,7 +15,6 @@ import EngineReview from './training/EngineReview';
 import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
 import WorkoutLogForm from './training/WorkoutLogForm';
-import TrainingVolume from './training/TrainingVolume';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
 import Supplements from './Supplements';
@@ -426,6 +426,9 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     </section>
 
     <div ref={page} className={'dashboard view-' + view.toLowerCase()}>
+      <Reminders day={today} entries={entries} plan={activePlan.plan} owner={session.userId}
+        visible={isToday} failed={syncStatus === 'Sync failed'}
+        onOpen={(destination, date) => destination === 'Calendar' ? showCalendar(date) : showLifestyle(date)} />
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
       {isToday && <TodayDashboard log={origin => {
@@ -460,11 +463,9 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
             : activePlan.error ? 'Schedule unavailable' : 'None scheduled'}</span>}
       </GlassTile></>,
       }} />}
-      {view === 'Progress' && <TrainingVolume week={week} day={day} today={today} entries={weekly}
-        dancePlan={dancePlan} onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
-      {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose}
-        onInspect={() => showLifestyle(day, true)} />}
-      {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
+      {view === 'Progress' && <Progress today={today} entries={entries} weights={imported.weights}
+        bodyFat={imported.bodyFat} recovery={imported.recovery} notice={historyNotice || ''}
+        onDay={showCalendar} onWorkout={setDetailsId} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}
@@ -516,6 +517,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         <button type="button" className="back-to-month" onClick={backToCalendar}>Back to Calendar</button>
       </section>}
 
+      {view === 'Lifestyle' && <ReminderSettingsPanel />}
       {view === 'Lifestyle' && <DailyHabits key={day} day={day} today={today} />}
       {view === 'Lifestyle' && <details className="card lifestyle-history disclosure"
         open={habitHistoryOpen} onToggle={event => setHabitHistoryOpen(event.currentTarget.open)}>

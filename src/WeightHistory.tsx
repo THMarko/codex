@@ -42,9 +42,8 @@ function WeightPlot({ days, start, end, unit = 'kg' }: { days: Measurement[]; st
   </figure>;
 }
 
-export default function WeightHistory({ week, imported, bodyFat = [] }: { week: Date[]; imported: ImportedWeight[]; bodyFat?: ImportedBodyFat[] }) {
+export default function WeightHistory({ range, imported, bodyFat = [] }: { range: { start: string; end: string }; imported: ImportedWeight[]; bodyFat?: ImportedBodyFat[] }) {
   const { rows, readError } = useWeightMeasurements(imported);
-  const [inWeek, setInWeek] = useState(false);
   const [editing, setEditing] = useState<StoredMeasurement | null>(null);
   const [notice, setNotice] = useState('');
   function removeMeasurement(row: StoredMeasurement) {
@@ -83,23 +82,18 @@ export default function WeightHistory({ week, imported, bodyFat = [] }: { week: 
       setNotice('Measurement updated.');
     } catch { setNotice('Could not save this correction.'); }
   }
-  const start = dateKey(week[0]);
-  const end = week[6].getFullYear() > 9999 ? '9999-12-31' : dateKey(week[6]);
-  const measurements = (rows ?? []).filter(row => !inWeek || (row.day >= start && row.day <= end));
+  const { start, end } = range;
+  const measurements = (rows ?? []).filter(row => row.day >= start && row.day <= end);
   const daily = new Map(measurements.map(row => [row.day, row]));
   const days = Array.from(daily.values());
-  const fat = bodyFat.filter(row => !inWeek || (row.local_date >= start && row.local_date <= end))
+  const fat = bodyFat.filter(row => row.local_date >= start && row.local_date <= end)
     .map(row => ({ day: row.local_date, kg: row.body_fat_percent, savedAt: 0 }));
   return <section className="card weight-history" aria-labelledby="weight-history-title">
     <div className="tile-heading">
       <h2 id="weight-history-title">Weight history</h2>
-      <div className="weight-period" role="group" aria-label="Weight history period">
-        <button aria-pressed={!inWeek} onClick={() => setInWeek(false)}>All time</button>
-        <button aria-pressed={inWeek} onClick={() => setInWeek(true)}>Selected week</button>
-      </div>
     </div>
     {readError ? <p role="alert">{readError}</p> : rows !== null && (days.length ? <>
-      <WeightPlot days={days} start={inWeek ? start : days[0].day} end={inWeek ? end : days[days.length - 1].day} />
+      <WeightPlot days={days} start={start} end={end} />
       {daily.size < measurements.length && <p className="measurement-note">The chart uses the Intervals.icu measurement when available for the same date.</p>}
       <details><summary>Measurements ({measurements.length})</summary>
         <table><thead><tr><th scope="col">Measurement date</th><th scope="col">Weight (kg)</th><th scope="col" aria-label="Actions" /></tr></thead>
@@ -113,9 +107,9 @@ export default function WeightHistory({ week, imported, bodyFat = [] }: { week: 
           </tr>)}</tbody>
         </table>
       </details>
-    </> : <p className="empty">{rows.length ? 'No measurements for the selected week.' : 'Add your first measurement on the Today screen.'}</p>)}
+    </> : <p className="empty">{rows.length ? 'No measurements in this period.' : 'Add your first measurement on the Today screen.'}</p>)}
     {fat.length > 0 && <details><summary>Body fat · Intervals.icu</summary>
-      <WeightPlot days={fat} start={inWeek ? start : fat[0].day} end={inWeek ? end : fat[fat.length - 1].day} unit="%" />
+      <WeightPlot days={fat} start={start} end={end} unit="%" />
     </details>}
     {editing && <form key={editing.id} className="habit-form" onSubmit={save}>
       <h3>Edit measurement</h3>
