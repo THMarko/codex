@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
+import TodayDashboard from './ui/TodayDashboard';
+import TodayFocus from './ui/TodayFocus';
 import WeightHistory from './WeightHistory';
 import Navigation, { views, type View } from './Navigation';
 import MonthCalendar from './MonthCalendar';
@@ -86,6 +88,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const [message, setMessage] = useState('');
   const [logError, setLogError] = useState('');
   const logDialog = useRef<HTMLDialogElement>(null);
+  const openWeight = useRef<((origin: HTMLElement) => void) | null>(null);
   const [dancePlan, setDancePlan] = useState<DancePlan>({ defaults: [], dates: new Map() });
   const [scheduleError, setScheduleError] = useState('');
   const pageIntro = useRef<HTMLElement>(null);
@@ -423,7 +426,15 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     <div ref={page} className={'dashboard view-' + view.toLowerCase()}>
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
-      {isToday && <section className="card activity" aria-labelledby="activity-title">
+      {isToday && <TodayDashboard log={origin => {
+        setLogError('');
+        openGlassDialog(logDialog.current, origin);
+      }} weigh={origin => openWeight.current?.(origin)} panels={{
+        focus: <TodayFocus today={today} workout={daily.find(entry => entry.planned && !entry.skipped)}
+          dance={plannedDance} completed={daily.find(entry => workoutStatus(entry) === 'Completed')}
+          details={setDetailsId} calendar={() => showCalendar(today)} lifestyle={() => showLifestyle(today)} />,
+        habits: <DailyHabits key={today} day={today} today={today} view="today" onOpenLifestyle={() => showLifestyle(today)} />,
+        activity: <><section className="card activity" aria-labelledby="activity-title">
         <div className="tile-heading">
           <h2 id="activity-title">Weekly activity</h2>
           <span className="date-range">{shortDate.formatRange(week[0], week[6])}</span>
@@ -435,26 +446,23 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
           </div>
           <ActivityBars counts={counts} labels={weekdays} />
         </div> : <p className="empty">{historyNotice || 'No workouts logged this week.'}</p>}
-        <button className="today-log" type="button" aria-haspopup="dialog" onClick={event => {
-          setLogError('');
-          openGlassDialog(logDialog.current, event.currentTarget);
-        }}>Log workout</button>
         {message && <p className="status" role="status">{message}</p>}
-      </section>}
-      {view === 'Progress' && <TrainingVolume week={week} day={day} today={today} entries={weekly}
-        dancePlan={dancePlan} onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
-      {isToday && <WeightTile today={today} imported={imported.weights}
-        importStatus={historyNotice ? imported.failed ? 'unavailable' : syncStatus === 'Offline' ? 'offline' : 'loading' : 'ready'} />}
-      {isToday && <GlassTile className="next-workout" onClick={() => showCalendar(upcoming?.day ?? today)}>
+      </section>
+      <WeightTile today={today} imported={imported.weights} openRef={openWeight} bodyFat={imported.bodyFat}
+        onHistory={() => navigate('Progress')}
+        importStatus={historyNotice ? imported.failed ? 'unavailable' : syncStatus === 'Offline' ? 'offline' : 'loading' : 'ready'} />
+      <GlassTile className="next-workout" onClick={() => showCalendar(upcoming?.day ?? today)}>
         <strong className="weight-tile-title">Next workout</strong>
         {upcoming ? <time className="next-workout-count" dateTime={upcoming.day}><AnimatedValue value={workoutCountdown(today, upcoming.day)} /></time>
           : <span className="next-workout-count">{activePlan.loading ? 'Checking schedule…'
             : activePlan.error ? 'Schedule unavailable' : 'None scheduled'}</span>}
-      </GlassTile>}
+      </GlassTile></>,
+      }} />}
+      {view === 'Progress' && <TrainingVolume week={week} day={day} today={today} entries={weekly}
+        dancePlan={dancePlan} onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
       {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose}
         onInspect={() => showLifestyle(day, true)} />}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
-      {isToday && <DailyHabits key={today} day={today} today={today} view="today" onOpenLifestyle={() => showLifestyle(today)} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}

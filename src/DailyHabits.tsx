@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { completionPrefix, readHabits, saveHabit, type Habit } from './habits';
 import Supplements, { readSupplements } from './Supplements';
 import { userStorage, userStorageChanged } from './sync/storage';
-import { AnimatedValue, GlassCheck, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
+import { AnimatedValue, GlassCheck } from './ui/Glass';
 import { completionFeedback } from './ui/motion';
 
 type HabitView = 'lifestyle' | 'calendar' | 'today';
@@ -18,7 +18,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
   const [formError, setFormError] = useState('');
   const [supplementsDue, setSupplementsDue] = useState(0);
   const addButton = useRef<HTMLButtonElement>(null);
-  const detail = useRef<HTMLDialogElement>(null);
+  const detail = useRef<HTMLElement>(null);
 
   function refresh() {
     try {
@@ -36,18 +36,19 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
 
   function mark(id: string, checked: boolean) {
     if (day > today) return;
+    const focusWasInside = view === 'today' && detail.current?.contains(document.activeElement);
     try {
       const key = completionPrefix + day + '.' + id;
       if (checked) userStorage.setItem(key, '1');
       else userStorage.removeItem(key);
       refresh();
       if (checked) completionFeedback();
-      if (view === 'today' && detail.current?.contains(document.activeElement)) {
+      if (focusWasInside) {
         requestAnimationFrame(() => {
-          if (!detail.current?.open || detail.current.contains(document.activeElement)) return;
+          if (!detail.current || detail.current.contains(document.activeElement)) return;
           const next = detail.current.querySelector<HTMLElement>('.habit-list input:not(:checked)')
             ?? detail.current.querySelector<HTMLElement>('.completed-habits > summary')
-            ?? detail.current.querySelector<HTMLElement>('.habit-close');
+            ?? detail.current.querySelector<HTMLElement>('.feature-shortcut');
           next?.focus();
         });
       }
@@ -115,6 +116,11 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
         <AnimatedValue value={daily.filter(habit => habit.checked).length} /> / {daily.length}
       </span>}
     </div>
+    {view === 'today' && daily.length > 0 && !error && <>
+      <progress aria-label="Daily habit progress" max={daily.length} value={daily.filter(habit => habit.checked).length} />
+      <p className="habit-progress">{daily.some(habit => !habit.checked)
+        ? daily.filter(habit => !habit.checked).length + ' left today' : 'All daily habits checked in'}</p>
+    </>}
     {day > today && <p className="empty">Check off habits on or after this date.</p>}
     {checklist(view === 'today' ? daily.filter(habit => !habit.checked) : daily)}
     {weekly.some(habit => view !== 'today' || !habit.checked) && <>
@@ -140,25 +146,11 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
     </form> : <button type="button" ref={addButton} className="add-habit" onClick={() => setAdding(true)}>+ Add habit</button>)}
     {error && <p role="alert">{error}</p>}
   </>;
-  if (view === 'today') {
-    const remaining = daily.filter(habit => !habit.checked);
-    return <>
-      <GlassTile className="habits habit-tile" aria-haspopup="dialog" onClick={event => openGlassDialog(detail.current, event.currentTarget)}>
-        <strong className="weight-tile-title">Daily habits</strong>
-        {error ? <span role="alert">{error}</span> : daily.length > 0 &&
-          <span className="habit-progress"><AnimatedValue value={remaining.length ? remaining.length + ' left today' : 'All done today'} /></span>}
-        <span aria-live="polite" className="supplement-due">{supplementsDue > 0
-          ? supplementsDue + (supplementsDue === 1 ? ' supplement due' : ' supplements due') : ''}</span>
-      </GlassTile>
-      <GlassDialog ref={detail} className="habits habit-dialog" aria-labelledby="habits-title" expanded>
-        <button type="button" className="habit-close" onClick={() => void closeGlassDialog(detail.current)}>Close</button>
-        {panel}
-        <Supplements day={today} today={today} checklistOnly onDueCount={setSupplementsDue} />
-        {onOpenLifestyle && <button type="button" className="feature-shortcut" onClick={() => {
-          void closeGlassDialog(detail.current).then(onOpenLifestyle);
-        }}>Manage habits and vitamins</button>}
-      </GlassDialog>
-    </>;
-  }
+  if (view === 'today') return <section ref={detail} className="card habits" aria-labelledby="habits-title">
+    {panel}
+    {supplementsDue > 0 && <p role="status">{supplementsDue} {supplementsDue === 1 ? 'supplement due' : 'supplements due'}</p>}
+    <Supplements day={today} today={today} checklistOnly onDueCount={setSupplementsDue} />
+    {onOpenLifestyle && <button type="button" className="feature-shortcut" onClick={onOpenLifestyle}>Manage habits and vitamins</button>}
+  </section>;
   return <section className="card habits" aria-labelledby="habits-title">{panel}</section>;
 }

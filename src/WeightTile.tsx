@@ -1,11 +1,12 @@
-import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useWeightMeasurements, weightDateLabel, weightPrefix, type Measurement } from './weight';
 import { userStorage } from './sync/storage';
-import type { ImportedWeight } from '../apps/backend/src/intervals';
+import type { ImportedBodyFat, ImportedWeight } from '../apps/backend/src/intervals';
 import { AnimatedValue, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
 
-export default function WeightTile({ today, imported, importStatus = 'ready' }: {
-  today: string; imported: ImportedWeight[]; importStatus?: 'ready' | 'loading' | 'unavailable' | 'offline';
+export default function WeightTile({ today, imported, importStatus = 'ready', openRef, bodyFat, onHistory }: {
+  today: string; imported: ImportedWeight[]; openRef?: Ref<(origin: HTMLElement) => void>;
+  bodyFat?: ImportedBodyFat[]; onHistory?: () => void; importStatus?: 'ready' | 'loading' | 'unavailable' | 'offline';
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { rows, readError, refresh } = useWeightMeasurements(imported);
@@ -34,14 +35,17 @@ export default function WeightTile({ today, imported, importStatus = 'ready' }: 
     void closeGlassDialog(dialog.current);
   }
 
-  function openForm(event: MouseEvent<HTMLButtonElement>) {
+  function openForm(origin: HTMLElement) {
     dialog.current?.querySelector('form')?.reset();
     setSaveError('');
-    openGlassDialog(dialog.current, event.currentTarget);
+    openGlassDialog(dialog.current, origin);
   }
 
+  useImperativeHandle(openRef, () => openForm);
+  const latestFat = bodyFat?.at(-1);
+
   return <>
-    <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={openForm}>
+    <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={event => openForm(event.currentTarget)}>
       <span className="weight-tile-title">Weight</span>
       {latest ? <span className="weight-value"><AnimatedValue value={latest.kg} /> <small>kg</small></span>
         : <span className="next-workout-count">{empty}</span>}
@@ -50,6 +54,9 @@ export default function WeightTile({ today, imported, importStatus = 'ready' }: 
       <h2 id="weight-title" tabIndex={-1} autoFocus>Add weight</h2>
       {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}
         {latest.imported ? ' · Intervals.icu' : latest.mirroredProvider ? ' · Manual and Intervals.icu' : ' · Manual'}</p>}
+      {latestFat && <p className="measurement-note">Body fat · {latestFat.body_fat_percent}% · {weightDateLabel.format(Date.parse(latestFat.local_date))}</p>}
+      {onHistory && <button type="button" className="feature-shortcut"
+        onClick={() => void closeGlassDialog(dialog.current).then(onHistory)}>Weight history</button>}
       <form onSubmit={save}>
         <label>Weight (kg)
           <input name="kg" type="number" inputMode="decimal" min="0.01" step="0.01" required />

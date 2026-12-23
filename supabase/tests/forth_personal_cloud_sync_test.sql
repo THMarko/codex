@@ -150,6 +150,17 @@ select is((select revision from forth_apply_sync(jsonb_build_array(
 ))), 1::bigint, 'Identifiers and feed revisions are independent per account');
 select is((select value from forth_read_sync(0)), 'second account', 'Second account retrieves only its own value');
 
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8200-000000000001', true);
+select is((select count(*) from forth_apply_sync(jsonb_build_array(
+  pg_temp.sync_op(470, 'forth.today-layout.mobile', '{"order":["activity","habits","focus"],"hidden":[]}'),
+  pg_temp.sync_op(471, 'forth.today-layout.desktop', '{"order":["focus","activity","habits"],"hidden":["habits"]}')
+))), 2::bigint, 'Today layouts are independently writable for the same owner');
+select is((select count(*) from forth_read_sync(0) where key like 'forth.today-layout.%'), 2::bigint,
+  'Today layouts are returned on the sync feed');
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8200-000000000002', true);
+select is((select count(*) from forth_read_sync(0) where key like 'forth.today-layout.%'), 0::bigint,
+  'Another account cannot see Today layouts');
+
 reset role;
 select * from finish();
 rollback;
