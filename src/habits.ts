@@ -76,12 +76,6 @@ export function saveHabit(name: string, weeklyTarget: number | null, today: stri
   }));
 }
 
-export function archiveHabit(habit: Habit, today: string) {
-  const current = readHabitDefinitions().find(item => item.id === habit.id && item.id.startsWith(customPrefix));
-  if (!current || current.archivedOn || current.name !== habit.name) throw new Error('This habit changed elsewhere.');
-  userStorage.setItem(definitionPrefix + current.id.slice(customPrefix.length), JSON.stringify({ ...current, archivedOn: today }));
-}
-
 export function readHabitWeek(monday: Date) {
   const dates = Array.from({ length: 7 }, (_, i) => dateKey(addLocalDays(monday, i)));
   return readHabitDefinitions().map(({ id, name, ...definition }) => ({

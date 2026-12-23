@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { archiveHabit, completionPrefix, readHabits, saveHabit, type Habit } from './habits';
+import { completionPrefix, readHabits, saveHabit, type Habit } from './habits';
 import Supplements, { readSupplements } from './Supplements';
 import { userStorage, userStorageChanged } from './sync/storage';
 import { AnimatedValue, GlassCheck } from './ui/Glass';
@@ -16,6 +16,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
   const [editing, setEditing] = useState<Habit | null>(null);
   const [goal, setGoal] = useState('daily');
   const [formError, setFormError] = useState('');
+  const [supplementsDue, setSupplementsDue] = useState(0);
   const addButton = useRef<HTMLButtonElement>(null);
   const detail = useRef<HTMLElement>(null);
 
@@ -23,7 +24,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
     try {
       const habits = readHabits(day);
       const hasProducts = day >= today && readSupplements(day).length > 0;
-      setHabits((hasProducts ? habits.filter(habit => habit.id !== 'Supplements') : habits).filter(habit => day !== today || !habit.archivedOn || habit.checked));
+      setHabits(habits.filter(habit => (!hasProducts || habit.id !== 'Supplements') && (view !== 'today' || !habit.archivedOn)));
       setError('');
     } catch { setError('Could not read habits.'); }
   }
@@ -31,7 +32,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
     refresh();
     window.addEventListener(userStorageChanged, refresh);
     return () => window.removeEventListener(userStorageChanged, refresh);
-  }, [day, today]);
+  }, [day, today, view]);
 
   function mark(id: string, checked: boolean) {
     if (day > today) return;
@@ -141,18 +142,14 @@ export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLife
       </select></label>}
       {formError && <p role="alert">{formError}</p>}
       <div className="habit-actions"><button type="button" onClick={closeForm}>Cancel</button>
-        {editing && <button type="button" onClick={() => {
-          if (!window.confirm('Archive ' + editing.name + '? Past check-ins will stay in your history.')) return;
-          try { archiveHabit(editing, today); refresh(); closeForm(); }
-          catch (problem) { setFormError(problem instanceof Error ? problem.message : 'Could not archive this habit.'); }
-        }}>Archive habit</button>}
         <button type="submit" className="primary">{editing ? 'Save changes' : 'Save habit'}</button></div>
     </form> : <button type="button" ref={addButton} className="add-habit" onClick={() => setAdding(true)}>+ Add habit</button>)}
     {error && <p role="alert">{error}</p>}
   </>;
   if (view === 'today') return <section ref={detail} className="card habits" aria-labelledby="habits-title">
     {panel}
-    <Supplements day={today} today={today} checklistOnly />
+    {supplementsDue > 0 && <p role="status">{supplementsDue} {supplementsDue === 1 ? 'supplement due' : 'supplements due'}</p>}
+    <Supplements day={today} today={today} checklistOnly onDueCount={setSupplementsDue} />
     {onOpenLifestyle && <button type="button" className="feature-shortcut" onClick={onOpenLifestyle}>Manage habits and vitamins</button>}
   </section>;
   return <section className="card habits" aria-labelledby="habits-title">{panel}</section>;

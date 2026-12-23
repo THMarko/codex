@@ -64,7 +64,7 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.match(response.headers.get('cache-control'), /no-store/);
 });
 
-test('returns annual imported history and wellness only for the signed-in owner', async () => {
+test('returns annual imported history and weight only for the signed-in owner', async () => {
   const { fetcher, calls } = fixture({
     '/rest/v1/activities': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);
@@ -76,9 +76,8 @@ test('returns annual imported history and wellness only for the signed-in owner'
     '/rest/v1/daily_wellness': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);
       assert.equal(query.get('provider'), 'eq.intervals_icu');
-      assert.match(query.get('select'), /sleep_seconds,resting_hr_bpm,hrv_ms/);
-      return Response.json([{ local_date: '2024-02-29', weight_kg: 70, body_fat_percent: 20 },
-        { local_date: '2024-02-28', weight_kg: null, body_fat_percent: null, sleep_seconds: 27000, resting_hr_bpm: 53, hrv_ms: null }]);
+      assert.equal(query.get('or'), '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
+      return Response.json([{ local_date: '2024-02-29', weight_kg: 70, body_fat_percent: 20 }]);
     },
   });
   const path = 'intervals/history?through=2024-02-29';
@@ -91,7 +90,6 @@ test('returns annual imported history and wellness only for the signed-in owner'
     userId: owner, workouts: [{ id: revision, local_date: '2024-02-29', sport: 'WALK' }],
     weights: [{ local_date: '2024-02-29', weight_kg: 70 }],
     bodyFat: [{ local_date: '2024-02-29', body_fat_percent: 20 }],
-    recovery: [{ local_date: '2024-02-28', sleep_seconds: 27000, resting_hr_bpm: 53, hrv_ms: null }],
   });
 });
 

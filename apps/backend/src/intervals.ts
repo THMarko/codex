@@ -59,8 +59,7 @@ export type ImportedWorkout = {
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
 export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
-export type ImportedRecovery = { local_date: string; sleep_seconds: number | null; resting_hr_bpm: number | null; hrv_ms: number | null };
-type WellnessRow = ImportedRecovery & { weight_kg: number | null; body_fat_percent: number | null };
+type BodyComposition = { local_date: string; weight_kg: number | null; body_fat_percent: number | null };
 
 export async function readIntervalsHistory(db: Supabase, through: string | null) {
   if (!calendarDay(through) || through < '1901-01-01') throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid history date.');
@@ -75,14 +74,15 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   activities.set('order', 'id.asc');
   activities.set('limit', '500');
   const wellness = new URLSearchParams(filters);
-  wellness.set('select', 'local_date,weight_kg,body_fat_percent,sleep_seconds,resting_hr_bpm,hrv_ms');
+  wellness.set('select', 'local_date,weight_kg,body_fat_percent');
   wellness.set('order', 'local_date.asc');
   wellness.set('provider', 'eq.intervals_icu');
+  wellness.set('or', '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
   wellness.set('limit', String(maxHistoryDays));
   type HistoryRow = ImportedWorkout & { activity_sources?: { provider_training_load: number | null }[] };
   const [firstPage, weights] = await Promise.all([
     db.data<HistoryRow[]>(`activities?${activities}`),
-    db.data<WellnessRow[]>(`daily_wellness?${wellness}`),
+    db.data<BodyComposition[]>(`daily_wellness?${wellness}`),
   ]);
   const workouts = [...firstPage];
   let page = firstPage;
@@ -96,8 +96,6 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
       const providerLoad = activity_sources?.[0]?.provider_training_load;
       return providerLoad == null ? row : { ...row, providerLoad };
     }),
-    recovery: weights.flatMap(({ local_date, sleep_seconds, resting_hr_bpm, hrv_ms }) =>
-      [sleep_seconds, resting_hr_bpm, hrv_ms].some(value => value != null) ? [{ local_date, sleep_seconds, resting_hr_bpm, hrv_ms }] : []),
     weights: weights.flatMap(row => row.weight_kg == null ? [] : [{ local_date: row.local_date, weight_kg: row.weight_kg }]),
     bodyFat: weights.flatMap(row => row.body_fat_percent == null ? []
       : [{ local_date: row.local_date, body_fat_percent: row.body_fat_percent }]),
