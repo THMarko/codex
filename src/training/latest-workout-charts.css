@@ -17,8 +17,8 @@
 }
 
 .latest-workout-route {
-  padding-bottom: 0;
-  overflow: hidden;
+  width: min(100%, 34rem);
+  margin: .6rem auto 1.25rem;
 }
 
 .latest-workout-route svg {
@@ -26,7 +26,6 @@
   width: 100%;
   height: auto;
   aspect-ratio: 300 / 160;
-  color: #fbfbfb;
 }
 
 .latest-workout-chart {
@@ -100,8 +99,7 @@
 }
 
 .latest-workout-chart-fill {
-  fill: #c2c2c2;
-  fill-opacity: .23;
+  fill-opacity: .19;
   stroke: none;
 }
 
@@ -257,8 +255,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .latest-workout-chart-card[data-observed]:not([data-revealed]) .latest-workout-route-trace,
-  .latest-workout-chart-card[data-observed]:not([data-revealed]) .latest-workout-route-end,
+  .latest-workout-route[data-observed]:not([data-revealed]) .latest-workout-route-trace,
   .latest-workout-chart-card[data-observed]:not([data-revealed]) .latest-workout-chart-lines {
     opacity: 0;
   }
@@ -267,13 +264,9 @@
     transform: scaleX(0);
   }
 
-  .latest-workout-chart-card[data-revealed] .latest-workout-route-trace {
+  .latest-workout-route[data-revealed] .latest-workout-route-trace {
     stroke-dasharray: 1;
     animation: latest-workout-draw-route .72s cubic-bezier(.24, .56, .34, 1) both;
-  }
-
-  .latest-workout-chart-card[data-revealed] .latest-workout-route-end {
-    animation: latest-workout-marker-in .25s .45s ease-out both;
   }
 
   .latest-workout-chart-card[data-revealed] .latest-workout-chart-lines {
@@ -288,11 +281,6 @@
 @keyframes latest-workout-draw-route {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
-}
-
-@keyframes latest-workout-marker-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 @keyframes latest-workout-chart-in {

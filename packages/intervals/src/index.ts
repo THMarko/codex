@@ -1,6 +1,6 @@
 import { IntervalsError, isDay, isObject, rangeQuery, type DateRange } from './contract';
 import { normalizeActivities, normalizeWellness } from './normalize';
-import { detailStreamTypes, normalizeDetail, normalizeWorkoutSummary, normalizeWorkoutZones, type ActivityDetail } from './detail';
+import { activityDetailFormatVersion, detailStreamTypes, normalizeDetail, normalizeWorkoutSummary, normalizeWorkoutZones, type ActivityDetail } from './detail';
 import { compileIntervalsWorkout, type IntervalsPlannedWorkout } from './workout';
 
 export { IntervalsError, type DateRange, type IntervalsErrorCode } from './contract';
@@ -176,7 +176,7 @@ export class IntervalsClient {
       ? await this.#json('athlete/0/sport-settings/' + activity.type, new URLSearchParams()).catch(() => null) : null;
     return {
       ...normalizeDetail(streams?.rows ?? [], activity.icu_intervals),
-      formatVersion: 2, summary: normalizeWorkoutSummary(activity),
+      formatVersion: activityDetailFormatVersion, summary: normalizeWorkoutSummary(activity),
       heartRateZones: normalizeWorkoutZones(activity, profile?.value),
     };
   }

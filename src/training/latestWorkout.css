@@ -5,10 +5,13 @@ button.latest-workout-tile { display: grid; grid-template-columns: minmax(0, 1fr
 .latest-workout-tile strong { font-size: clamp(1.3rem, 4.6vw, 1.85rem); min-width: 0; overflow-wrap: anywhere; }
 .latest-workout-tile > svg { grid-column: 2; grid-row: 1 / 4; width: 1.2rem; color: #ddd; }
 .latest-workout-tile h2 { margin: 0 0 .4rem; }
-html:has(.latest-workout-dialog[open]) { overflow: hidden; }
+html:has(.latest-workout-dialog[open]) { overflow: hidden; overscroll-behavior-x: none; }
 html:has(.latest-workout-dialog[open]) .app-nav { visibility: hidden; }
 .latest-workout-dialog.glass-dialog--expanded .glass-dialog-surface { background: #000; border: 0; }
 .latest-workout-dialog.glass-dialog--expanded .glass-dialog-content {
+  overflow-x: hidden;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: none;
   padding: max(12px, env(safe-area-inset-top)) max(clamp(10px, 2.6vw, 24px), env(safe-area-inset-right))
     max(32px, env(safe-area-inset-bottom)) max(clamp(10px, 2.6vw, 24px), env(safe-area-inset-left));
 }
@@ -16,10 +19,28 @@ html:has(.latest-workout-dialog[open]) .app-nav { visibility: hidden; }
 .latest-workout-heading { margin: 1rem 0 1.45rem; }
 .latest-workout-heading time { color: #bfbfbf; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; font-size: clamp(.84rem, 2.8vw, 1rem); }
 .latest-workout-heading h2 { margin: .3rem 0 0; font-size: clamp(2.3rem, 8vw, 4.15rem); letter-spacing: -.045em; overflow-wrap: anywhere; }
-button.latest-workout-back {
+.latest-workout-controls {
   position: sticky;
   z-index: 3;
   top: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  pointer-events: none;
+}
+.latest-workout-paging {
+  margin: 0 0 0 auto;
+  border-radius: 1rem;
+  padding: .28rem .55rem;
+  background: #141414e8;
+  color: #c5c5c5;
+  font-size: .75rem;
+  text-align: right;
+}
+.latest-workout-paging:empty { visibility: hidden; }
+button.latest-workout-back {
+  pointer-events: auto;
+  flex: none;
   display: grid;
   place-items: center;
   inline-size: 3.25rem;

@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useState, type CSSProperties, type PointerEvent } from 'react';
-import { routePoints } from './workoutAnalytics';
+import { useId, useLayoutEffect, useMemo, useState, type CSSProperties, type PointerEvent } from 'react';
+import { routePoints, workoutElevation } from './workoutAnalytics';
+import type { ActivityDetail } from '../../packages/intervals/src/detail';
 import type { analyzeHeartRate, HeartRateZone } from './heartRate';
 import './latest-workout-charts.css';
 
@@ -51,22 +52,25 @@ export function WorkoutRoute({ coordinates }: { coordinates: (Coordinate | null)
       current.push((current.length ? 'L' : 'M') + precision(point.x) + ',' + precision(point.y));
     }
     if (current.length > 1) paths.push(current.join(' '));
-    return { points, paths };
+    return paths;
   }, [coordinates]);
   const reveal = useChartReveal();
-  if (!route.paths.length) return null;
-  const start = route.points[0];
-  const end = route.points[route.points.length - 1];
-  return <section ref={reveal} className="latest-workout-chart-card latest-workout-route" aria-label="Route">
-    <h2>Route</h2>
-    <svg viewBox="0 0 300 160" role="img" aria-label="Recorded GPS route, start and finish marked">
-      {route.paths.map((path, index) => <path key={index} className="latest-workout-route-trace"
-        d={path} pathLength="1" fill="none" stroke="currentColor" strokeWidth="2.5"
+  const gradient = useId();
+  if (!route.length) return null;
+  return <div ref={reveal} className="latest-workout-route">
+    <svg viewBox="0 0 300 160" role="img" aria-label="Recorded GPS route">
+      <defs>
+        <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="280" y2="140">
+          <stop stopColor="#71e7bb" />
+          <stop offset=".56" stopColor="#82d9ef" />
+          <stop offset="1" stopColor="#a3a7ff" />
+        </linearGradient>
+      </defs>
+      {route.map((path, index) => <path key={index} className="latest-workout-route-trace"
+        d={path} pathLength="1" fill="none" stroke={'url(#' + gradient + ')'} strokeWidth="2.5"
         strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
-      <circle cx={start.x} cy={start.y} r="3.1" stroke="#f4f4f4" strokeWidth="1.5" fill="#161616" />
-      <circle className="latest-workout-route-end" cx={end.x} cy={end.y} r="2.7" fill="#f4f4f4" />
     </svg>
-  </section>;
+  </div>;
 }
 
 function collectGroups(samples: ChartSample[]) {
@@ -140,12 +144,13 @@ type PlotProps = {
   unit: string;
   formatX: (value: number) => string;
   xUnit?: string;
+  accent?: string;
   formatValue?: (value: number) => string;
   lowerIsHigher?: boolean;
   fill?: boolean;
 };
 
-function WorkoutPlot({ title, samples, extent, axisLabel, unit, formatX, xUnit, formatValue = numbers.format,
+function WorkoutPlot({ title, samples, extent, axisLabel, unit, formatX, xUnit, accent = '#eee', formatValue = numbers.format,
   lowerIsHigher = false, fill = false }: PlotProps) {
   const [cursor, setCursor] = useState<number | null>(null);
   const first = samples[0];
@@ -214,13 +219,13 @@ function WorkoutPlot({ title, samples, extent, axisLabel, unit, formatX, xUnit, 
         </g>)}
         <g className="latest-workout-chart-lines">
           {paths.map(({ line, area, color }, index) => <g key={index}>
-            {area && <path d={area} className="latest-workout-chart-fill" />}
-            <path d={line} fill="none" stroke={color ?? '#eee'} strokeWidth="1.7" strokeLinecap="round"
+            {area && <path d={area} className="latest-workout-chart-fill" fill={accent} />}
+            <path d={line} fill="none" stroke={color ?? accent} strokeWidth="1.7" strokeLinecap="round"
               strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </g>)}
           {isolated.map((item, index) => <line key={index}
             x1={position(item.x) - 1} x2={position(item.x) + 1} y1={ordinate(item.value)} y2={ordinate(item.value)}
-            stroke={item.zone?.color ?? '#eee'} strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}
+            stroke={item.zone?.color ?? accent} strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}
         </g>
         {sample && <line x1={position(sample.x)} x2={position(sample.x)} y1="0" y2={height}
           stroke="#adadad" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
@@ -228,7 +233,7 @@ function WorkoutPlot({ title, samples, extent, axisLabel, unit, formatX, xUnit, 
       {sample && <>
         <span aria-hidden="true" className="latest-workout-chart-marker" style={{
           left: position(sample.x) / width * 100 + '%', top: ordinate(sample.value) / height * 100 + '%',
-          color: sample.zone?.color,
+          color: sample.zone?.color ?? accent,
         }} />
         <div aria-hidden="true" className="latest-workout-chart-tooltip" style={{
           left: 'clamp(min(50%, 4.4rem), ' + position(sample.x) / width * 100 + '%, max(50%, 100% - 4.4rem))',
@@ -254,36 +259,55 @@ type WorkoutTrendProps = {
   formatValue?: (value: number) => string;
   lowerIsHigher?: boolean;
   fill?: boolean;
+  accent?: string;
+  useSampleOrder?: boolean;
+  emptyMessage?: string;
 };
 
 const kilometers = (value: number) => numbers.format(value / 1000);
 
-export function WorkoutTrend({ title, values, distance, time, ...presentation }: WorkoutTrendProps) {
-  const domain = distance?.length === values?.length ? distance : time;
+export function WorkoutTrend({ title, values, distance, time, useSampleOrder, emptyMessage, ...presentation }: WorkoutTrendProps) {
+  const domain = distance?.length && distance.length === values?.length ? distance
+    : time?.length && time.length === values?.length ? time : undefined;
   const byDistance = domain != null && domain === distance;
+  const bySample = !domain && useSampleOrder;
   const reveal = useChartReveal();
   const samples = useMemo(() => {
-    if (!domain || !values || domain.length !== values.length) return [];
+    if ((!domain && !bySample) || !values) return [];
     const result: ChartSample[] = [];
     for (let index = 0; index < values.length; index++) {
       const value = values[index];
       if (value == null || !Number.isFinite(value)) continue;
-      result.push({ x: domain[index] - domain[0], value,
+      result.push({ x: domain ? domain[index] - domain[0] : index, value,
         connectsPrevious: index > 0 && values[index - 1] != null
           && (!time || time.length !== values.length || time[index] - time[index - 1] <= 30) });
     }
     return result;
-  }, [domain, values, time]);
-  const extent = domain?.length ? domain[domain.length - 1] - domain[0] : 0;
-  if (!samples.length || extent <= 0) return null;
+  }, [domain, bySample, values, time]);
+  const extent = domain ? domain[domain.length - 1] - domain[0] : (values?.length ?? 0) - 1;
+  if (!samples.length || extent <= 0) {
+    return emptyMessage ? <section className="latest-workout-chart-card" aria-label={title}>
+      <h2>{title}</h2>
+      <p className="latest-workout-chart-empty">{samples.length === 1
+        ? numbers.format(samples[0].value) + ' ' + presentation.unit + ' at the only recorded sample.'
+        : emptyMessage}</p>
+    </section> : null;
+  }
   const useMetres = byDistance && extent < 1000;
   const distanceUnit = useMetres ? 'm' : 'km';
+  const axisLabel = byDistance ? 'Distance (' + distanceUnit + ')' : bySample ? 'Recorded samples' : 'Elapsed time';
+  const formatX = byDistance ? useMetres ? numbers.format : kilometers : bySample ? (value: number) => numbers.format(value + 1) : workoutSeconds;
   return <section ref={reveal} className="latest-workout-chart-card" aria-label={title}>
     <h2>{title}</h2>
-    <WorkoutPlot title={title} samples={samples} extent={extent}
-      axisLabel={byDistance ? 'Distance (' + distanceUnit + ')' : 'Elapsed time'} xUnit={byDistance ? distanceUnit : undefined}
-      formatX={byDistance ? useMetres ? numbers.format : kilometers : workoutSeconds} {...presentation} />
+    <WorkoutPlot title={title} samples={samples} extent={extent} axisLabel={axisLabel}
+      xUnit={byDistance ? distanceUnit : undefined} formatX={formatX} {...presentation} />
   </section>;
+}
+
+export function WorkoutElevation({ detail }: { detail: ActivityDetail }) {
+  const series = useMemo(() => workoutElevation(detail), [detail]);
+  return <WorkoutTrend title="Elevation" {...series} unit="m" fill useSampleOrder accent="#a8bafa"
+    emptyMessage="No elevation measurements are available for this workout." />;
 }
 
 function zoneBpm(zone: HeartRateZone) {

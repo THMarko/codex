@@ -1,3 +1,5 @@
+import type { ImportedWorkout } from '../../apps/backend/src/intervals';
+import { planSportLabels } from './activePlan';
 import { dateKey, workoutStatus, type TrainingEntry } from '../journal';
 
 export function workoutStart(workout: TrainingEntry) {
@@ -5,25 +7,35 @@ export function workoutStart(workout: TrainingEntry) {
   return value && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-export function latestCompletedWorkout(entries: readonly TrainingEntry[], today: string, now = Date.now()) {
-  let timed: TrainingEntry | undefined;
-  let time = -Infinity;
-  let dateOnly: TrainingEntry | undefined;
+const importedSports: Readonly<Record<string, string>> = {
+  ...planSportLabels, RUN_INDOOR: 'Run', FOLK_DANCE: 'Folk dance', OTHER: 'Other',
+};
+
+export function importedWorkoutEntry(workout: ImportedWorkout): TrainingEntry {
+  return { id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout };
+}
+
+export function completedWorkoutHistory(entries: readonly TrainingEntry[], today: string, now = Date.now()) {
+  const timed: { entry: TrainingEntry; time: number }[] = [], dateOnly: TrainingEntry[] = [];
   for (const entry of entries) {
     if (workoutStatus(entry) !== 'Completed' || entry.cloud || entry.day > today) continue;
-    const start = workoutStart(entry);
-    if (start) {
-      const instant = Date.parse(start);
-      if (instant <= now && (instant > time || (instant === time && entry.id < timed!.id))) {
-        time = instant;
-        timed = entry;
-      }
-    } else if (!dateOnly || entry.day > dateOnly.day || (entry.day === dateOnly.day && entry.id < dateOnly.id)) {
-      dateOnly = entry;
+    const startedAt = workoutStart(entry);
+    if (!startedAt) dateOnly.push(entry);
+    else {
+      const time = Date.parse(startedAt);
+      if (time <= now) timed.push({ entry, time });
     }
   }
-  // Old manual workouts may only have a date. A same-day unknown hour cannot outrank a recorded start.
-  return dateOnly && (!timed || dateOnly.day > timed.day) ? dateOnly : timed;
+  timed.sort((a, b) => b.time - a.time || a.entry.id.localeCompare(b.entry.id));
+  dateOnly.sort((a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id));
+  const history: TrainingEntry[] = [];
+  let untimed = 0;
+  for (const { entry } of timed) {
+    // A date-only entry cannot outrank a recorded time on the same day.
+    while (dateOnly[untimed] && dateOnly[untimed].day > entry.day) history.push(dateOnly[untimed++]);
+    history.push(entry);
+  }
+  return history.concat(dateOnly.slice(untimed));
 }
 
 export function enteredWorkoutStart(day: string, time: string) {

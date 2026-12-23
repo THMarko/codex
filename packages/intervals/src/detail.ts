@@ -1,6 +1,7 @@
 import { IntervalsError, isDay, isObject } from './contract';
 
-export const detailStreamTypes = ['time', 'distance', 'heartrate', 'velocity_smooth', 'altitude', 'cadence', 'latlng', 'moving', 'watts'];
+export const activityDetailFormatVersion = 3;
+export const detailStreamTypes = ['time', 'distance', 'heartrate', 'velocity_smooth', 'altitude', 'fixed_altitude', 'cadence', 'latlng', 'moving', 'watts'];
 const streamTypes = new Set(detailStreamTypes);
 const runningTypes = new Set(['Run', 'TrailRun', 'VirtualRun']);
 const virtualTypes = new Set(['VirtualRun', 'VirtualRide', 'VirtualRow', 'VirtualSki']);

@@ -94,6 +94,78 @@ test('returns annual imported history and weight only for the signed-in owner', 
   });
 });
 
+
+test('pages older imported workouts only for the signed-in owner with a stable tie-breaker', async () => {
+  const before = '2023-03-01';
+  const local_date = '2022-12-31';
+  const started_at = '2022-12-31T08:45:52.123456+00:00';
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    id: '00000000-0000-0000-0000-' + String(index + 1).padStart(12, '0'),
+    local_date, started_at, sport: 'RUN_OUTDOOR',
+    distance_m: 5000, moving_s: 1200, elapsed_s: 1250, avg_hr_bpm: null, ascent_m: 12,
+    activity_sources: [{ provider_training_load: index }],
+  }));
+  const { calls, fetcher } = fixture({
+    '/rest/v1/activities': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.equal(query.get('activity_sources.provider'), 'eq.intervals_icu');
+      assert.equal(query.get('activity_sources.provider_deleted_at'), 'is.null');
+      assert.equal(query.get('dedupe_status'), 'eq.distinct');
+      assert.equal(query.get('local_date'), 'lt.' + before);
+      assert.equal(query.get('order'), 'local_date.desc,started_at.desc.nullslast,id.asc');
+      assert.equal(query.get('limit'), '51');
+      const filter = query.get('or');
+      if (filter === null) return Response.json(rows);
+      assert.equal(filter, '(local_date.lt.2022-12-31,and(local_date.eq.2022-12-31,or(started_at.lt."2022-12-31T08:45:52.123456+00:00",started_at.is.null,and(started_at.eq."2022-12-31T08:45:52.123456+00:00",id.gt.00000000-0000-0000-0000-000000000050))))');
+      return Response.json(rows.slice(50));
+    },
+  });
+  const path = 'intervals/history/older';
+  const search = new URLSearchParams({ before });
+  const unauthenticated = await handleApi(request(path + '?' + search, { method: 'GET', authenticated: false }), env, fetcher);
+  assert.equal(unauthenticated.status, 401);
+  assert.equal(calls.length, 0);
+  const wrongOwner = fixture({}, revision);
+  assert.equal((await handleApi(request(path + '?' + search, { method: 'GET' }), env, wrongOwner.fetcher)).status, 401);
+  assert.deepEqual(wrongOwner.calls.map(call => call.pathname), ['/auth/v1/user']);
+  const first = await handleApi(request(path + '?' + search + '&userId=' + revision, { method: 'GET' }), env, fetcher);
+  assert.equal(first.status, 200);
+  assert.match(first.headers.get('cache-control'), /no-store/);
+  const { userId, workouts, nextCursor } = await first.json();
+  assert.equal(userId, owner);
+  assert.equal(workouts.length, 50);
+  const { activity_sources, ...workout } = rows[0];
+  assert.deepEqual(workouts[0], { ...workout, providerLoad: 0 });
+  assert.equal(typeof nextCursor, 'string');
+  search.set('cursor', nextCursor);
+  const second = await handleApi(request(path + '?' + search, { method: 'GET' }), env, fetcher);
+  assert.equal(second.status, 200);
+  const last = await second.json();
+  assert.deepEqual([...workouts, ...last.workouts].map(row => row.id), rows.map(row => row.id));
+  assert.equal(last.nextCursor, null);
+  assert.ok(calls.every(call => ['/auth/v1/user', '/rest/v1/activities'].includes(call.pathname)));
+});
+
+test('rejects invalid older-history cursors and continues same-day rows without a recorded start', async () => {
+  const before = '2023-03-01';
+  const id = '00000000-0000-0000-0000-000000000050';
+  const { calls, fetcher } = fixture({
+    '/rest/v1/activities': (_, query) => {
+      assert.equal(query.get('or'), '(local_date.lt.2022-12-31,and(local_date.eq.2022-12-31,started_at.is.null,id.gt.' + id + '))');
+      return Response.json([]);
+    },
+  });
+  const path = 'intervals/history/older?';
+  const get = query => handleApi(request(path + new URLSearchParams(query), { method: 'GET' }), env, fetcher);
+  assert.equal((await get({ before: '2023-02-29' })).status, 400);
+  assert.equal((await get({ before, cursor: ['2023-03-02', '2022-12-31', '', id].join('~') })).status, 400);
+  assert.equal((await get({ before, cursor: [before, '2022-12-31', '2022-12-31T08:45:00Z),owner.eq.foo', id].join('~') })).status, 400);
+  assert.ok(calls.every(call => call.pathname === '/auth/v1/user'));
+  const response = await get({ before, cursor: [before, '2022-12-31', '', id].join('~') });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { userId: owner, workouts: [], nextCursor: null });
+});
+
 test('opens only the requested owned activity and upgrades an existing older detail cache', async () => {
   const cached = { activity_version: 4, fetched_at: new Date().toISOString(), payload: {
     streams: [{ type: 'time', samples: [0, 1] }], intervals: [],
@@ -343,7 +415,7 @@ test('retains a missing activity until its direct provider lookup confirms the d
 });
 
 test('serves a versioned detail cache only after resolving the current owner and activity', async () => {
-  const payload = { formatVersion: 2, streams: [{ type: 'time', samples: [0, 5] }], intervals: [] };
+  const payload = { formatVersion: 3, streams: [{ type: 'time', samples: [0, 5] }], intervals: [] };
   const { fetcher, calls } = fixture({
     '/rest/v1/activities': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);

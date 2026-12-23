@@ -5,7 +5,9 @@ import { createServer } from 'vite';
 const vite = await createServer({ configFile: false, appType: 'custom', optimizeDeps: { noDiscovery: true },
   server: { middlewareMode: true, ws: false, hmr: false, watch: null } });
 after(() => vite.close());
-const { latestCompletedWorkout, enteredWorkoutStart, workoutWhen } = await vite.ssrLoadModule('/src/training/latestWorkout.ts');
+const { completedWorkoutHistory, enteredWorkoutStart, workoutWhen } = await vite.ssrLoadModule('/src/training/latestWorkout.ts');
+const { workoutEdge, workoutDrag, commitsWorkoutSwipe } = await vite.ssrLoadModule('/src/training/workoutSwipe.ts');
+const latestCompletedWorkout = (...args) => completedWorkoutHistory(...args)[0];
 const { configuredHeartRate, readProfileHeartRate } = await vite.ssrLoadModule('/src/training/profileHeartRate.ts');
 
 const day = '2025-12-08';
@@ -42,4 +44,20 @@ test('uses independent zones for the exact sport and only applies percentages wi
   assert.deepEqual(configuredHeartRate(configured, 'OTHER', 'Ride', provider), { upperBpm: cycling.limits });
   assert.equal(configuredHeartRate(configured, 'RUN_INDOOR', 'VirtualRun', provider), provider);
   assert.equal(configuredHeartRate(configured, 'RUN_OUTDOOR', 'Run', null), null);
+});
+
+test('orders the entire completed timeline and accepts only inward swipes along an edge', () => {
+  const rows = [entry('early', '2025-12-06T19:00:00Z', { day:'2025-12-06' }),
+    entry('legacy', undefined, { day:'2025-12-07' }), entry('latest', day + 'T09:00:00Z'),
+    entry('other', day + 'T08:00:00Z'), entry('skipped', day + 'T21:00:00Z', { skipped:true })];
+  assert.deepEqual(completedWorkoutHistory(rows, day, now).map(row => row.id), ['latest','other','legacy','early']);
+  assert.equal(workoutEdge(12, 390), 1);
+  assert.equal(workoutEdge(380, 390), -1);
+  assert.equal(workoutEdge(150, 390), null);
+  const start = {x:12, y:150};
+  assert.equal(workoutDrag(start, {x:19,y:168}, 1), 'cancel');
+  assert.equal(workoutDrag(start, {x:26,y:151}, 1), 'drag');
+  assert.equal(commitsWorkoutSwipe(start, {x:60,y:153}, 1, 390), false);
+  assert.equal(commitsWorkoutSwipe(start, {x:140,y:159}, 1, 390), true);
+  assert.equal(commitsWorkoutSwipe({x:380,y:150}, {x:270,y:160}, -1, 390), true);
 });

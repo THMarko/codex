@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 const vite=await createServer({configFile:false,appType:'custom',optimizeDeps:{noDiscovery:true},
   server:{middlewareMode:true,ws:false,hmr:false,watch:null}});
 after(()=>vite.close());
-const {parseActivity,kilometerSplits,elevationChange,routePoints}=await vite.ssrLoadModule('/src/training/workoutAnalytics.ts');
+const {parseActivity,kilometerSplits,elevationChange,routePoints,workoutElevation}=await vite.ssrLoadModule('/src/training/workoutAnalytics.ts');
 
 test('aligns streams and preserves missing samples without showing running pace for swimming',()=>{
   const detail={streams:[{type:'time',samples:[0,5,10]},
@@ -33,3 +33,18 @@ test('does not bridge missing altitude samples or expand routes across the antim
   assert.ok(route.every(p=>p.x>=0&&p.x<=300));
 });
 
+
+test('plots corrected elevation with a compatible axis and preserves missing and below-sea-level measurements', () => {
+  const detail = { streams: [
+    { type: 'time', samples: [0, 5, 10, 15] },
+    { type: 'distance', samples: [0, 20, 40] },
+    { type: 'altitude', samples: [2, null, null, null] },
+    { type: 'fixed_altitude', samples: [-5, null, 0, 7] },
+  ], intervals: [] };
+  assert.deepEqual(workoutElevation(detail), { values: [-5, null, 0, 7], distance: null, time: [0, 5, 10, 15] });
+  const samplesOnly = { ...detail, streams: detail.streams.slice(2) };
+  assert.deepEqual(workoutElevation(samplesOnly), { values: [-5, null, 0, 7], distance: null, time: null });
+  detail.streams[2].samples[3] = 3;
+  assert.deepEqual(workoutElevation(detail).values, [2, null, null, 3]);
+  assert.deepEqual(workoutElevation({ streams: [], intervals: [] }), { values: undefined, distance: null, time: null });
+});

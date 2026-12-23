@@ -193,10 +193,12 @@ test('rejects unsupported or duplicate workouts before writing and rejects misma
 test('reads workout summary, recorded streams, and matching personal sport zones', async () => {
   const client = new IntervalsClient({ apiKey: 'test-key', fetch: async url => {
     if (url.pathname.endsWith('/streams.json')) {
-      assert.ok(url.searchParams.get('types').split(',').includes('moving'));
+      const types = url.searchParams.get('types').split(',');
+      for (const type of ['moving', 'altitude', 'fixed_altitude']) assert.ok(types.includes(type));
       return Response.json([
         { type: 'time', data: [0, 5, 10] }, { type: 'heartrate', data: [100, null, 108] },
         { type: 'moving', data: [true, 0, 1] },
+        { type: 'fixed_altitude', data: [226, null, 232] },
         { type: 'latlng', data: [47.49, 100, 47.5], data2: [19.04, 19.04, 19.05] },
         { type: 'unknown', data: [1] },
       ]);
@@ -211,12 +213,13 @@ test('reads workout summary, recorded streams, and matching personal sport zones
   } });
   const result = JSON.parse(JSON.stringify(await client.getActivityDetail('i-test')));
   assert.deepEqual(result, {
-    formatVersion: 2,
+    formatVersion: 3,
     summary: { name: activity.name, startLocal: activity.start_date_local, activityType: 'Run',
       indoor: false, avgHrBpm: 133, avgCadence: 170, maxHrBpm: 165 },
     heartRateZones: { upperBpm: [115, 134, 153, 172, 191], maxBpm: 191, configuredZoneCount: 5 },
     streams: [{ type: 'time', samples: [0, 5, 10] }, { type: 'heartrate', samples: [100, null, 108] },
-      { type: 'moving', samples: [1, 0, 1] }, { type: 'latlng', samples: [[47.49, 19.04], null, [47.5, 19.05]] }],
+      { type: 'moving', samples: [1, 0, 1] }, { type: 'fixed_altitude', samples: [226, null, 232] },
+      { type: 'latlng', samples: [[47.49, 19.04], null, [47.5, 19.05]] }],
     intervals: [{ startIndex: 0, endIndex: 2, type: 'WORK' }],
   });
 });

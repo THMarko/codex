@@ -15,7 +15,7 @@ import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
 import WorkoutLogForm from './training/WorkoutLogForm';
 import LatestWorkout from './training/LatestWorkoutTile';
-import { enteredWorkoutStart, workoutClock } from './training/latestWorkout';
+import { enteredWorkoutStart, importedWorkoutEntry, workoutClock } from './training/latestWorkout';
 import TrainingVolume from './training/TrainingVolume';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
@@ -81,7 +81,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     const plannedByActivity = new Map(sessions.flatMap(entry => entry.linkedActivityId && complete.has(entry.linkedActivityId)
       ? [[entry.linkedActivityId, entry.id] as const] : []));
     return [...journalEntries, ...imported.workouts.map(workout => ({
-      id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout,
+      ...importedWorkoutEntry(workout),
       cloudSessionId: plannedByActivity.get(workout.id),
     })), ...sessions.filter(entry => !entry.linkedActivityId || !complete.has(entry.linkedActivityId)).map(entry => ({
       id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], cloudTitle: entry.title,
@@ -471,7 +471,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose}
         onInspect={() => showLifestyle(day, true)} />}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
-      {view === 'Training' && <LatestWorkout entries={entries} today={today} notice={historyNotice} />}
+      {view === 'Training' && <LatestWorkout entries={entries} today={today} owner={session.userId} historyReady={imported.loaded} notice={historyNotice} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}

@@ -17,6 +17,22 @@ function axis(stream: readonly unknown[] | undefined) {
   return data[data.length - 1] > data[0] ? data : null;
 }
 
+export function workoutElevation(detail: ActivityDetail) {
+  const getStream = (type: string) => detail.streams.find(stream => stream.type === type)?.samples;
+  const measured = getStream('altitude')?.map(number);
+  const corrected = getStream('fixed_altitude')?.map(number);
+  const hasProfile = (values: (number | null)[] | undefined) =>
+    (values?.filter(value => value !== null).length ?? 0) >= 2;
+  const values = hasProfile(measured) ? measured
+    : hasProfile(corrected) ? corrected
+    : measured?.some(value => value !== null) ? measured : corrected;
+  const matchAxis = (type: string) => {
+    const series = getStream(type);
+    return series?.length === values?.length ? axis(series) : null;
+  };
+  return { values, distance: matchAxis('distance'), time: matchAxis('time') };
+}
+
 export function parseActivity(detail: ActivityDetail, sport: string) {
   const streams = new Map(detail.streams.map(row => [row.type, row.samples]));
   const time = axis(streams.get('time'));
@@ -35,7 +51,7 @@ export function parseActivity(detail: ActivityDetail, sport: string) {
   const metrics: Partial<Record<Metric, (number | null)[]>> = {
     heartrate: numeric('heartrate')?.map(v => v !== null && v > 0 ? v : null),
     pace: run ? speed?.map(v => v !== null && v >= 1.8 ? 3600 / v : null) : undefined,
-    speed, altitude: numeric('altitude', 0), cadence: numeric('cadence'),
+    speed, altitude: numeric('altitude', 0) ?? numeric('fixed_altitude', 0), cadence: numeric('cadence'),
     distance: numeric('distance', 1, .001),
   };
   const coordinates = aligned('latlng')?.map(value => Array.isArray(value)

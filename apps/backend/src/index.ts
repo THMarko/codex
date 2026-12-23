@@ -1,7 +1,7 @@
 import { IntervalsClient } from '../../../packages/intervals/src/index';
 import { isDataKey, isRevision, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
-import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readIntervalsStatus, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
+import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readIntervalsStatus, readOlderIntervalsWorkouts, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
@@ -65,6 +65,10 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       return json(await readIntervalsHistory(db, url.searchParams.get('through')));
     }
 
+
+    if (path === '/api/intervals/history/older' && request.method === 'GET') {
+      return json(await readOlderIntervalsWorkouts(db, url.searchParams.get('before'), url.searchParams.get('cursor')));
+    }
 
     if (path === '/api/intervals/status' && request.method === 'GET') {
       const account = await readIntervalsStatus(db);
