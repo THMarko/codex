@@ -190,20 +190,51 @@ test('rejects unsupported or duplicate workouts before writing and rejects misma
   await assert.rejects(mock([]).upsertWorkouts([session]), { code: 'INVALID_RESPONSE' });
 });
 
-test('normalizes available activity streams without fabricating missing points or leaking other fields', async () => {
+test('reads workout summary, recorded streams, and matching personal sport zones', async () => {
   const client = new IntervalsClient({ apiKey: 'test-key', fetch: async url => {
-    if (new URL(url).pathname.endsWith('/streams')) return Response.json([
-      { type: 'time', data: [0, 5, 10] }, { type: 'heartrate', data: [100, null, 108] },
-      { type: 'latlng', data: [47.49, 100, 47.5], data2: [19.04, 19.04, 19.05] },
-      { type: 'unknown', data: [1] },
-    ]);
-    return Response.json({ icu_intervals: [{ start_index: 0, end_index: 2, type: 'WORK' }] });
+    if (url.pathname.endsWith('/streams.json')) {
+      assert.ok(url.searchParams.get('types').split(',').includes('moving'));
+      return Response.json([
+        { type: 'time', data: [0, 5, 10] }, { type: 'heartrate', data: [100, null, 108] },
+        { type: 'moving', data: [true, 0, 1] },
+        { type: 'latlng', data: [47.49, 100, 47.5], data2: [19.04, 19.04, 19.05] },
+        { type: 'unknown', data: [1] },
+      ]);
+    }
+    if (url.pathname === '/api/v1/athlete/0/sport-settings/Run') {
+      return Response.json({ types: ['Run', 'VirtualRun'], max_hr: 191, hr_zones: [115, 134, 153, 172, 191] });
+    }
+    assert.equal(url.pathname, '/api/v1/activity/i-test');
+    assert.equal(url.searchParams.get('intervals'), 'true');
+    return Response.json({ ...activity, trainer: false, average_cadence: 85, max_heartrate: 165, athlete_max_hr: 190,
+      icu_hr_zones: [110, 130, 150, 170, 190], icu_intervals: [{ start_index: 0, end_index: 2, type: 'WORK' }] });
   } });
-  assert.deepEqual(await client.getActivityDetail('i-test'), {
+  const result = JSON.parse(JSON.stringify(await client.getActivityDetail('i-test')));
+  assert.deepEqual(result, {
+    formatVersion: 2,
+    summary: { name: activity.name, startLocal: activity.start_date_local, activityType: 'Run',
+      indoor: false, avgHrBpm: 133, avgCadence: 170, maxHrBpm: 165 },
+    heartRateZones: { upperBpm: [115, 134, 153, 172, 191], maxBpm: 191, configuredZoneCount: 5 },
     streams: [{ type: 'time', samples: [0, 5, 10] }, { type: 'heartrate', samples: [100, null, 108] },
-      { type: 'latlng', samples: [[47.49, 19.04], null, [47.5, 19.05]] }],
+      { type: 'moving', samples: [1, 0, 1] }, { type: 'latlng', samples: [[47.49, 19.04], null, [47.5, 19.05]] }],
     intervals: [{ startIndex: 0, endIndex: 2, type: 'WORK' }],
   });
+});
+
+test('keeps recorded zones if profile access is denied and rejects unrelated zone definitions', async () => {
+  const client = new IntervalsClient({ apiKey: 'test-key', fetch: async url => {
+    if (url.pathname.endsWith('/streams.json')) return Response.json([{ type: 'heartrate', data: [99, 108] }]);
+    if (url.pathname.endsWith('/sport-settings/Run')) return new Response(null, { status: 403 });
+    return Response.json({ ...activity, athlete_max_hr: 190, icu_hr_zones: [115, 132, 154, 170, 190] });
+  } });
+  assert.deepEqual((await client.getActivityDetail('i-test')).heartRateZones, {
+    upperBpm: [115, 132, 154, 170, 190], configuredZoneCount: 5, maxBpm: 190,
+  });
+  const { normalizeWorkoutZones } = await server.ssrLoadModule('/packages/intervals/src/detail.ts');
+  assert.deepEqual(normalizeWorkoutZones({ type: 'Run', icu_hr_zones: [115, 132, 154, 170, 999] }, null),
+    { upperBpm: [115, 132, 154, 170], configuredZoneCount: 5 });
+  assert.deepEqual(normalizeWorkoutZones({ type: 'Run', athlete_max_hr: 187, icu_hr_zones: [115, 130, 145, 155, 165, 175, 187] },
+    { types: ['Ride'], max_hr: 195, hr_zones: [120, 140, 160, 180, 195] }), { configuredZoneCount: 7, maxBpm: 187 });
 });
 
 test('cancels only a remote event that still has the exact FORTH external identifier', async () => {

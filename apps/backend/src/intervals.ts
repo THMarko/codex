@@ -56,6 +56,7 @@ export async function importIntervals(db: Supabase, client: IntervalsClient, { f
 export type ImportedWorkout = {
   id: string; sport: string; local_date: string; distance_m: number | null; moving_s: number | null;
   elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null; providerLoad?: number;
+  started_at?: string | null;
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
 export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
@@ -67,7 +68,7 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   const filters = new URLSearchParams({ user_id: `eq.${db.owner}`, local_date: `gte.${oldest}` });
   filters.append('local_date', `lte.${through}`);
   const activities = new URLSearchParams(filters);
-  activities.set('select', 'id,sport,local_date,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load)');
+  activities.set('select', 'id,sport,local_date,started_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load)');
   activities.set('activity_sources.provider', 'eq.intervals_icu');
   activities.set('activity_sources.provider_deleted_at', 'is.null');
   activities.set('dedupe_status', 'eq.distinct');
@@ -211,7 +212,7 @@ export async function readIntervalsDetail(db: Supabase, client: IntervalsClient,
     select: 'activity_version,fetched_at,payload' });
   const [cached] = await db.data<DetailCache[]>('intervals_activity_details?' + cacheQuery);
   const ttl = cached?.payload.streams.length || cached?.payload.intervals.length ? 7 * dayMs : 15 * 60_000;
-  if (cached?.activity_version === activity.version && Date.now() - Date.parse(cached.fetched_at) < ttl) {
+  if (cached?.payload.formatVersion === 2 && cached.activity_version === activity.version && Date.now() - Date.parse(cached.fetched_at) < ttl) {
     return { activityId: id, detail: cached.payload };
   }
   try {
@@ -232,7 +233,7 @@ export async function warmRecentIntervalsDetail(db: Supabase, client: IntervalsC
     user_id: 'eq.' + db.owner, local_date: 'gte.' + new Date(Date.parse(today) - dayMs).toISOString().slice(0, 10),
     'activity_sources.provider': 'eq.intervals_icu', 'activity_sources.provider_deleted_at': 'is.null',
     'activity_sources.stream_types': 'neq.{}', select: 'id,activity_sources!inner(source_id)',
-    order: 'local_date.desc,started_at.desc.nullslast,id.asc', limit: '1',
+    dedupe_status: 'eq.distinct', order: 'started_at.desc.nullslast,id.asc', limit: '1',
   });
   const [recent] = await db.data<{ id: string }[]>('activities?' + query);
   if (recent) await readIntervalsDetail(db, client, recent.id);

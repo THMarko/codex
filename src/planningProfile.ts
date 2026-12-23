@@ -1,3 +1,4 @@
+import { readProfileHeartRate, type ProfileHeartRate } from './training/profileHeartRate';
 import { userStorage } from './sync/storage';
 
 export const profileKey = 'forth.training-profile';
@@ -18,6 +19,7 @@ export type TrainingProfile = {
   availability: Availability[];
   equipment: Equipment[];
   constraints: string;
+  heartRate?: ProfileHeartRate;
 };
 
 export function validTrainingMinutes(value: number) {
@@ -40,9 +42,11 @@ export function readTrainingProfile(): TrainingProfile | null {
     seen.add(slot.weekday);
     availability.push(slot.minutes === undefined ? { weekday: slot.weekday } : { weekday: slot.weekday, minutes: slot.minutes });
   }
+  const heartRate = readProfileHeartRate(record.heartRate);
   return {
     availability: availability.sort((a, b) => a.weekday - b.weekday),
     equipment: equipmentOptions.filter(({ id }) => record.equipment.includes(id)).map(({ id }) => id),
     constraints: record.constraints,
+    ...(heartRate ? { heartRate } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GlassCheck, GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { weekdays } from './journal';
+import HeartRateSetup, { heartRateDraft, saveHeartRateDraft } from './training/HeartRateSetup';
 import { equipmentOptions, profileKey, readTrainingProfile, type TrainingProfile as Profile } from './planningProfile';
 import { userStorage, userStorageChanged } from './sync/storage';
 
@@ -8,6 +9,7 @@ export default function TrainingProfile() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [days, setDays] = useState<number[]>([]);
   const [opening, setOpening] = useState<Profile | null>(null);
+  const [heartRate, setHeartRate] = useState(() => heartRateDraft());
   const [editing, setEditing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
@@ -33,6 +35,7 @@ export default function TrainingProfile() {
     try {
       const current = readTrainingProfile();
       setOpening(current);
+      setHeartRate(heartRateDraft(current?.heartRate));
       setDays(current?.availability.map(slot => slot.weekday) ?? []);
       setFormError('');
       setNotice('');
@@ -55,6 +58,8 @@ export default function TrainingProfile() {
       setFormError('Keep notes under 500 characters.');
       return;
     }
+    try { next.heartRate = saveHeartRateDraft(heartRate); }
+    catch (error) { setFormError(error instanceof Error ? error.message : 'Check the heart rate zone settings.'); return; }
     try {
       if (JSON.stringify(readTrainingProfile()) !== JSON.stringify(opening)) {
         refresh();
@@ -107,6 +112,7 @@ export default function TrainingProfile() {
           </label>)}
         </fieldset>
         <label>Planning notes<textarea name="constraints" maxLength={500} rows={3} defaultValue={opening?.constraints} /></label>
+        <HeartRateSetup draft={heartRate} onChange={setHeartRate} />
         {formError && <p role="alert">{formError}</p>}
         <div className="weight-actions">
           <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>

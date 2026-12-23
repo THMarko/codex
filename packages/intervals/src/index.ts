@@ -1,6 +1,6 @@
 import { IntervalsError, isDay, isObject, rangeQuery, type DateRange } from './contract';
 import { normalizeActivities, normalizeWellness } from './normalize';
-import { normalizeDetail } from './detail';
+import { detailStreamTypes, normalizeDetail, normalizeWorkoutSummary, normalizeWorkoutZones, type ActivityDetail } from './detail';
 import { compileIntervalsWorkout, type IntervalsPlannedWorkout } from './workout';
 
 export { IntervalsError, type DateRange, type IntervalsErrorCode } from './contract';
@@ -156,18 +156,29 @@ export class IntervalsClient {
     }
   }
 
-  async getActivityDetail(id: string) {
+  async getActivityDetail(id: string): Promise<ActivityDetail> {
     const path = 'activity/' + sourcePath(id);
     function optional(error: unknown) {
-      if (error instanceof IntervalsError && error.upstreamStatus === 404) return null;
+      if (error instanceof IntervalsError && [403, 404].includes(error.upstreamStatus ?? 0)) return null;
       throw error;
     }
-    const [streams, intervals] = await Promise.all([
-      this.#rows(path + '/streams', new URLSearchParams()).catch(optional),
-      this.#json(path + '/intervals', new URLSearchParams({ fields: 'icu_intervals' })).catch(optional),
+    const [streams, response] = await Promise.all([
+      this.#rows(path + '/streams.json', new URLSearchParams({ types: detailStreamTypes.join(',') })).catch(optional),
+      this.#json(path, new URLSearchParams({ intervals: 'true' })),
     ]);
-    if (intervals && !isObject(intervals.value)) throw new IntervalsError('INVALID_RESPONSE');
-    return normalizeDetail(streams?.rows ?? [], intervals && isObject(intervals.value) ? intervals.value.icu_intervals : null);
+    const activity = response.value;
+    if (!isObject(activity) || activity.id !== id || activity._note) throw new IntervalsError('INVALID_RESPONSE');
+
+    // Current, matching sport settings take precedence. Activity-scoped BPM boundaries remain
+    // available when the API credential does not have permission to read settings.
+    const profile = streams?.rows.some(row => isObject(row) && row.type === 'heartrate')
+      && typeof activity.type === 'string' && /^[A-Za-z]{1,50}$/.test(activity.type)
+      ? await this.#json('athlete/0/sport-settings/' + activity.type, new URLSearchParams()).catch(() => null) : null;
+    return {
+      ...normalizeDetail(streams?.rows ?? [], activity.icu_intervals),
+      formatVersion: 2, summary: normalizeWorkoutSummary(activity),
+      heartRateZones: normalizeWorkoutZones(activity, profile?.value),
+    };
   }
 
   async getEvent(id: number) {

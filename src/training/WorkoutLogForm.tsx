@@ -3,17 +3,18 @@ import { sports } from '../journal';
 type Props = {
   sport: string;
   onSportChange: (sport: string) => void;
-  onSubmit: () => void;
+  onSubmit: (startTime: string) => void;
   planned?: boolean;
   onCancel?: () => void;
 };
 
 export default function WorkoutLogForm({ sport, onSportChange, onSubmit, planned, onCancel }: Props) {
   return <form className={onCancel ? 'workout-log-dialog-form' : 'training-form'}
-    onSubmit={event => { event.preventDefault(); onSubmit(); }}>
+    onSubmit={event => { event.preventDefault(); onSubmit(String(new FormData(event.currentTarget).get('start') ?? '')); }}>
     <label>Training type<select autoFocus={!!onCancel} value={sport} onChange={event => onSportChange(event.target.value)}>
       {sports.map(name => <option key={name}>{name}</option>)}
     </select></label>
+    {!planned && <label>Start time (optional)<input type="time" name="start" step={60} /></label>}
     {onCancel && <div className="weight-actions">
       <button type="button" onClick={onCancel}>Cancel</button>
       <button type="submit" className="primary">Log session</button>

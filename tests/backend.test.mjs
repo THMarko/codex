@@ -71,7 +71,8 @@ test('returns annual imported history and weight only for the signed-in owner', 
       assert.deepEqual(query.getAll('local_date'), ['gte.2023-03-01', 'lte.2024-02-29']);
       assert.equal(query.get('activity_sources.provider'), 'eq.intervals_icu');
       assert.match(query.get('select'), /activity_sources!inner/);
-      return Response.json([{ id: revision, local_date: '2024-02-29', sport: 'WALK' }]);
+      assert.match(query.get('select'), /started_at/);
+      return Response.json([{ id: revision, local_date: '2024-02-29', sport: 'WALK', started_at: '2024-02-29T11:20:00Z' }]);
     },
     '/rest/v1/daily_wellness': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);
@@ -87,10 +88,44 @@ test('returns annual imported history and weight only for the signed-in owner', 
   const response = await handleApi(request(path, { method: 'GET' }), env, fetcher);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    userId: owner, workouts: [{ id: revision, local_date: '2024-02-29', sport: 'WALK' }],
+    userId: owner, workouts: [{ id: revision, local_date: '2024-02-29', sport: 'WALK', started_at: '2024-02-29T11:20:00Z' }],
     weights: [{ local_date: '2024-02-29', weight_kg: 70 }],
     bodyFat: [{ local_date: '2024-02-29', body_fat_percent: 20 }],
   });
+});
+
+test('opens only the requested owned activity and upgrades an existing older detail cache', async () => {
+  const cached = { activity_version: 4, fetched_at: new Date().toISOString(), payload: {
+    streams: [{ type: 'time', samples: [0, 1] }], intervals: [],
+  } };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/activities': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.equal(query.get('id'), 'eq.' + revision);
+      assert.equal(query.get('activity_sources.provider_deleted_at'), 'is.null');
+      return Response.json([{ id: revision, version: 4, activity_sources: [{ source_id: 'i-requested' }] }]);
+    },
+    '/rest/v1/intervals_activity_details': (_, query) => {
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      assert.equal(query.get('activity_id'), 'eq.' + revision);
+      return Response.json([cached]);
+    },
+    '/api/v1/activity/i-requested': { id: 'i-requested', name: 'Real session', type: 'Run' },
+    '/api/v1/activity/i-requested/streams.json': [],
+    '/rest/v1/rpc/forth_cache_intervals_detail': payload => {
+      assert.equal(payload.p_activity_id, revision);
+      assert.equal(payload.p_version, 4);
+      assert.equal(payload.p_payload.summary.name, 'Real session');
+      return Response.json(null);
+    },
+  });
+  const response = await handleApi(request('intervals/detail', {
+    data: { id: revision },
+  }), env, fetcher);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).detail.summary.name, 'Real session');
+  assert.ok(calls.some(call => call.pathname.endsWith('/i-requested')));
+  assert.match(response.headers.get('cache-control'), /no-store/);
 });
 
 test('binds the native fetch receiver before contacting Supabase', async t => {
@@ -308,7 +343,7 @@ test('retains a missing activity until its direct provider lookup confirms the d
 });
 
 test('serves a versioned detail cache only after resolving the current owner and activity', async () => {
-  const payload = { streams: [{ type: 'time', samples: [0, 5] }], intervals: [] };
+  const payload = { formatVersion: 2, streams: [{ type: 'time', samples: [0, 5] }], intervals: [] };
   const { fetcher, calls } = fixture({
     '/rest/v1/activities': (_, query) => {
       assert.equal(query.get('user_id'), 'eq.' + owner);

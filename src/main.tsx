@@ -14,6 +14,8 @@ import EngineReview from './training/EngineReview';
 import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
 import WorkoutLogForm from './training/WorkoutLogForm';
+import LatestWorkout from './training/LatestWorkoutTile';
+import { enteredWorkoutStart, workoutClock } from './training/latestWorkout';
 import TrainingVolume from './training/TrainingVolume';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
@@ -237,18 +239,19 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     selectedButton?.focus({ preventScroll: true });
     selectedButton?.closest('.month-calendar')?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
-  function saveWorkout(date: string, type: string, planned: boolean) {
-    writeEntry({ day: date, sport: type, planned });
+  function saveWorkout(date: string, type: string, planned: boolean, startTime = '') {
+    const startedAt = planned ? undefined : enteredWorkoutStart(date, startTime);
+    writeEntry({ day: date, sport: type, planned, startedAt });
     refresh();
     setMessage(type + (planned ? ' scheduled.' : ' saved.'));
     if (!planned) completionFeedback();
   }
 
-  function logToday() {
+  function logToday(startTime: string) {
     try {
-      saveWorkout(today, sport, false);
+      saveWorkout(today, sport, false, startTime);
       void closeGlassDialog(logDialog.current);
-    } catch { setLogError('Could not save this workout. Try again.'); }
+    } catch (error) { setLogError(error instanceof RangeError ? error.message : 'Could not save this workout. Try again.'); }
   }
 
   function currentCommitments(date: string) {
@@ -264,7 +267,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     return false;
   }
 
-  function save() {
+  function save(startTime: string) {
     const planned = day > today;
     if (planned && view !== 'Calendar') return;
     try {
@@ -275,8 +278,8 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         setScheduling({ day, sport });
         return;
       }
-      saveWorkout(day, sport, planned);
-    } catch { setMessage('Could not save this workout. Try again.'); }
+      saveWorkout(day, sport, planned, startTime);
+    } catch (error) { setMessage(error instanceof RangeError ? error.message : 'Could not save this workout. Try again.'); }
   }
 
   function confirmSchedule(event: FormEvent<HTMLFormElement>) {
@@ -306,7 +309,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   function updateWorkout(entry: TrainingEntry, changes: Partial<Omit<TrainingEntry, 'id'>>) {
     const stored = readEntry(entry.id);
     if (!stored || workoutStatus(stored) !== workoutStatus(entry) || stored.day !== entry.day
-      || stored.sport !== entry.sport || stored.note !== entry.note) {
+      || stored.sport !== entry.sport || stored.note !== entry.note || stored.startedAt !== entry.startedAt) {
       refresh();
       return false;
     }
@@ -332,7 +335,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   function skipWorkout(entry: TrainingEntry) {
     if (!window.confirm('Skip ' + entry.sport + ' on ' + workoutDate.format(Date.parse(entry.day)) + '?')) return;
     try {
-      setMessage(updateWorkout(entry, { planned: false, skipped: true })
+      setMessage(updateWorkout(entry, { planned: false, skipped: true, startedAt: undefined })
         ? entry.sport + ' marked as skipped.' : 'This workout changed elsewhere. Review the updated list.');
     } catch { setMessage('Could not update this workout.'); }
   }
@@ -340,7 +343,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   function restoreWorkout(entry: TrainingEntry) {
     if (!window.confirm('Set ' + entry.sport + ' on ' + workoutDate.format(Date.parse(entry.day)) + ' back to scheduled?')) return;
     try {
-      setMessage(updateWorkout(entry, { planned: true, skipped: false })
+      setMessage(updateWorkout(entry, { planned: true, skipped: false, startedAt: undefined })
         ? entry.sport + ' set to scheduled.' : 'This workout changed elsewhere. Review the updated list.');
     } catch { setMessage('Could not update this workout.'); }
   }
@@ -353,13 +356,16 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     const note = String(fields.get('note') ?? '').trim();
     if (!sports.includes(sport) || note.length > 500) return;
     try {
-      if (!updateWorkout(editing, { sport, note })) {
+      const startInput = fields.get('start');
+      const time = editing.startedAt && workoutClock(new Date(editing.startedAt));
+      const startedAt = startInput === null || startInput === time ? editing.startedAt : enteredWorkoutStart(editing.day, String(startInput));
+      if (!updateWorkout(editing, { sport, note, startedAt })) {
         setEditError('This workout changed elsewhere. Close this window to review the updated list.');
         return;
       }
       void closeGlassDialog(editDialog.current);
       setMessage('Workout updated.');
-    } catch { setEditError('Could not save these changes.'); }
+    } catch (error) { setEditError(error instanceof RangeError ? error.message : 'Could not save these changes.'); }
   }
 
   function confirmMove(event: FormEvent<HTMLFormElement>) {
@@ -465,6 +471,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose}
         onInspect={() => showLifestyle(day, true)} />}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
+      {view === 'Training' && <LatestWorkout entries={entries} today={today} notice={historyNotice} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}
@@ -587,6 +594,8 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         <label>Sport type<select name="sport" defaultValue={editing.sport} autoFocus>
           {sports.map(name => <option key={name}>{name}</option>)}
         </select></label>
+        {!editing.planned && !editing.skipped && <label>Start time (optional)<input type="time" step={60} name="start"
+          defaultValue={editing.startedAt ? workoutClock(new Date(editing.startedAt)) : undefined} /></label>}
         <label>Workout note<textarea name="note" rows={4} maxLength={500} defaultValue={editing.note} /></label>
         {editError && <p role="alert">{editError}</p>}
         <div className="weight-actions">
