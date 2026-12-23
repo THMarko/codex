@@ -1,3 +1,4 @@
+import { SegmentList } from './CloudTrainingPlan';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ActivityDetail } from '../../packages/intervals/src/detail';
 import { workoutRequest } from '../account/api';
@@ -45,8 +46,8 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const mutationId = useRef<{ key: string; id: string } | null>(null);
-  const canReview = session.day <= today;
-  const canEdit = session.day >= today && !session.linkedActivityId;
+  const canReview = session.status !== 'skipped' && session.day <= today;
+  const canEdit = session.status !== 'skipped' && session.day >= today && !session.linkedActivityId;
   useEffect(() => {
     if (!canReview || !navigator.onLine) return;
     const controller = new AbortController();
@@ -74,15 +75,15 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
       revisionId, sessionId: session.id, activityId: assigned, currentActivityId: review?.current?.activity_id ?? null,
     }));
   }
-  function updateSession(day: string | null, title: string | null, cancel: boolean) {
+  function updateSession(day: string | null, title: string | null, cancel: boolean, skip = false) {
     if (!cancel && day && day !== session.day && blocked(day)) {
       setError('This date has a calendar commitment. Choose a different day.');
       return;
     }
-    const key = JSON.stringify([day, title, cancel]);
+    const key = JSON.stringify([day, title, cancel, skip]);
     if (mutationId.current?.key !== key) mutationId.current = { key, id: crypto.randomUUID() };
     void run(() => workoutRequest('plans/session', {
-      revisionId, sessionId: session.id, day, title, cancel, mutationId: mutationId.current!.id,
+      revisionId, sessionId: session.id, day, title, cancel, ...(skip ? { skip } : {}), mutationId: mutationId.current!.id,
     }));
   }
   function saveWorkout(event: FormEvent<HTMLFormElement>) {
@@ -96,6 +97,9 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
         <dd>{session.workout.durationRangeS.map(seconds => Math.round(seconds / 60)).join('–')} min</dd></div>}
       <div><dt>Planned steps</dt><dd>{session.workout.steps.length}</dd></div>
     </dl>}
+    {session.workout?.steps.length ? <details className="disclosure">
+      <summary>Planned segments</summary><SegmentList steps={session.workout.steps} />
+    </details> : null}
     {canEdit && <details>
       <summary>Edit approved workout</summary>
       <form className="habit-form" onSubmit={saveWorkout}>
@@ -106,6 +110,9 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
           <button type="button" disabled={pending} onClick={() => {
             if (window.confirm('Cancel this approved workout?')) updateSession(null, null, true);
           }}>Cancel workout</button>
+          <button type="button" disabled={pending} onClick={() => {
+            if (window.confirm('Skip this approved workout?')) updateSession(null, null, true, true);
+          }}>Skip workout</button>
         </div>
       </form>
     </details>}

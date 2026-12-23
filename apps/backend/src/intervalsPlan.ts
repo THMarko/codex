@@ -57,17 +57,17 @@ export async function syncPlannedWorkouts(db: Supabase, client: IntervalsClient,
 }
 
 export async function changePlanSession(db: Supabase, today: string, data: Record<string, unknown>) {
-  const { revisionId, sessionId, mutationId, day, cancel, title } = data;
+  const { revisionId, sessionId, mutationId, day, cancel, title, skip } = data;
   if (typeof revisionId !== 'string' || !uuid.test(revisionId) || typeof sessionId !== 'string' || !uuid.test(sessionId)
-    || typeof mutationId !== 'string' || !uuid.test(mutationId) || typeof cancel !== 'boolean'
+    || typeof mutationId !== 'string' || !uuid.test(mutationId) || typeof cancel !== 'boolean' || (skip !== undefined && (skip !== true || !cancel))
     || (!cancel && (!calendarDay(day) || day < today || typeof title !== 'string' || !title.trim() || title.length > 200))) {
     throw new ApiError(400, 'INVALID_PLAN_CHANGE', 'Choose a valid workout date and title.');
   }
   const result = await db.rpc<'changed' | 'replayed' | 'conflict' | 'invalid'>('forth_change_plan_session', {
     p_revision_id: revisionId, p_session_id: sessionId, p_mutation_id: mutationId,
-    p_day: cancel ? null : day, p_cancel: cancel, p_title: cancel ? null : title,
+    p_day: cancel ? null : day, p_cancel: cancel, p_title: cancel ? (skip === true ? 'skip' : null) : title,
   });
-  if (result === 'invalid') throw new ApiError(422, 'INVALID_PLAN_DAY', 'Choose a free day within the approved plan.');
+  if (result === 'invalid') throw new ApiError(422, 'INVALID_PLAN_DAY', 'Choose a free day within the approved plan that respects dance and recovery spacing.');
   if (result === 'conflict') throw new ApiError(409, 'PLAN_CHANGED', 'The plan changed. Reopen the workout to review the current version.');
   return { status: result, revisionId: mutationId };
 }

@@ -6,7 +6,7 @@ import { intervalsHistoryChanged } from './intervalsHistory';
 type PlanSport = PlanRequest['goals'][number]['sport'];
 export type ActivePlan = {
   revisionId: string | null;
-  sessions: { id: string; day: string; sport: PlanSport; title?: string; workout?: Workout; linkedActivityId?: string | null }[];
+  sessions: { id: string; day: string; sport: PlanSport; title?: string; workout?: Workout; status?: 'skipped'; linkedActivityId?: string | null }[];
 };
 export const planSportLabels: Record<PlanSport, string> = {
   RUN_OUTDOOR: 'Run',
@@ -40,6 +40,7 @@ function parsePlan(value: {
       throw new Error('Invalid session date.');
     }
     sessions.push({ id: row.id, day: row.day, sport: row.sport,
+      ...(row.status === 'skipped' ? { status: 'skipped' as const } : {}),
       ...(typeof row.title === 'string' ? { title: row.title } : {}),
       ...(row.workout?.sport === row.sport && Array.isArray(row.workout.steps) ? { workout: row.workout } : {}),
       ...(typeof row.linkedActivityId === 'string' ? { linkedActivityId: row.linkedActivityId } : {}) });

@@ -173,7 +173,7 @@ export async function buildPlan(db: Supabase, env: Bindings, raw: unknown) {
 }
 
 type RevisionRow = { id: string; input_fingerprint: string };
-type SessionRow = { logical_session_id: string; local_date: string; sport: PlanSport; title: string; workout: unknown };
+type SessionRow = { logical_session_id: string; local_date: string; sport: PlanSport; title: string; workout: unknown; status: 'scheduled' | 'skipped' };
 
 async function getRevision(db: Supabase, revisionId?: string) {
   const params = new URLSearchParams({ select: 'id,input_fingerprint', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
@@ -185,8 +185,8 @@ async function getRevision(db: Supabase, revisionId?: string) {
 export async function readPublishedPlan(db: Supabase) {
   const revision = await getRevision(db);
   if (!revision) return { revisionId: null, sessions: [] };
-  const params = new URLSearchParams({ select: 'logical_session_id,local_date,sport,title,workout', user_id: `eq.${db.owner}`,
-    revision_id: `eq.${revision.id}`, status: 'eq.scheduled', order: 'local_date.asc,logical_session_id.asc' });
+  const params = new URLSearchParams({ select: 'logical_session_id,local_date,sport,title,workout,status', user_id: `eq.${db.owner}`,
+    revision_id: `eq.${revision.id}`, status: 'in.(scheduled,skipped)', order: 'local_date.asc,logical_session_id.asc' });
   const rows = await db.data<SessionRow[]>(`plan_session_versions?${params}`);
   const matchQuery = new URLSearchParams({ user_id: 'eq.' + db.owner, is_current: 'eq.true',
     logical_session_id: 'in.(' + rows.map(row => row.logical_session_id).join(',') + ')',
@@ -194,7 +194,7 @@ export async function readPublishedPlan(db: Supabase) {
   const matches = rows.length ? await db.data<{ logical_session_id: string; activity_id: string }[]>('activity_matches?' + matchQuery) : [];
   const bySession = new Map(matches.map(match => [match.logical_session_id, match.activity_id]));
   return { revisionId: revision.id, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
-    sport: row.sport, title: row.title, workout: row.workout, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
+    sport: row.sport, title: row.title, workout: row.workout, status: row.status, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }
 
 export async function publishPlan(db: Supabase, env: Bindings, { revisionId, fingerprint, inputs }: Record<string, unknown>) {

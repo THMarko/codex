@@ -14,7 +14,7 @@ export type SyncOperation = {
 };
 
 export function isDataKey(key: unknown): key is string {
-  return typeof key === 'string' && (key === 'forth.training-profile' || key === 'forth.today-layout.mobile' || key === 'forth.today-layout.desktop'
+  return typeof key === 'string' && (key === 'forth.training-profile' || key === 'forth.today-layout.mobile' || key === 'forth.today-layout.desktop' || key === 'forth.calendar.view'
     || dataPrefixes.some(prefix => key.startsWith(prefix) && key.length > prefix.length));
 }
 

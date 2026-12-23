@@ -52,7 +52,7 @@ function printableError(error: unknown) {
   return error instanceof Error ? error.message : 'FORTH could not complete the request.';
 }
 
-function SegmentList({ steps }: { steps: readonly Step[] }) {
+export function SegmentList({ steps }: { steps: readonly Step[] }) {
   return <ul>{steps.map(step => <li key={step.id}>{step.kind === 'REPEAT'
     ? <>{step.count} repeats<SegmentList steps={step.children} /></>
     : <>{step.role.toLowerCase()} · {step.end.by === 'DISTANCE' ? `${step.end.meters} m`
@@ -127,7 +127,7 @@ export default function CloudTrainingPlan({ onApproved, published, readError, on
   }
 
   const activeSports = [...new Set(context?.goals.map(goal => goal.sport))];
-  const sessions = published?.sessions ?? [];
+  const sessions = published?.sessions.filter(item => item.status !== 'skipped') ?? [];
   const today = dateKey(new Date());
   const next = sessions.find(item => item.day >= today && !item.linkedActivityId);
   const durations = sessions.flatMap(item => item.workout?.durationRangeS ? [item.workout.durationRangeS] : []);

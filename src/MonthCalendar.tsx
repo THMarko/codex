@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { hasScheduledDance, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
 import type { PersonalEvent } from './PersonalEvents';
 import MonthSlide from './ui/MonthSlide';
+import { userStorage, userStorageChanged } from './sync/storage';
 import './month-calendar.css';
 
 export type MonthCalendarProps = {
@@ -17,6 +18,16 @@ export type MonthCalendarProps = {
 // The inputs are local calendar dates. UTC arithmetic keeps their day numbers
 // independent of daylight-saving changes and the browser's time zone.
 const monthLabel = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const weekLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const viewKey = 'forth.calendar.view';
+function viewPreference() {
+  try { return userStorage.getItem(viewKey) === 'week' ? 'week' : 'month'; }
+  catch { return 'month'; }
+}
+function subscribeView(listener: () => void) {
+  window.addEventListener(userStorageChanged, listener);
+  return () => window.removeEventListener(userStorageChanged, listener);
+}
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
 
 function dateKey(date: Date) {
@@ -48,16 +59,22 @@ function isoWeek(monday: Date) {
 }
 
 export default function MonthCalendar({ day, today, entries, dancePlan, personalEvents, onChoose, onOpenDay }: MonthCalendarProps) {
+  const view = useSyncExternalStore(subscribeView, viewPreference);
+  const [error, setError] = useState('');
   const selected = new Date(day + 'T00:00:00Z');
+  const weekly = view === 'week';
   const first = new Date(selected);
   first.setUTCDate(1);
   const last = new Date(first);
   last.setUTCMonth(first.getUTCMonth() + 1, 0);
   const offset = (first.getUTCDay() + 6) % 7;
-  const start = addDays(first, -offset);
-  const weekCount = Math.ceil((offset + last.getUTCDate()) / 7);
-  const previous = changeMonth(selected, -1);
-  const next = changeMonth(selected, 1);
+  const start = weekly ? addDays(selected, -((selected.getUTCDay() + 6) % 7)) : addDays(first, -offset);
+  const weekCount = weekly ? 1 : Math.ceil((offset + last.getUTCDate()) / 7);
+  const previous = weekly ? addDays(selected, -7) : changeMonth(selected, -1);
+  const next = weekly ? addDays(selected, 7) : changeMonth(selected, 1);
+  const weekEnd = addDays(start, 6);
+  const title = weekly ? weekLabel.formatRange(start, supported(weekEnd) ? weekEnd : new Date('9999-12-31T00:00:00Z'))
+    : monthLabel.format(selected);
   const visibleSports = new Set<string>();
   let showsSkipped = false;
   let showsPersonal = false;
@@ -154,7 +171,7 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
         }
         const label = description.join(', ');
         return <td key={weekday}><button type="button" className="calendar-day"
-          data-outside={date.getUTCMonth() !== selected.getUTCMonth() || undefined}
+          data-outside={(!weekly && date.getUTCMonth() !== selected.getUTCMonth()) || undefined}
           aria-current={key === today ? 'date' : undefined} aria-pressed={key === day}
           aria-controls="calendar-day-detail" tabIndex={key === day ? 0 : -1}
           aria-label={label} title={label} onKeyDown={event => onDayKey(event, date, column)}
@@ -169,20 +186,28 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
     </tr>;
   });
 
-  return <section className="card month-calendar" aria-labelledby="month-title">
+  return <section className="card month-calendar" data-calendar-view={view} aria-labelledby="month-title">
+    <div className="calendar-views" role="group" aria-label="Calendar view">
+      {(['month', 'week'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode}
+        onClick={() => {
+          try { userStorage.setItem(viewKey, mode); setError(''); }
+          catch { setError('Could not save the Calendar view.'); }
+        }}>{mode === 'month' ? 'Month' : 'Week'}</button>)}
+    </div>
+    {error && <p role="alert">{error}</p>}
     <div className="month-toolbar">
-      <h2 id="month-title" aria-live="polite">{monthLabel.format(selected)}</h2>
+      <h2 id="month-title" aria-live="polite">{title}</h2>
       <div className="month-controls">
-        <button type="button" aria-label="Previous month" disabled={!supported(previous)} onClick={() => onChoose(dateKey(previous))}>
+        <button type="button" aria-label={'Previous ' + view} disabled={!supported(previous)} onClick={() => onChoose(dateKey(previous))}>
           <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m12.5 4.5-5.5 5.5 5.5 5.5"/></svg>
         </button>
         <button type="button" onClick={() => onChoose(today)}>Today</button>
-        <button type="button" aria-label="Next month" disabled={!supported(next)} onClick={() => onChoose(dateKey(next))}>
+        <button type="button" aria-label={'Next ' + view} disabled={!supported(next)} onClick={() => onChoose(dateKey(next))}>
           <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m7.5 4.5 5.5 5.5-5.5 5.5"/></svg>
         </button>
       </div>
     </div>
-    <MonthSlide month={day.slice(0, 7)}>
+    <MonthSlide key={view} month={weekly ? dateKey(start) : day.slice(0, 7)}>
       <table ref={table} className="month-grid" aria-labelledby="month-title">
         <thead><tr>
           <th scope="col" className="week-number" aria-label="ISO week">Wk</th>

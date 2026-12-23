@@ -81,7 +81,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       cloudSessionId: plannedByActivity.get(workout.id),
     })), ...sessions.filter(entry => !entry.linkedActivityId || !complete.has(entry.linkedActivityId)).map(entry => ({
       id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], cloudTitle: entry.title,
-      planned: true, cloud: true as const, cloudSessionId: entry.id,
+      planned: entry.status !== 'skipped', skipped: entry.status === 'skipped', cloud: true as const, cloudSessionId: entry.id,
     }))];
   }, [journalEntries, imported.workouts, activePlan.plan]);
   const [sport, setSport] = useState(sports[0]);
@@ -230,7 +230,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     }
   }
 
-  function backToMonth() {
+  function backToCalendar() {
     const selectedButton = document.querySelector<HTMLButtonElement>('.month-calendar button[aria-pressed="true"]');
     selectedButton?.focus({ preventScroll: true });
     selectedButton?.closest('.month-calendar')?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
@@ -477,7 +477,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         {plannedDance && <div className="planned"><strong>Folk dance</strong><span>Scheduled</span></div>}
         {daily.length ? <ul className="session-list">{daily.map(entry =>
           <li key={entry.id} data-status={workoutStatus(entry)}><div className="session-copy"><strong>{entry.cloudTitle || entry.sport}</strong>
-            <small className="session-state">{entry.cloud ? 'Approved plan' : entry.cloudSessionId ? 'Completed · matched' : workoutStatus(entry)}</small>
+            <small className="session-state">{entry.cloud && !entry.skipped ? 'Approved plan' : entry.skipped ? 'Skipped' : entry.cloudSessionId ? 'Completed · matched' : workoutStatus(entry)}</small>
             {entry.note && <p className="session-note">{entry.note}</p>}</div>
             <div className="session-actions">
               <button type="button" aria-haspopup="dialog" onClick={() => setDetailsId(entry.id)}>Details</button>
@@ -506,7 +506,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         <p className="status" role="status">{message || activePlan.error || (imported.failed && 'Imported workouts could not be refreshed.')}</p>
         <PersonalEvents day={day} {...personalEvents} onChoose={choose} />
         <DailyHabits key={day} day={day} today={today} view="calendar" onOpenLifestyle={() => showLifestyle(day)} />
-        <button type="button" className="back-to-month" onClick={backToMonth}>Back to month</button>
+        <button type="button" className="back-to-month" onClick={backToCalendar}>Back to Calendar</button>
       </section>}
 
       {view === 'Lifestyle' && <DailyHabits key={day} day={day} today={today} />}
@@ -535,7 +535,11 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         {details.imported && <ImportedActivityData key={details.imported.id} activityId={details.imported.id} />}
         {linkedPlan && activePlan.plan?.revisionId && <ConnectedPlanSession
           key={activePlan.plan.revisionId + linkedPlan.id} revisionId={activePlan.plan.revisionId}
-          session={linkedPlan} today={today} blocked={target => currentCommitments(target).length > 0}
+          session={linkedPlan} today={today} blocked={target => currentCommitments(target).length > 0
+            || (linkedPlan.sport === 'RUN_OUTDOOR' && (() => {
+              const next = addLocalDays(new Date(target + 'T12:00:00'), 1);
+              return hasScheduledDance(dateKey(next), today, weekdays[(next.getDay() + 6) % 7], readDancePlan());
+            })())}
           changed={() => { void closeGlassDialog(detailsDialog.current); void activePlan.refresh(); }} />}
       </> : <p className="empty">This workout is no longer available.</p>}
       <div className="weight-actions"><button type="button" onClick={() => void closeGlassDialog(detailsDialog.current)}>Close</button></div>

@@ -92,6 +92,21 @@ select ok(forth_change_intervals_match(current_setting('forth.connected_owner'):
 select is(forth_apply_intervals_matches(current_setting('forth.connected_owner')::uuid,'00000000-0000-4000-8000-000000000012',
   jsonb_build_array(jsonb_build_object('activity_id',current_setting('forth.connected_activity'),
     'session_id','00000000-0000-4000-8000-000000000013','confidence',0.95))), 0, 'A deliberate unlink survives a retry');
+insert into public.schedule_rules(user_id, version, rule_type, recurrence, effective_from)
+values (current_setting('forth.connected_owner')::uuid, 1, 'folk_dance',
+  jsonb_build_object('weekday', extract(isodow from current_setting('forth.connected_day')::date + 3)::integer),
+  current_setting('forth.connected_past')::date);
+
+select is(forth_change_plan_session(current_setting('forth.connected_owner')::uuid,
+  '00000000-0000-4000-8000-000000000012','00000000-0000-4000-8000-000000000013','00000000-0000-4000-8000-000000000014',
+  current_setting('forth.connected_day')::date+2,false,'Before dance'), 'invalid',
+  'A run cannot move to the day before recurring folk dance');
+
+select is(forth_change_plan_session(current_setting('forth.connected_owner')::uuid,
+  '00000000-0000-4000-8000-000000000012','00000000-0000-4000-8000-000000000013','00000000-0000-4000-8000-000000000014',
+  null,true,'skip'), 'changed','Skipping an approved workout publishes a new revision');
+select is((select status from plan_session_versions
+  where revision_id='00000000-0000-4000-8000-000000000014'), 'skipped','A skipped workout remains in Calendar history');
 reset role;
 select * from finish();
 rollback;
