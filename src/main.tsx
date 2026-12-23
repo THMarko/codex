@@ -10,6 +10,8 @@ import { addLocalDays, dancePrefix, dateKey, hasScheduledDance, nextWorkout, rea
 import TrainingGoals from './TrainingGoals';
 import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
+import WorkoutLogForm from './training/WorkoutLogForm';
+import TrainingVolume from './training/TrainingVolume';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
 import Supplements from './Supplements';
@@ -58,8 +60,12 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const [today, setToday] = useState(() => dateKey(new Date()));
   const [view, setView] = useState<View>('Today');
   const personalEvents = usePersonalEvents(view === 'Calendar' || view === 'Training' || view === 'Today');
-  const [journalDay, setJournalDay] = useState(today);
-  const day = view === 'Today' ? today : journalDay;
+  const [calendarDay, setCalendarDay] = useState<string | null>(null);
+  const [progressDay, setProgressDay] = useState<string | null>(null);
+  const [lifestyleDay, setLifestyleDay] = useState<string | null>(null);
+  const [habitHistoryOpen, setHabitHistoryOpen] = useState(false);
+  const day = (view === 'Calendar' ? calendarDay : view === 'Progress' ? progressDay
+    : view === 'Lifestyle' ? lifestyleDay : null) ?? today;
   const [journalEntries, setEntries] = useState<TrainingEntry[]>([]);
   const activePlan = useActivePlan(session.userId);
   const imported = useIntervalsHistory(session.userId, today);
@@ -72,12 +78,14 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout,
       cloudSessionId: plannedByActivity.get(workout.id),
     })), ...sessions.filter(entry => !entry.linkedActivityId || !complete.has(entry.linkedActivityId)).map(entry => ({
-      id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport],
+      id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], cloudTitle: entry.title,
       planned: true, cloud: true as const, cloudSessionId: entry.id,
     }))];
   }, [journalEntries, imported.workouts, activePlan.plan]);
   const [sport, setSport] = useState(sports[0]);
   const [message, setMessage] = useState('');
+  const [logError, setLogError] = useState('');
+  const logDialog = useRef<HTMLDialogElement>(null);
   const [dancePlan, setDancePlan] = useState<DancePlan>({ defaults: [], dates: new Map() });
   const [scheduleError, setScheduleError] = useState('');
   const pageIntro = useRef<HTMLElement>(null);
@@ -193,10 +201,22 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const weekly = entries.filter(entry => weekKeys.includes(entry.day));
   function choose(value: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return;
-    setJournalDay(value);
+    if (view === 'Calendar') setCalendarDay(value);
+    if (view === 'Progress') setProgressDay(value);
+    if (view === 'Lifestyle') setLifestyleDay(value);
     setMessage('');
-    if (view === 'Today' && value !== today) navigate('Calendar');
   }
+  function showCalendar(value: string) {
+    setCalendarDay(value);
+    navigate('Calendar');
+  }
+
+  function showLifestyle(value: string, history = false) {
+    setLifestyleDay(value);
+    setHabitHistoryOpen(history);
+    navigate('Lifestyle');
+  }
+
   function openDay(value: string) {
     choose(value);
     if (window.matchMedia('(max-width: 920px)').matches) {
@@ -217,6 +237,13 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     refresh();
     setMessage(type + (planned ? ' scheduled.' : ' saved.'));
     if (!planned) completionFeedback();
+  }
+
+  function logToday() {
+    try {
+      saveWorkout(today, sport, false);
+      void closeGlassDialog(logDialog.current);
+    } catch { setLogError('Could not save this workout. Try again.'); }
   }
 
   function currentCommitments(date: string) {
@@ -355,19 +382,12 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
   const isToday = view === 'Today';
   const upcoming = isToday ? nextWorkout(today, entries, dancePlan) : undefined;
   const completed = weekly.filter(entry => workoutStatus(entry) === 'Completed');
-  const danceSessions = weekKeys.filter((key, i) => hasScheduledDance(key, today, weekdays[i], dancePlan)).length;
-  const breakdown = sports.map(sport => ({
-    sport, Scheduled: sport === 'Folk dance' ? danceSessions : 0, Completed: 0, Skipped: 0,
-  }));
-  for (const entry of weekly) breakdown[sports.indexOf(entry.sport)][workoutStatus(entry)]++;
-  const scheduled = breakdown.reduce((sum, row) => sum + row.Scheduled, 0);
-  const skipped = breakdown.reduce((sum, row) => sum + row.Skipped, 0);
-  const activeSports = breakdown.filter(row => row.Scheduled + row.Completed + row.Skipped > 0);
+  const historyNotice = session.intervalsConfigured && !imported.loaded
+    ? syncStatus === 'Offline' ? 'Imported workouts are unavailable offline.'
+      : imported.failed ? 'Imported workouts could not be refreshed.' : 'Loading imported workouts…'
+    : '';
   const counts = weekKeys.map(key => completed.filter(entry => entry.day === key).length);
   const shortDate = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' });
-  const weekDate = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', year: 'numeric' });
-  const previousWeek = addLocalDays(selected, -7);
-  const nextWeek = addLocalDays(selected, 7);
 
   return <main className="app-shell">
     <header className="masthead">
@@ -403,59 +423,41 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
     <div ref={page} className={'dashboard view-' + view.toLowerCase()}>
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
-      {(isToday || view === 'Progress') && <section className="card activity" aria-labelledby="activity-title">
+      {isToday && <section className="card activity" aria-labelledby="activity-title">
         <div className="tile-heading">
           <h2 id="activity-title">Weekly activity</h2>
-          {isToday && <span className="date-range">{shortDate.formatRange(week[0], week[6])}</span>}
+          <span className="date-range">{shortDate.formatRange(week[0], week[6])}</span>
         </div>
-        {!isToday && <>
-          <div className="schedule-week workout-week-picker">
-            <button type="button" aria-label="Previous workout week" disabled={previousWeek.getFullYear() < 1}
-              onClick={() => choose(dateKey(previousWeek))}>‹</button>
-            <strong aria-live="polite">{weekDate.formatRange(week[0], week[6])}</strong>
-            <button type="button" aria-label="Next workout week" disabled={nextWeek.getFullYear() > 9999}
-              onClick={() => choose(dateKey(nextWeek))}>›</button>
-          </div>
-          <dl className="workout-totals">
-            <div><dt>Scheduled</dt><dd><AnimatedValue value={scheduled} /></dd></div>
-            <div><dt>Completed</dt><dd><AnimatedValue value={completed.length} /></dd></div>
-            <div><dt>Skipped</dt><dd><AnimatedValue value={skipped} /></dd></div>
-          </dl>
-        </>}
-        <div className="activity-body">
+        {completed.length > 0 ? <div className="activity-body">
           <div className="activity-total">
-            {isToday && <strong><AnimatedValue value={completed.length} /></strong>}
-            <span>{isToday ? 'Completed' : 'Completed by day'}</span>
+            <strong><AnimatedValue value={completed.length} /></strong>
+            <span>Completed</span>
           </div>
           <ActivityBars counts={counts} labels={weekdays} />
-        </div>
-        {isToday && <button className="today-log" onClick={() => {
-          setJournalDay(today);
-          navigate('Calendar');
-        }}>Log workout</button>}
-        {!isToday && activeSports.length > 0 && <table className="workout-breakdown">
-          <caption>By sport</caption>
-          <thead><tr><th scope="col">Sport</th><th scope="col">Scheduled</th><th scope="col">Completed</th><th scope="col">Skipped</th></tr></thead>
-          <tbody>{activeSports.map(row => <tr key={row.sport}>
-            <th scope="row">{row.sport}</th><td>{row.Scheduled}</td><td>{row.Completed}</td><td>{row.Skipped}</td>
-          </tr>)}</tbody>
-        </table>}
+        </div> : <p className="empty">{historyNotice || 'No workouts logged this week.'}</p>}
+        <button className="today-log" type="button" aria-haspopup="dialog" onClick={event => {
+          setLogError('');
+          openGlassDialog(logDialog.current, event.currentTarget);
+        }}>Log workout</button>
+        {message && <p className="status" role="status">{message}</p>}
       </section>}
-      {isToday && <WeightTile today={today} imported={imported.weights} />}
-      {isToday && <GlassTile className="next-workout" onClick={() => {
-        setJournalDay(upcoming?.day ?? today);
-        navigate('Calendar');
-      }}>
+      {view === 'Progress' && <TrainingVolume week={week} day={day} today={today} entries={weekly}
+        dancePlan={dancePlan} onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
+      {isToday && <WeightTile today={today} imported={imported.weights}
+        importStatus={historyNotice ? imported.failed ? 'unavailable' : syncStatus === 'Offline' ? 'offline' : 'loading' : 'ready'} />}
+      {isToday && <GlassTile className="next-workout" onClick={() => showCalendar(upcoming?.day ?? today)}>
         <strong className="weight-tile-title">Next workout</strong>
         {upcoming ? <time className="next-workout-count" dateTime={upcoming.day}><AnimatedValue value={workoutCountdown(today, upcoming.day)} /></time>
-          : <span className="next-workout-count">None scheduled</span>}
+          : <span className="next-workout-count">{activePlan.loading ? 'Checking schedule…'
+            : activePlan.error ? 'Schedule unavailable' : 'None scheduled'}</span>}
       </GlassTile>}
-      {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose} />}
+      {view === 'Progress' && <HabitProgress week={week} day={day} today={today} onChoose={choose}
+        onInspect={() => showLifestyle(day, true)} />}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
-      {isToday && <DailyHabits key={today} day={today} today={today} view="today" />}
+      {isToday && <DailyHabits key={today} day={today} today={today} view="today" onOpenLifestyle={() => showLifestyle(today)} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
-        cloudAuthenticated={session.authenticated} />}
+        cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}
       {view === 'Training' && <TrainingGoals />}
       {view === 'Training' && <TrainingProfile />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
@@ -466,7 +468,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         </div>
         {plannedDance && <div className="planned"><strong>Folk dance</strong><span>Scheduled</span></div>}
         {daily.length ? <ul className="session-list">{daily.map(entry =>
-          <li key={entry.id} data-status={workoutStatus(entry)}><div className="session-copy"><strong>{entry.sport}</strong>
+          <li key={entry.id} data-status={workoutStatus(entry)}><div className="session-copy"><strong>{entry.cloudTitle || entry.sport}</strong>
             <small className="session-state">{entry.cloud ? 'Approved plan' : entry.cloudSessionId ? 'Completed · matched' : workoutStatus(entry)}</small>
             {entry.note && <p className="session-note">{entry.note}</p>}</div>
             <div className="session-actions">
@@ -487,22 +489,24 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
             </div>
           </li>)}</ul> :
           day < oldestWorkout ? <p className="empty">Workout history covers the past year.</p> :
-          day <= today ? <p className="empty">No sessions logged for this day.</p> :
+          day <= today ? <p className="empty">{historyNotice || 'No sessions logged for this day.'}</p> :
           !plannedDance && <p className="empty">No sessions scheduled for this day.</p>}
-        {day >= oldestWorkout && <form className="training-form" onSubmit={e => { e.preventDefault(); save(); }}>
+        {day >= oldestWorkout && <>
           {dayCommitments.length > 0 && <div className="schedule-conflict"><WorkoutCommitments commitments={dayCommitments} /></div>}
-          <label>Training type<select value={sport} onChange={e => setSport(e.target.value)}>
-            {sports.map(name => <option key={name}>{name}</option>)}
-          </select></label>
-          <button className="primary">{day > today ? 'Schedule workout' : 'Log session'}</button>
-        </form>}
+          <WorkoutLogForm sport={sport} onSportChange={setSport} onSubmit={save} planned={day > today} />
+        </>}
         <p className="status" role="status">{message || activePlan.error || (imported.failed && 'Imported workouts could not be refreshed.')}</p>
         <PersonalEvents day={day} {...personalEvents} onChoose={choose} />
-        <DailyHabits key={day} day={day} today={today} view="calendar" />
+        <DailyHabits key={day} day={day} today={today} view="calendar" onOpenLifestyle={() => showLifestyle(day)} />
         <button type="button" className="back-to-month" onClick={backToMonth}>Back to month</button>
       </section>}
 
       {view === 'Lifestyle' && <DailyHabits key={day} day={day} today={today} />}
+      {view === 'Lifestyle' && <details className="card lifestyle-history disclosure"
+        open={habitHistoryOpen} onToggle={event => setHabitHistoryOpen(event.currentTarget.open)}>
+        <summary>Habit history</summary>
+        {habitHistoryOpen && <HabitProgress week={week} day={day} today={today} onChoose={choose} />}
+      </details>}
       {view === 'Lifestyle' && <Supplements key={'supplements-' + day} day={day} today={today} />}
       {view === 'Calendar' && <DanceSchedule key={day}
         monday={monday} today={today} plan={dancePlan} error={scheduleError} onChange={setDanceDay} />}
@@ -512,6 +516,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       <h2 id="workout-details-title">Workout details</h2>
       {details ? <>
         <dl>
+          {details.cloudTitle && <div><dt>Workout</dt><dd>{details.cloudTitle}</dd></div>}
           <div><dt>Sport</dt><dd>{details.sport}</dd></div>
           <div><dt>Date</dt><dd><time dateTime={details.day}>{workoutDate.format(Date.parse(details.day))}</time></dd></div>
           <div><dt>Status</dt><dd>{workoutStatus(details)}</dd></div>
@@ -571,7 +576,13 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
         </div>
       </form>}
     </GlassDialog>
-    <footer role="status">{syncStatus}</footer>
+    <GlassDialog ref={logDialog} className="weight-dialog" aria-labelledby="log-workout-title">
+      <h2 id="log-workout-title">Log workout</h2>
+      <WorkoutLogForm sport={sport} onSportChange={setSport} onSubmit={logToday}
+        onCancel={() => void closeGlassDialog(logDialog.current)} />
+      {logError && <p role="alert">{logError}</p>}
+    </GlassDialog>
+    {(view === 'Calendar' || syncStatus === 'Sync failed') && <footer role="status">{syncStatus}</footer>}
   </main>;
 }
 

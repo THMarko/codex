@@ -5,11 +5,11 @@ import { userStorageChanged } from './sync/storage';
 
 const rangeLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
-type Props = { week: Date[]; day: string; today: string; onChoose: (day: string) => void };
+type Props = { week: Date[]; day: string; today: string; onChoose: (day: string) => void; onInspect?: () => void };
 
-export default function HabitProgress({ week, day, today, onChoose }: Props) {
+export default function HabitProgress({ week, day, today, onChoose, onInspect }: Props) {
   const monday = dateKey(week[0]);
-  const [rows, setRows] = useState<ReturnType<typeof readHabitWeek>>([]);
+  const [rows, setRows] = useState<ReturnType<typeof readHabitWeek> | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     function refresh() {
@@ -26,14 +26,22 @@ export default function HabitProgress({ week, day, today, onChoose }: Props) {
   const selected = new Date(day + 'T12:00:00');
   const previous = addLocalDays(selected, -7);
   const next = addLocalDays(selected, 7);
-  return <section className="card habit-progress-card" aria-labelledby="habit-progress-title">
-    <h2 id="habit-progress-title">Habit consistency</h2>
+  if (onInspect) {
+    const count = rows?.reduce((sum, row) => sum + row.checks.filter((checked, i) => checked && dateKey(week[i]) <= today).length, 0);
+    return <section className="card habit-progress-card" aria-labelledby="habit-progress-title">
+      <h2 id="habit-progress-title">Habit consistency</h2>
+      {error ? <p role="alert">Could not read habits.</p> : rows === null ? <p role="status">Loading check-ins…</p>
+        : <p>{count ? count + (count === 1 ? ' check-in' : ' check-ins') : 'No check-ins'} in the selected week.</p>}
+      <button type="button" className="feature-shortcut" onClick={onInspect}>View habit history</button>
+    </section>;
+  }
+  return <div className="habit-history-detail">
     <div className="schedule-week">
       <button aria-label="Previous habit week" disabled={previous.getFullYear() < 1} onClick={() => onChoose(dateKey(previous))}>‹</button>
       <strong aria-live="polite">{rangeLabel.formatRange(week[0], week[6])}</strong>
       <button aria-label="Next habit week" disabled={next.getFullYear() > 9999} onClick={() => onChoose(dateKey(next))}>›</button>
     </div>
-    {error ? <p role="alert">Could not read habits.</p> : <>
+    {error ? <p role="alert">Could not read habits.</p> : rows === null ? <p role="status">Loading check-ins…</p> : <>
       <table className="habit-matrix" aria-label="Habit check-ins for the selected week">
         <thead><tr><th scope="col">Habit</th>{week.map((date, i) =>
           <th key={i} scope="col" aria-label={weekdays[i] + ' ' + rangeLabel.format(date)}>
@@ -54,5 +62,5 @@ export default function HabitProgress({ week, day, today, onChoose }: Props) {
       </table>
       <p className="habit-key">✓ Checked in <span>– No check-in</span> <span>· Upcoming</span></p>
     </>}
-  </section>;
+  </div>;
 }

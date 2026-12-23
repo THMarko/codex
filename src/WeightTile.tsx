@@ -4,10 +4,14 @@ import { userStorage } from './sync/storage';
 import type { ImportedWeight } from '../apps/backend/src/intervals';
 import { AnimatedValue, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
 
-export default function WeightTile({ today, imported }: { today: string; imported: ImportedWeight[] }) {
+export default function WeightTile({ today, imported, importStatus = 'ready' }: {
+  today: string; imported: ImportedWeight[]; importStatus?: 'ready' | 'loading' | 'unavailable' | 'offline';
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { rows, readError, refresh } = useWeightMeasurements(imported);
   const latest = rows?.at(-1);
+  const empty = readError || importStatus === 'unavailable' ? 'Unavailable' : importStatus === 'offline' ? 'No saved measurement'
+    : importStatus === 'loading' || rows === null ? 'Checking measurements…' : 'No measurement';
   const [saveError, setSaveError] = useState('');
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -40,11 +44,12 @@ export default function WeightTile({ today, imported }: { today: string; importe
     <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={openForm}>
       <span className="weight-tile-title">Weight</span>
       {latest ? <span className="weight-value"><AnimatedValue value={latest.kg} /> <small>kg</small></span>
-        : <span className="next-workout-count">{readError ? 'Unavailable' : 'No measurement'}</span>}
+        : <span className="next-workout-count">{empty}</span>}
     </GlassTile>
     <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="weight-title" expanded lightOrigin>
       <h2 id="weight-title" tabIndex={-1} autoFocus>Add weight</h2>
-      {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}</p>}
+      {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}
+        {latest.imported ? ' · Intervals.icu' : latest.mirroredProvider ? ' · Manual and Intervals.icu' : ' · Manual'}</p>}
       <form onSubmit={save}>
         <label>Weight (kg)
           <input name="kg" type="number" inputMode="decimal" min="0.01" step="0.01" required />

@@ -141,14 +141,15 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .workout-details dt { color: var(--muted); font-size: 13px; }
 .workout-details dd { margin: 3px 0 0; }
 .workout-breakdown { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; text-align: right; }
-.workout-breakdown caption { margin-bottom: 8px; font-weight: 650; text-align: left; font-size: 15px; }
 .workout-breakdown th, .workout-breakdown td { border-bottom: 1px solid var(--line); padding: 7px 2px; overflow-wrap: anywhere; }
 .workout-breakdown th:first-child { width: 29%; text-align: left; }
-.workout-week-picker { margin: -8px 0 0; }
-.workout-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.training-volume { grid-area: volume; }
+.training-volume .workout-week-picker { margin-bottom: 14px; }
+.training-volume .measurement-note { margin-top: 8px; font-size: 13px; }
+.workout-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; }
 .workout-totals div { min-width: 0; padding: 6px; border-top: 1px solid var(--line); }
 .workout-totals dt { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.workout-totals dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.workout-totals dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dashboard.view-today { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "activity activity" "weight next" "habits habits"; }
 .today-log { align-self: flex-start; min-height: 44px; padding: 0; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .next-workout { grid-area: next; }
@@ -156,7 +157,7 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .session-state { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
 .session-list [data-status="Completed"] .session-state { color: #fafafa; }
 .session-list [data-status="Scheduled"] .session-state { text-decoration: underline dotted; text-underline-offset: 4px; }
-.dashboard.view-progress { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); grid-template-areas: "activity consistency" "weights weights"; align-items: start; }
+.dashboard.view-progress { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); grid-template-areas: "volume consistency" "weights weights"; align-items: start; }
 .weight-history { grid-area: weights; }
 .weight-history .tile-heading { flex-wrap: wrap; }
 .weight-period { display: flex; gap: 4px; }
@@ -179,6 +180,14 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .weight-history th, .weight-history td { text-align: left; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .weight-history th:last-child, .weight-history td:last-child { text-align: right; }
 .habit-progress-card { grid-area: consistency; }
+.habit-progress-card p, .training-plan > p { margin-top: 12px; }
+.feature-shortcut { min-height: 44px; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.disclosure:not(.card) { margin-top: 12px; border-top: 1px solid var(--line); }
+.disclosure > summary { min-height: 44px; padding: 12px 0; cursor: pointer; }
+.lifestyle-history { grid-area: habit-history; }
+.lifestyle-history > summary { font-size: 19px; font-weight: 600; }
+.lifestyle-history .schedule-week { margin-top: 8px; }
+.habits.embedded p { margin-top: 8px; color: var(--muted); }
 .habit-matrix { width: 100%; margin-top: 16px; border-collapse: collapse; table-layout: fixed; }
 .habit-matrix th, .habit-matrix td { padding: 6px 1px; text-align: center; border-bottom: 1px solid var(--line); }
 .habit-matrix thead th { font-size: 12px; color: var(--muted); }
@@ -189,9 +198,9 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .habit-cell.done { background: #f5f5f5; color: #101010; font-weight: 700; }
 .habit-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
 @media (max-width: 920px) {
-  .dashboard.view-progress { grid-template-columns: minmax(0, 1fr); grid-template-areas: "activity" "consistency" "weights"; }
+  .dashboard.view-progress { grid-template-columns: minmax(0, 1fr); grid-template-areas: "volume" "consistency" "weights"; }
 }
-.dashboard.view-lifestyle { grid-template-areas: "habits supplements"; align-items: start; }
+.dashboard.view-lifestyle { grid-template-areas: "habits supplements" "habit-history habit-history"; align-items: start; }
 .supplements { grid-area: supplements; }
 .supplements .tile-heading { flex-wrap: wrap; }
 .supplement-row + .supplement-row { border-top: 1px solid var(--line); }
@@ -264,8 +273,7 @@ h2, .weight-tile-title { font-size: clamp(21px, 2.1vw, 28px); font-weight: 600; 
   .session-list li .session-actions { justify-content: flex-start; }
 }
 .move-workout p { margin: 0; line-height: 1.5; }
-.training-form:has(.schedule-conflict) { flex-wrap: wrap; }
-.schedule-conflict { flex-basis: 100%; min-width: 0; }
+.schedule-conflict { min-width: 0; margin-top: 16px; }
 .workout-commitments { padding: 10px 13px; border: 1px solid #80693a; border-radius: 10px; background: #211b10; overflow-wrap: anywhere; }
 .workout-commitments p { margin: 0 0 4px; color: #f4cf91; font-weight: 600; font-size: 14px; }
 .workout-commitments ul { list-style: disc; padding-inline-start: 18px; font-size: 14px; }
@@ -341,7 +349,7 @@ footer { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line);
   .dashboard.view-training { grid-template-areas: "plan" "goals" "setup"; }
   .dashboard.view-calendar .training-form { flex-wrap: wrap; }
   .dashboard.view-calendar .training-form label { flex-basis: 120px; }
-  .dashboard.view-lifestyle { grid-template-areas: "habits" "supplements"; }
+  .dashboard.view-lifestyle { grid-template-areas: "habits" "supplements" "habit-history"; }
   .card { border-radius: 20px; padding: 21px; }
   .activity { gap: 24px; }
   .activity-body { grid-template-columns: minmax(72px, .72fr) minmax(0, 1.4fr); gap: 12px; }

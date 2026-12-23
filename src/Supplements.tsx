@@ -9,6 +9,19 @@ const reminders = 'forth.supplement.reminder.';
 const timeFormat = /^([01]\d|2[0-3]):[0-5]\d$/;
 type Product = { key: string; name: string; taken: boolean; reminder: string };
 
+export function readSupplements(day: string) {
+  const list: Product[] = [];
+  for (const key of userStorage.keys().filter(key => key.startsWith(products)).sort()) {
+    const name = userStorage.getItem(key);
+    if (!name) continue;
+    const id = key.slice(products.length);
+    const reminder = userStorage.getItem(reminders + id) ?? '';
+    list.push({ key: id, name, taken: userStorage.getItem(intakes + day + '.' + id) === '1',
+      reminder: timeFormat.test(reminder) ? reminder : '' });
+  }
+  return list;
+}
+
 export default function Supplements({ day, today, checklistOnly = false, onDueCount }: {
   day: string; today: string; checklistOnly?: boolean; onDueCount?: (count: number) => void;
 }) {
@@ -20,15 +33,7 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
 
   function refresh() {
     try {
-      const list: Product[] = [];
-      for (const key of userStorage.keys().filter(key => key.startsWith(products)).sort()) {
-        const name = userStorage.getItem(key);
-        if (!name) continue;
-        const id = key.slice(products.length);
-        const reminder = userStorage.getItem(reminders + id) ?? '';
-        list.push({ key: id, name, taken: userStorage.getItem(intakeKey + id) === '1', reminder: timeFormat.test(reminder) ? reminder : '' });
-      }
-      setItems(list);
+      setItems(readSupplements(day));
       setError('');
     } catch { setError('Could not read supplements.'); }
   }
@@ -107,6 +112,7 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
     } catch { setError('Could not save this check-in.'); }
   }
 
+  if (checklistOnly && !items.length && !error) return null;
   const Heading = checklistOnly ? 'h3' : 'h2';
   return <section className={checklistOnly ? 'supplements weekly-habits-title' : 'card supplements'} aria-labelledby="supplements-title">
     <div className="tile-heading"><Heading id="supplements-title">Vitamins &amp; supplements</Heading>
@@ -133,7 +139,6 @@ export default function Supplements({ day, today, checklistOnly = false, onDueCo
       </details>}
     </div>)}</div>
     {!checklistOnly && items.length > 0 && <p className="empty">Reminders use your local time and appear on Today.</p>}
-    {checklistOnly && !items.length && !error && <p className="empty">Add supplements in Lifestyle to check them off here.</p>}
     {!checklistOnly && <form className="habit-form" onSubmit={add}>
       <label>Supplement name<input name="name" required /></label>
       <div className="habit-actions"><button className="primary">Add supplement</button></div>

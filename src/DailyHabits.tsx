@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { completionPrefix, readHabits, saveHabit, type Habit } from './habits';
-import Supplements from './Supplements';
+import Supplements, { readSupplements } from './Supplements';
 import { userStorage, userStorageChanged } from './sync/storage';
 import { AnimatedValue, GlassCheck, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { completionFeedback } from './ui/motion';
 
 type HabitView = 'lifestyle' | 'calendar' | 'today';
 
-export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: string; today: string; view?: HabitView }) {
+export default function DailyHabits({ day, today, view = 'lifestyle', onOpenLifestyle }: {
+  day: string; today: string; view?: HabitView; onOpenLifestyle?: () => void;
+}) {
   const [habits, setHabits] = useState<ReturnType<typeof readHabits>>([]);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
@@ -20,7 +22,9 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
 
   function refresh() {
     try {
-      setHabits(readHabits(day));
+      const habits = readHabits(day);
+      const hasProducts = day >= today && readSupplements(day).length > 0;
+      setHabits(hasProducts ? habits.filter(habit => habit.id !== 'Supplements') : habits);
       setError('');
     } catch { setError('Could not read habits.'); }
   }
@@ -28,7 +32,7 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
     refresh();
     window.addEventListener(userStorageChanged, refresh);
     return () => window.removeEventListener(userStorageChanged, refresh);
-  }, [day]);
+  }, [day, today]);
 
   function mark(id: string, checked: boolean) {
     if (day > today) return;
@@ -38,6 +42,15 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
       else userStorage.removeItem(key);
       refresh();
       if (checked) completionFeedback();
+      if (view === 'today' && detail.current?.contains(document.activeElement)) {
+        requestAnimationFrame(() => {
+          if (!detail.current?.open || detail.current.contains(document.activeElement)) return;
+          const next = detail.current.querySelector<HTMLElement>('.habit-list input:not(:checked)')
+            ?? detail.current.querySelector<HTMLElement>('.completed-habits > summary')
+            ?? detail.current.querySelector<HTMLElement>('.habit-close');
+          next?.focus();
+        });
+      }
     } catch { setError('Could not save this habit.'); }
   }
   function closeForm() {
@@ -72,9 +85,17 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
   }
   const daily = habits.filter(habit => habit.weeklyTarget === null);
   const weekly = habits.filter(habit => habit.weeklyTarget !== null);
-  const embedded = view === 'calendar';
-  const Heading = embedded ? 'h3' : 'h2';
+  const completed = habits.filter(habit => habit.checked);
+  if (view === 'calendar') {
+    if (day > today || (!habits.length && !error)) return null;
+    return <section className="habits embedded" aria-labelledby="habits-title">
+      <h3 id="habits-title">Habits</h3>
+      {error ? <p role="alert">{error}</p> : <p>{completed.length} of {habits.length} checked in</p>}
+      {onOpenLifestyle && <button type="button" className="feature-shortcut" onClick={onOpenLifestyle}>View habits in Lifestyle</button>}
+    </section>;
+  }
   function checklist(items: typeof habits) {
+    if (!items.length) return null;
     return <div className="habit-list">{items.map(habit =>
       <div className="habit-row" key={habit.id}>
         <label>
@@ -89,16 +110,23 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
   }
   const panel = <>
     <div className="tile-heading">
-      <Heading id="habits-title">Daily habits</Heading>
+      <h2 id="habits-title">Daily habits</h2>
       {day <= today && !error && daily.length > 0 && <span className="date-range">
         <AnimatedValue value={daily.filter(habit => habit.checked).length} /> / {daily.length}
       </span>}
     </div>
     {day > today && <p className="empty">Check off habits on or after this date.</p>}
-    {checklist(daily)}
-    {weekly.length > 0 && <><Heading className="weekly-habits-title">Weekly goals</Heading>{checklist(weekly)}</>}
+    {checklist(view === 'today' ? daily.filter(habit => !habit.checked) : daily)}
+    {weekly.some(habit => view !== 'today' || !habit.checked) && <>
+      <h3 className="weekly-habits-title">Weekly goals</h3>
+      {checklist(view === 'today' ? weekly.filter(habit => !habit.checked) : weekly)}
+    </>}
+    {view === 'today' && completed.length > 0 && <details className="completed-habits disclosure">
+      <summary>Checked in ({completed.length})</summary>
+      {checklist(completed)}
+    </details>}
     {view === 'lifestyle' && (adding || editing ? <form key={editing?.id ?? 'new'} className="habit-form" onSubmit={save}>
-      {editing && <><Heading>Edit habit</Heading><p className="measurement-note">Goal changes apply from this week.</p></>}
+      {editing && <><h3>Edit habit</h3><p className="measurement-note">Goal changes apply from this week.</p></>}
       <label>Habit name<input name="name" autoFocus required defaultValue={editing?.name} /></label>
       <label>Goal<select value={goal} onChange={e => setGoal(e.target.value)}>
         <option value="daily">Every day</option><option value="weekly">Days per week</option>
@@ -126,8 +154,11 @@ export default function DailyHabits({ day, today, view = 'lifestyle' }: { day: s
         <button type="button" className="habit-close" onClick={() => void closeGlassDialog(detail.current)}>Close</button>
         {panel}
         <Supplements day={today} today={today} checklistOnly onDueCount={setSupplementsDue} />
+        {onOpenLifestyle && <button type="button" className="feature-shortcut" onClick={() => {
+          void closeGlassDialog(detail.current).then(onOpenLifestyle);
+        }}>Manage habits and vitamins</button>}
       </GlassDialog>
     </>;
   }
-  return <section className={embedded ? 'habits embedded' : 'card habits'} aria-labelledby="habits-title">{panel}</section>;
+  return <section className="card habits" aria-labelledby="habits-title">{panel}</section>;
 }

@@ -7,7 +7,7 @@ export const dancePrefix = 'forth.folk-dance.';
 export type DancePlan = { defaults: string[]; dates: Map<string, boolean> };
 import type { ImportedWorkout } from '../apps/backend/src/intervals';
 
-export type TrainingEntry = { id: string; day: string; sport: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true; cloudSessionId?: string; imported?: ImportedWorkout };
+export type TrainingEntry = { id: string; day: string; sport: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true; cloudTitle?: string; cloudSessionId?: string; imported?: ImportedWorkout };
 
 export function workoutStatus(entry: TrainingEntry) {
   return entry.skipped ? 'Skipped' : entry.planned ? 'Scheduled' : 'Completed';

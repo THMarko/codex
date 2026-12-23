@@ -59,8 +59,8 @@ function SegmentList({ steps }: { steps: readonly Step[] }) {
       : step.end.by === 'TIME' ? `${step.end.seconds / 60} min` : 'Open duration'}</>}</li>)}</ul>;
 }
 
-export default function CloudTrainingPlan({ onApproved, published, readError }: {
-  onApproved: () => void; published: ActivePlan | null; readError: string;
+export default function CloudTrainingPlan({ onApproved, published, readError, onOpenCalendar }: {
+  onApproved: () => void; published: ActivePlan | null; readError: string; onOpenCalendar: (day: string) => void;
 }) {
   const [preview, setPreview] = useState<{ plan: Preview; inputs: PlanRequest; revisionId: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,17 +127,26 @@ export default function CloudTrainingPlan({ onApproved, published, readError }: 
   }
 
   const activeSports = [...new Set(context?.goals.map(goal => goal.sport))];
+  const sessions = published?.sessions ?? [];
+  const today = dateKey(new Date());
+  const next = sessions.find(item => item.day >= today && !item.linkedActivityId);
+  const durations = sessions.flatMap(item => item.workout?.durationRangeS ? [item.workout.durationRangeS] : []);
+  const plannedMinutes = durations.length === sessions.length && durations.length
+    ? [0, 1].map(index => Math.round(durations.reduce((sum, duration) => sum + duration[index], 0) / 60)) : null;
   return <section className="card training-plan" aria-labelledby="cloud-plan-title">
     <h2 id="cloud-plan-title">Two-week training plan</h2>
     {readError && <p role="status">{readError}</p>}
     {!preview && message && <p role="status">{message}</p>}
-    {published?.revisionId && <>
-      <ul className="plan-workouts">{published.sessions.map(session => <li key={session.id}>
-        <strong>{sports[session.sport]}</strong> <time dateTime={session.day}>{session.day}</time>
-      </li>)}</ul>
-
-    </>}
-    {published && !published.revisionId && (activeSports.length ? <form className="cloud-plan-form" onSubmit={generate}>
+    {!published && !readError && <p role="status">{navigator.onLine ? 'Loading training plan…' : 'No training plan saved on this device.'}</p>}
+    {published?.revisionId && (sessions.length > 0 ? <>
+      <p>{sessions.length} {sessions.length === 1 ? 'workout' : 'workouts'} in the approved plan
+        {plannedMinutes && <> · {plannedMinutes[0] === plannedMinutes[1] ? plannedMinutes[0] : plannedMinutes.join('–')} min planned</>}</p>
+      <button type="button" className="feature-shortcut"
+        onClick={() => onOpenCalendar((next ?? sessions[sessions.length - 1]).day)}>Open plan in Calendar</button>
+    </> : <p>No scheduled workouts in the approved plan.</p>)}
+    {published && !published.revisionId && context && (activeSports.length ? <details className="disclosure">
+      <summary>Set up a plan</summary>
+      <form className="cloud-plan-form" onSubmit={generate}>
       <p>Enter only workouts you already do comfortably. The plan uses your saved goals and available days.</p>
       {activeSports.map(sport => <fieldset key={sport}>
         <legend>{sport === 'STRENGTH' ? 'Familiar core routine' : sports[sport]}</legend>
@@ -153,7 +162,8 @@ export default function CloudTrainingPlan({ onApproved, published, readError }: 
       <label className="cloud-plan-check"><GlassCheck name="restriction" /> I have a current restriction affecting training</label>
       <label className="cloud-plan-check"><GlassCheck name="confirmed" required /> I confirm these are my current routine and limits</label>
       <button type="submit" className="primary" disabled={busy}>Generate plan</button>
-    </form> : <p>Add a supported goal and any required equipment access in Training setup.</p>)}
+      </form>
+    </details> : <p>Add a sport goal and the required equipment access to generate a plan.</p>)}
     <GlassDialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="cloud-plan-preview" onClose={() => setPreview(null)}
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="cloud-plan-preview">Training plan preview</h2>

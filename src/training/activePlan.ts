@@ -126,5 +126,6 @@ export function useActivePlan(userId: string | null) {
     };
   }, [userId, refresh]);
 
-  return { plan: snapshot?.userId === userId ? snapshot.plan : null, error: userId ? error : '', refresh };
+  const plan = snapshot?.userId === userId ? snapshot.plan : null;
+  return { plan, error: userId ? error : '', loading: !!userId && !plan && !error && navigator.onLine, refresh };
 }

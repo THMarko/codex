@@ -62,5 +62,5 @@ export function useIntervalsHistory(userId: string | null, today: string) {
     return { workouts: history.workouts.filter(withinWindow), weights: history.weights.filter(withinWindow),
       bodyFat: (history.bodyFat ?? []).filter(withinWindow) };
   }, [history, today, userId]);
-  return { ...data, failed };
+  return { ...data, failed, loaded: history?.userId === userId && history !== null };
 }
