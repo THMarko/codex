@@ -55,7 +55,7 @@ export async function importIntervals(db: Supabase, client: IntervalsClient, { f
 
 export type ImportedWorkout = {
   id: string; sport: string; local_date: string; distance_m: number | null; moving_s: number | null;
-  elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null;
+  elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null; providerLoad?: number;
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
 export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
@@ -67,7 +67,7 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   const filters = new URLSearchParams({ user_id: `eq.${db.owner}`, local_date: `gte.${oldest}` });
   filters.append('local_date', `lte.${through}`);
   const activities = new URLSearchParams(filters);
-  activities.set('select', 'id,sport,local_date,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider)');
+  activities.set('select', 'id,sport,local_date,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load)');
   activities.set('activity_sources.provider', 'eq.intervals_icu');
   activities.set('activity_sources.provider_deleted_at', 'is.null');
   activities.set('dedupe_status', 'eq.distinct');
@@ -79,19 +79,23 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   wellness.set('provider', 'eq.intervals_icu');
   wellness.set('or', '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
   wellness.set('limit', String(maxHistoryDays));
+  type HistoryRow = ImportedWorkout & { activity_sources?: { provider_training_load: number | null }[] };
   const [firstPage, weights] = await Promise.all([
-    db.data<ImportedWorkout[]>(`activities?${activities}`),
+    db.data<HistoryRow[]>(`activities?${activities}`),
     db.data<BodyComposition[]>(`daily_wellness?${wellness}`),
   ]);
   const workouts = [...firstPage];
   let page = firstPage;
   while (page.length === 500) {
     activities.set('id', `gt.${page[page.length - 1].id}`);
-    page = await db.data<ImportedWorkout[]>(`activities?${activities}`);
+    page = await db.data<HistoryRow[]>(`activities?${activities}`);
     workouts.push(...page);
   }
   return {
-    userId: db.owner, workouts,
+    userId: db.owner, workouts: workouts.map(({ activity_sources, ...row }) => {
+      const providerLoad = activity_sources?.[0]?.provider_training_load;
+      return providerLoad == null ? row : { ...row, providerLoad };
+    }),
     weights: weights.flatMap(row => row.weight_kg == null ? [] : [{ local_date: row.local_date, weight_kg: row.weight_kg }]),
     bodyFat: weights.flatMap(row => row.body_fat_percent == null ? []
       : [{ local_date: row.local_date, body_fat_percent: row.body_fat_percent }]),

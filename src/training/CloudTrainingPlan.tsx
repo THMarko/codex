@@ -35,7 +35,7 @@ function planningContext() {
     const sport = (Object.keys(sports) as PlanSport[]).find(key => sports[key] === goal.sport);
     if (sport === 'POOL_SWIM' && !profile?.equipment.includes('pool')) return [];
     if (sport === 'BIKE_INDOOR' && !profile?.equipment.includes('stationary-bike')) return [];
-    return sport ? [{ id: goal.id, sport, priority: priorities[goal.priority] }] : [];
+    return sport ? [{ id: goal.id, sport, priority: priorities[goal.priority], eventDate: goal.eventDate, focus: goal.focus }] : [];
   });
   return {
     goals, availability: profile?.availability.map(({ weekday }) => ({ weekday })) ?? [],

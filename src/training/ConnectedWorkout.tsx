@@ -1,5 +1,9 @@
 import { SegmentList } from './CloudTrainingPlan';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import WorkoutAnalysis from './WorkoutAnalysis';
+import WorkoutFeedback from './WorkoutFeedback';
+import type { ImportedWorkout } from '../../apps/backend/src/intervals';
+import type { Workout } from '../../packages/engine-core/src/workouts';
 import type { ActivityDetail } from '../../packages/intervals/src/detail';
 import { workoutRequest } from '../account/api';
 import type { ActivePlan } from './activePlan';
@@ -10,12 +14,8 @@ type MatchReview = {
   ambiguous: boolean;
 };
 
-const streamLabels: Record<string, string> = {
-  time: 'Time', distance: 'Distance', heartrate: 'Heart rate', velocity_smooth: 'Speed',
-  altitude: 'Elevation', cadence: 'Cadence', latlng: 'GPS',
-};
-
-export function ImportedActivityData({ activityId }: { activityId: string }) {
+export function ImportedActivityData({ activity, history, planned }: { activity: ImportedWorkout; history: readonly ImportedWorkout[]; planned?: Workout }) {
+  const activityId = activity.id;
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -28,13 +28,11 @@ export function ImportedActivityData({ activityId }: { activityId: string }) {
     });
     return () => controller.abort();
   }, [activityId]);
-  if (error) return <p role="status">{error}</p>;
-  if (!detail || (!detail.streams.length && !detail.intervals.length)) return null;
-  return <dl className="imported-detail-summary">
-    {detail.streams.length > 0 && <div><dt>Recorded streams</dt>
-      <dd>{detail.streams.map(stream => streamLabels[stream.type] ?? stream.type).join(', ')}</dd></div>}
-    {detail.intervals.length > 0 && <div><dt>Recorded intervals</dt><dd>{detail.intervals.length}</dd></div>}
-  </dl>;
+  return <>
+    {error && <p role="status">{error}</p>}
+    <WorkoutAnalysis key={detail ? 'streams' : 'summary'} detail={detail ?? { streams: [], intervals: [] }} activity={activity} history={history} planned={planned} />
+    <WorkoutFeedback id={activityId} />
+  </>;
 }
 
 export function ConnectedPlanSession({ session, revisionId, today, changed, blocked }: {

@@ -107,6 +107,22 @@ select is(forth_change_plan_session(current_setting('forth.connected_owner')::uu
   null,true,'skip'), 'changed','Skipping an approved workout publishes a new revision');
 select is((select status from plan_session_versions
   where revision_id='00000000-0000-4000-8000-000000000014'), 'skipped','A skipped workout remains in Calendar history');
+select is((select diff->>'reason' from decisions where revision_id='00000000-0000-4000-8000-000000000014'),
+  'Workout skipped','Engine History records the approved change');
+select is(forth_change_plan_session(current_setting('forth.connected_owner')::uuid,
+  '00000000-0000-4000-8000-000000000014','00000000-0000-4000-8000-000000000013','00000000-0000-4000-8000-000000000015',
+  current_setting('forth.connected_day')::date+1,false,'Moved'), 'changed','Reverse a skip through a validated new revision');
+select is((select status from plan_session_versions where revision_id='00000000-0000-4000-8000-000000000015'),
+  'scheduled','The new revision restores the skipped session');
+select is((forth_save_workout_feedback(current_setting('forth.connected_owner')::uuid,
+  current_setting('forth.connected_activity')::uuid,0,7.5,'tired','Kept easy') ->> 'effort_cr10')::numeric,
+  7.5::numeric, 'Saves measured perceived exertion and optional feedback');
+select is(forth_save_workout_feedback(current_setting('forth.connected_owner')::uuid,
+  current_setting('forth.connected_activity')::uuid,0,8,'usual','Stale write'), null::jsonb,
+  'A stale device cannot overwrite newer feedback');
+select is(forth_save_workout_feedback('00000000-0000-4000-8000-000000000002',
+  current_setting('forth.connected_activity')::uuid,0,8,'usual','Other account'), null::jsonb,
+  'Another owner cannot write feedback on the workout');
 reset role;
 select * from finish();
 rollback;

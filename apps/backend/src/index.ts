@@ -4,6 +4,8 @@ import { ApiError, body, json, record, sameOrigin, uuid } from './http';
 import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readIntervalsStatus, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
+import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
+import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, Supabase, type Bindings } from './supabase';
 
@@ -81,6 +83,12 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       if (exportEnabled) afterResponse(() => syncPlannedWorkouts(db, intervals(), today()));
       return json({ exportEnabled });
     }
+    if (path === '/api/workouts/feedback' && request.method === 'GET') {
+      return json(await readWorkoutFeedback(db,url.searchParams.get('activity')));
+    }
+    if (path === '/api/workouts/feedback' && request.method === 'POST') {
+      return json(await saveWorkoutFeedback(db,await body(request)));
+    }
     if (path === '/api/intervals/detail' && request.method === 'POST') {
       return json(await readIntervalsDetail(db, intervals(), (await body(request)).id));
     }
@@ -144,6 +152,12 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       }
     }
 
+    if (path === '/api/plans/review' && request.method === 'GET') return json(await readEngineReview(db, today()));
+    if (request.method === 'POST' && (path === '/api/plans/review' || path === '/api/plans/reverse')) {
+      const result = await (path.endsWith('/reverse') ? undoEngineMove : applyEngineMove)(db, today(), await body(request));
+      afterResponse(refreshCalendar);
+      return json(result);
+    }
     if (path === '/api/plans/active' && request.method === 'GET') return json({ ...await readPublishedPlan(db), userId: db.owner });
     if (path === '/api/plans/preview' && request.method === 'POST') return json(await buildPlan(db, env, (await body(request)).inputs));
     if (path === '/api/plans/approve' && request.method === 'POST') {

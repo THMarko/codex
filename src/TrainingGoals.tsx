@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
-import { goalPrefix as prefix, goalSports, isPriority, priorities, readGoal, readGoals, type Goal } from './trainingGoalsData';
+import { goalPrefix as prefix, goalFocus, goalSports, isPriority, priorities, readGoal, readGoals, type Goal } from './trainingGoalsData';
 import { userStorage, userStorageChanged } from './sync/storage';
 
-export default function TrainingGoals() {
+export default function TrainingGoals({ counts = {} }: { counts?: Record<string, number> }) {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [draft, setDraft] = useState<Goal | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -42,6 +42,8 @@ export default function TrainingGoals() {
     const name = String(fields.get('name') ?? '').trim();
     const sport = String(fields.get('sport') ?? '');
     const priority = fields.get('priority');
+    const eventDate = String(fields.get('eventDate') ?? '');
+    const focus = String(fields.get('focus') ?? '');
     if (!name || name.length > 100 || !goalSports.includes(sport) || !isPriority(priority)) {
       setFormError('Enter a name and choose a sport and priority.');
       return;
@@ -49,13 +51,13 @@ export default function TrainingGoals() {
     try {
       if (draft.id) {
         const current = readGoal(draft.id);
-        if (!current || current.name !== draft.name || current.sport !== draft.sport || current.priority !== draft.priority) {
+        if (!current || current.name !== draft.name || current.sport !== draft.sport || current.priority !== draft.priority || current.eventDate !== draft.eventDate || current.focus !== draft.focus) {
           refresh();
           setFormError('This goal changed elsewhere. Reopen it to edit the latest version.');
           return;
         }
       }
-      userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, sport, priority }));
+      userStorage.setItem(draft.id || prefix + crypto.randomUUID(), JSON.stringify({ name, sport, priority, ...(eventDate ? { eventDate } : {}), ...(focus ? { focus } : {}) }));
       refresh();
       void closeGlassDialog(dialog.current);
       setNotice(draft.id ? 'Sport goal updated.' : 'Sport goal added.');
@@ -72,7 +74,9 @@ export default function TrainingGoals() {
       {goals.map(goal => <li key={goal.id} className="goal-item">
         <strong>{goal.name}</strong>
         <span className="goal-priority" data-priority={goal.priority}>{goal.priority} priority</span>
-        <span className="goal-sport">{goal.sport}</span>
+        <span className="goal-sport">{goal.sport}{goal.focus ? ' · ' + goalFocus[goal.focus] : ''}
+          {goal.eventDate ? ' · ' + goal.eventDate : ''}</span>
+        {!!counts[goal.sport] && <small>{counts[goal.sport]} logged in the last 28 days</small>}
         <button type="button" className="goal-edit" aria-haspopup="dialog" aria-label={'Edit ' + goal.name} onClick={() => open(goal)}>Edit</button>
       </li>)}
     </ul> : <p className="empty">Add a sport goal to set your training priorities.</p>}
@@ -87,6 +91,11 @@ export default function TrainingGoals() {
         <label>Priority<select name="priority" defaultValue={draft.priority}>
           {priorities.map(priority => <option key={priority}>{priority}</option>)}
         </select></label>
+        <label>Training focus<select name="focus" defaultValue={draft.focus ?? ''}>
+          <option value="">Choose if relevant</option>
+          {Object.entries(goalFocus).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <label>Event date (optional)<input name="eventDate" type="date" defaultValue={draft.eventDate} /></label>
         {formError && <p role="alert">{formError}</p>}
         <div className="weight-actions">
           <button type="button" onClick={() => void closeGlassDialog(dialog.current)}>Cancel</button>

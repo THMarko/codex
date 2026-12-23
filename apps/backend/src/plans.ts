@@ -8,7 +8,7 @@ type PlanSport = typeof planSports[number];
 
 export type PlanRequest = {
   availability: { weekday: number; minutes?: number }[];
-  goals: { id: string; sport: PlanSport; priority: number }[];
+  goals: { id: string; sport: PlanSport; priority: number; eventDate?: string; focus?: 'ENDURANCE' | 'SPEED' | 'MAINTENANCE' }[];
   routine: { sport: PlanSport; count: number; minutes: number; warmup?: number; cooldown?: number; maxMeters?: number }[];
   blockedDates: string[];
   recurringDanceWeekdays: number[];
@@ -56,7 +56,13 @@ function getPlanInputs(raw: unknown) {
   const goals: PlanningGoal[] = unique(array(data.goals, 40).map(item => {
     const row = record(item);
     if (typeof row.id !== 'string' || !row.id.length || row.id.length > 120) invalid();
-    return { id: row.id, sport: planSport(row.sport), priority: integer(row.priority, 1, 5) as PlanningGoal['priority'], kind: 'DEVELOPMENT' as const };
+    const eventDate = row.eventDate;
+    if (eventDate !== undefined && !calendarDay(eventDate)) invalid();
+    const focus = row.focus;
+    if (focus !== undefined && focus !== 'ENDURANCE' && focus !== 'SPEED' && focus !== 'MAINTENANCE') invalid();
+    return { id: row.id, sport: planSport(row.sport), priority: integer(row.priority, 1, 5) as PlanningGoal['priority'],
+      kind: eventDate ? 'RACE' : focus === 'MAINTENANCE' ? 'MAINTENANCE' : 'DEVELOPMENT',
+      ...(eventDate ? { eventDate } : {}), ...(focus ? { focusWeights: { [focus]: 1 } } : {}) };
   }), item => item.id);
   const sessions: RoutineSession[] = unique(array(data.routine, 7).map(item => {
     const row = record(item);
@@ -99,6 +105,7 @@ type ActivityRow = {
   id: string; sport: Sport; local_date: string; started_at: string | null; known_at: string;
   distance_m: number | null; moving_s: number | null; elapsed_s: number | null;
   avg_hr_bpm: number | null; ascent_m: number | null; version: number;
+  workout_feedback?: { known_at: string; effort_cr10: number | null }[];
   activity_sources?: { provider: string; source_id: string; upstream_source: string | null; provider_deleted_at?: string | null }[];
 };
 
@@ -124,16 +131,21 @@ async function coverage(db: Supabase, today: string): Promise<DayCoverageInput[]
 
 async function history(db: Supabase, localToday: string): Promise<ActivitySummaryInput[]> {
   const params = new URLSearchParams({
-    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source,provider_deleted_at)',
+    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source,provider_deleted_at),workout_feedback(known_at,effort_cr10)',
     user_id: `eq.${db.owner}`, dedupe_status: 'eq.distinct', local_date: `gte.${shiftDay(localToday, -30)}`,
     order: 'local_date.asc,id.asc', limit: '1000',
+    'workout_feedback.order': 'version.desc', 'workout_feedback.limit': '1',
   });
   params.append('local_date', `lte.${localToday}`);
   const rows = await db.data<ActivityRow[]>(`activities?${params}`);
   if (rows.length >= 1000) throw new ApiError(409, 'HISTORY_LIMIT', 'The planning history exceeds the current review limit.');
   return rows.filter(row => !row.activity_sources?.length || row.activity_sources.some(source => !source.provider_deleted_at)).map(row => {
     const link = row.activity_sources?.length === 1 ? row.activity_sources[0] : undefined;
+    const feedback = row.workout_feedback?.[0];
     return {
+      ...(feedback?.effort_cr10 != null && row.elapsed_s != null ? { sessionS: row.elapsed_s,
+        context: { sessionDefinition: 'recorded-elapsed' }, feedback: { knownAt: new Date(feedback.known_at).toISOString(),
+          sessionRpeCr10: feedback.effort_cr10, sessionDefinition: 'recorded-elapsed' } } : {}),
       id: row.id, sourceId: link?.source_id ?? row.id, source: link ? [link.provider, link.upstream_source].filter(Boolean).join(':') : 'canonical',
       userId: db.owner, sport: row.sport, localDate: row.local_date,
       startedAt: row.started_at ? new Date(row.started_at).toISOString() : null, knownAt: new Date(row.known_at).toISOString(),
@@ -172,11 +184,11 @@ export async function buildPlan(db: Supabase, env: Bindings, raw: unknown) {
   return (await preparePlan(db, env, raw)).plan;
 }
 
-type RevisionRow = { id: string; input_fingerprint: string };
+type RevisionRow = { id: string; input_fingerprint: string; starts_on: string; ends_before: string };
 type SessionRow = { logical_session_id: string; local_date: string; sport: PlanSport; title: string; workout: unknown; status: 'scheduled' | 'skipped' };
 
 async function getRevision(db: Supabase, revisionId?: string) {
-  const params = new URLSearchParams({ select: 'id,input_fingerprint', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
+  const params = new URLSearchParams({ select: 'id,input_fingerprint,starts_on,ends_before', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
   if (revisionId) params.set('id', `eq.${revisionId}`);
   else params.set('is_active', 'eq.true');
   return (await db.data<RevisionRow[]>(`plan_revisions?${params}`))[0];
@@ -193,7 +205,7 @@ export async function readPublishedPlan(db: Supabase) {
     select: 'logical_session_id,activity_id' });
   const matches = rows.length ? await db.data<{ logical_session_id: string; activity_id: string }[]>('activity_matches?' + matchQuery) : [];
   const bySession = new Map(matches.map(match => [match.logical_session_id, match.activity_id]));
-  return { revisionId: revision.id, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
+  return { revisionId: revision.id, startsOn: revision.starts_on, endsBefore: revision.ends_before, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
     sport: row.sport, title: row.title, workout: row.workout, status: row.status, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }
 

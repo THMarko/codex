@@ -10,6 +10,7 @@ import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './Persona
 import WorkoutCommitments, { workoutCommitments } from './WorkoutCommitments';
 import { addLocalDays, dancePrefix, dateKey, hasScheduledDance, nextWorkout, readDancePlan, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
 import TrainingGoals from './TrainingGoals';
+import EngineReview from './training/EngineReview';
 import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
 import WorkoutLogForm from './training/WorkoutLogForm';
@@ -52,6 +53,7 @@ function ImportedWorkoutDetails({ workout }: { workout: ImportedWorkout }) {
   ] as const;
   return <>
     <div><dt>Source</dt><dd>Intervals.icu</dd></div>
+    {workout.providerLoad != null && <div><dt>Intervals.icu training load</dt><dd>{workoutNumber.format(workout.providerLoad)}</dd></div>}
     {metrics.map(([label, value, divisor, unit]) => value === null ? null
       : <div key={label}><dt>{label}</dt><dd>{workoutNumber.format(value / divisor)} {unit}</dd></div>)}
   </>;
@@ -466,7 +468,12 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} />}
-      {view === 'Training' && <TrainingGoals />}
+      {view === 'Training' && <TrainingGoals counts={entries.reduce<Record<string, number>>((counts, entry) => {
+        if (entry.day >= dateKey(addLocalDays(new Date(today + 'T12:00:00'), -27)) && entry.day <= today
+          && workoutStatus(entry) === 'Completed') counts[entry.sport] = (counts[entry.sport] ?? 0) + 1;
+        return counts;
+      }, {})} />}
+      {view === 'Training' && session.authenticated && <EngineReview revision={activePlan.plan?.revisionId} changed={activePlan.refresh} />}
       {view === 'Training' && <TrainingProfile />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
         <div className="tile-heading">
@@ -519,7 +526,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
       {view === 'Calendar' && <DanceSchedule key={day}
         monday={monday} today={today} plan={dancePlan} error={scheduleError} onChange={setDanceDay} />}
     </div>
-    <GlassDialog ref={detailsDialog} className="weight-dialog workout-details" aria-labelledby="workout-details-title"
+    <GlassDialog ref={detailsDialog} className="weight-dialog workout-details" expanded={!!details?.imported} aria-labelledby="workout-details-title"
       onClose={() => setDetailsId(null)}>
       <h2 id="workout-details-title">Workout details</h2>
       {details ? <>
@@ -532,7 +539,7 @@ function App({ accountControls, session }: { accountControls: ReactNode; session
           {details.imported && <ImportedWorkoutDetails workout={details.imported} />}
           {details.note && <div><dt>Note</dt><dd className="session-note">{details.note}</dd></div>}
         </dl>
-        {details.imported && <ImportedActivityData key={details.imported.id} activityId={details.imported.id} />}
+        {details.imported && <ImportedActivityData key={details.imported.id} activity={details.imported} history={imported.workouts} planned={linkedPlan?.workout} />}
         {linkedPlan && activePlan.plan?.revisionId && <ConnectedPlanSession
           key={activePlan.plan.revisionId + linkedPlan.id} revisionId={activePlan.plan.revisionId}
           session={linkedPlan} today={today} blocked={target => currentCommitments(target).length > 0
