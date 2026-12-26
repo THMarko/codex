@@ -1,0 +1,48 @@
+import {
+  workoutOperation, type SessionStatus, type WorkoutConflict, type WorkoutSession, type WorkoutSyncResult,
+} from '../../../packages/user-sync/src/workoutSession';
+import { ApiError } from './http';
+import type { Supabase } from './supabase';
+
+type SessionRow = {
+  user_id: string; id: string; revision: number; status: SessionStatus; started_at: string;
+  finished_at: string | null; local_date: string; time_zone: string; title: string; notes: string;
+};
+type MutationResponse =
+  | { status: 'applied'; session: SessionRow }
+  | { status: 'review'; reason: WorkoutConflict['reason']; session: SessionRow | null }
+  | { status: 'invalid' };
+
+function sessionSnapshot(row: SessionRow, owner: string): WorkoutSession {
+  if (row.user_id !== owner) throw new ApiError(502, 'INVALID_WORKOUT_RESPONSE', 'FORTH received an invalid workout response.');
+  return {
+    id: row.id, revision: row.revision, status: row.status, startedAt: new Date(row.started_at).toISOString(),
+    finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
+    localDate: row.local_date, timeZone: row.time_zone, title: row.title, notes: row.notes,
+  };
+}
+
+export async function readWorkoutSessions(db: Supabase) {
+  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes';
+  const [active, recent] = await Promise.all([
+    db.data<SessionRow[]>(base + '&status=eq.active&limit=1'),
+    db.data<SessionRow[]>(base + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
+  ]);
+  return [...active, ...recent].map(row => sessionSnapshot(row, db.owner));
+}
+
+export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<WorkoutSyncResult> {
+  const operation = workoutOperation(input);
+  if (!operation) throw new ApiError(400, 'INVALID_WORKOUT_OPERATION', 'This workout edit is invalid.');
+  const { draft } = operation;
+  const result = await db.rpc<MutationResponse>('forth_apply_workout_session', {
+    p_operation_id: operation.id, p_device_id: operation.deviceId, p_base_revision: operation.baseRevision,
+    p_session_id: draft.id, p_started_at: draft.startedAt, p_time_zone: draft.timeZone,
+    p_status: draft.status, p_finished_at: draft.finishedAt, p_title: draft.title, p_notes: draft.notes,
+  });
+  if (result.status === 'invalid') throw new ApiError(409, 'WORKOUT_OPERATION_REUSED', 'This edit ID already belongs to a different workout change.');
+  if (result.status === 'review') {
+    return { status: 'review', reason: result.reason, session: result.session?.id ? sessionSnapshot(result.session, db.owner) : null };
+  }
+  return { status: 'applied', session: sessionSnapshot(result.session, db.owner) };
+}

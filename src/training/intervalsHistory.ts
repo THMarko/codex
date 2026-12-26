@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ImportedBodyFat, ImportedWeight, ImportedWorkout } from '../../apps/backend/src/intervals';
+import type { ImportedBodyFat, ImportedWeight, ImportedWorkout, TodayEvidence } from '../../apps/backend/src/intervals';
 import { historyStart } from '../../packages/intervals/src/historyRange';
+import { request } from '../account/api';
 
 export const intervalsHistoryChanged = 'forth-intervals-history-changed';
-const empty = { workouts: [], weights: [], bodyFat: [] };
-type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[]; bodyFat?: ImportedBodyFat[] };
+const empty = { workouts: [], weights: [], bodyFat: [], today: undefined };
+type History = { userId: string; workouts: ImportedWorkout[]; weights: ImportedWeight[]; bodyFat?: ImportedBodyFat[]; today?: TodayEvidence };
 
 function readCache(key: string): History | null {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') as History | null; }
@@ -17,15 +18,17 @@ export function useIntervalsHistory(userId: string | null, today: string) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!userId) return;
+    const owner: string = userId;
     setHistory(readCache(cacheKey));
-    let request: AbortController | undefined;
+    let pending: AbortController | undefined;
     async function refresh() {
       if (!navigator.onLine) return;
-      request?.abort();
+      pending?.abort();
       const controller = new AbortController();
-      request = controller;
+      pending = controller;
       try {
-        const response = await fetch('/api/intervals/history?through=' + today, {
+        const response = await request('/api/intervals/history?through=' + today + '&include=today', {
+          headers: { 'X-Forth-User': owner },
           cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
         });
         if (!response.ok) throw new Error('History unavailable');
@@ -49,7 +52,7 @@ export function useIntervalsHistory(userId: string | null, today: string) {
     window.addEventListener(intervalsHistoryChanged, refresh);
     window.addEventListener('online', refresh);
     return () => {
-      request?.abort();
+      pending?.abort();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener(intervalsHistoryChanged, refresh);
       window.removeEventListener('online', refresh);
@@ -60,7 +63,7 @@ export function useIntervalsHistory(userId: string | null, today: string) {
     const oldest = historyStart(today);
     const withinWindow = (row: { local_date: string }) => row.local_date >= oldest && row.local_date <= today;
     return { workouts: history.workouts.filter(withinWindow), weights: history.weights.filter(withinWindow),
-      bodyFat: (history.bodyFat ?? []).filter(withinWindow) };
+      bodyFat: (history.bodyFat ?? []).filter(withinWindow), today: history.today };
   }, [history, today, userId]);
   return { ...data, failed, loaded: history?.userId === userId && history !== null };
 }

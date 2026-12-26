@@ -24,11 +24,13 @@ export class Workspace {
     private readonly owner: string,
     private readonly newId: () => string,
     private readonly onChange: () => void,
+    private readonly mayImportLegacy = false,
   ) {
     this.prefix = `forth.sync.v1.${owner}.`;
   }
 
   prepareLegacy() {
+    if (!this.mayImportLegacy) return;
     const prepared = this.prefix + 'legacy-prepared';
     if (this.disk.getItem(prepared)) return;
     if (this.disk.getItem(legacyOwnerKey) === null) this.disk.setItem(legacyOwnerKey, this.owner);
@@ -58,7 +60,7 @@ export class Workspace {
       } else if (slot.startsWith(pendingPrefix)) {
         const { order, operation } = JSON.parse(raw) as Omit<Queued, 'slot'>;
         pending.push({ slot, order, operation });
-      } else if (slot.startsWith(legacyPrefix)) {
+      } else if (slot.startsWith(legacyPrefix) && this.mayImportLegacy && this.disk.getItem(legacyOwnerKey) === this.owner) {
         const key = slot.slice(legacyPrefix.length);
         const value = this.disk.getItem(key);
         if (value !== null) pending.push({

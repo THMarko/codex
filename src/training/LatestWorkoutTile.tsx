@@ -119,6 +119,9 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
   const previousScroll = useRef(0);
   const paging = useRef<symbol | null>(null);
   const arrival = useRef<WorkoutDirection | null>(null);
+  const browserEntry = useRef<string | null>(null);
+  const restoringEntry = useRef(false);
+  const lastEdgeCommit = useRef(-Infinity);
   const detailCache = useRef(new Map<string, ActivityDetail>());
   const id = (selected ?? latest)?.imported?.id;
   function reload() {
@@ -242,12 +245,41 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
     paging.current = null;
   }
 
-  const swipe = useWorkoutSwipe(page, selected !== null, canMove, (direction, offset) => void move(direction, offset));
+  useWorkoutSwipe(dialog, page, selected !== null, canMove, (direction, offset) => {
+    lastEdgeCommit.current = performance.now();
+    void move(direction, offset);
+  });
+
+  const browserMove = useRef(move);
+  useLayoutEffect(() => { browserMove.current = move; });
+  useEffect(() => {
+    function handleBrowserBack(event: PopStateEvent) {
+      if (!browserEntry.current || !dialog.current?.open || 'closing' in dialog.current.dataset) return;
+      // The Training entry created by the opening tap absorbs a native browser-back swipe.
+      if (event.state?.forthWorkoutViewer === browserEntry.current) {
+        restoringEntry.current = false;
+        return;
+      }
+      event.stopImmediatePropagation();
+      window.history.forward();
+      if (!restoringEntry.current && performance.now() - lastEdgeCommit.current > 400) void browserMove.current(1);
+      restoringEntry.current = true;
+    }
+    window.addEventListener('popstate', handleBrowserBack, true);
+    return () => window.removeEventListener('popstate', handleBrowserBack, true);
+  }, []);
   const tileDetail = latest?.imported ? detailCache.current.get(latest.imported.id) : undefined;
   const openState = id ? state?.id === id ? state : { id, detail: detailCache.current.get(id) } : undefined;
   return <>
     {latest ? <GlassTile ref={origin} className="latest-workout-tile" aria-haspopup="dialog" onClick={() => {
       previousScroll.current = window.scrollY;
+      if (navigator.maxTouchPoints > 0) {
+        const key = crypto.randomUUID();
+        window.history.pushState({ forthView: 'Training', forthWorkoutViewer: key }, '');
+        browserEntry.current = key;
+        restoringEntry.current = false;
+        lastEdgeCommit.current = -Infinity;
+      }
       setSelected(latest);
     }}>
       <span>Latest workout</span><strong>{workoutName(latest, tileDetail)}</strong>
@@ -256,7 +288,7 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
     </GlassTile> : <section className="card latest-workout-tile" aria-labelledby="latest-workout-empty">
       <h2 id="latest-workout-empty">Latest workout</h2><p className="empty">{notice || 'No completed workouts yet.'}</p>
     </section>}
-    <GlassDialog ref={dialog} className="latest-workout-dialog" expanded aria-labelledby="latest-workout-title" {...swipe}
+    <GlassDialog ref={dialog} className="latest-workout-dialog" expanded aria-labelledby="latest-workout-title"
       onKeyDown={event => {
         if (event.defaultPrevented || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
         if (event.target instanceof Element && event.target.closest('input, textarea, select, [role="slider"]')) return;
@@ -264,6 +296,10 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
         void move(event.key === 'ArrowLeft' ? 1 : -1);
       }}
       onClose={() => {
+        const key = browserEntry.current;
+        browserEntry.current = null;
+        restoringEntry.current = false;
+        if (key && window.history.state?.forthWorkoutViewer === key) window.history.back();
         paging.current = null;
         setPagingNotice('');
         setSelected(null);

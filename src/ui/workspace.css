@@ -1,0 +1,89 @@
+.app-shell {
+  margin-inline: auto;
+  inline-size: min(1168px, calc(100% - max(36px, env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px) + 24px)));
+}
+
+.app-shell[data-layout="desktop"] { inline-size: min(1168px, calc(100% - 64px)); }
+.app-shell[data-layout="compact"] .overview { padding-block: 26px 18px; }
+.training-calendar { grid-column: 1 / -1; justify-self: start; }
+.today-tile { min-width: 0; }
+.today-greeting { color: #e5e5e5; font-size: 19px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.today-calendar .tile-heading { gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.today-calendar .week-strip { width: 100%; }
+.today-calendar .week-strip button { min-width: 0; }
+.today-calendar .week-strip i { width: 4px; height: 4px; border-radius: 50%; background: #bdbdbd; }
+.today-workout { display: grid; align-content: start; align-items: start; gap: 8px; height: 100%; }
+.today-workout p:not(.empty) { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.today-workout time { color: var(--muted); font-size: 14px; }
+.today-workout .feature-shortcut { justify-self: start; }
+.today-health { display: grid; gap: 10px; }
+.today-health > h2 { padding: 2px 2px 0; }
+.today-health-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.today-health-layout .weight-tile { grid-area: auto; min-width: 0; }
+.today-reading { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 7px; min-height: 118px; }
+.today-reading h3 { margin: 0; color: #d7d7d7; font-size: 15px; font-weight: 550; }
+.today-reading strong { font-size: clamp(17px, 2.7vw, 25px); font-variant-numeric: tabular-nums; line-height: 1.15; overflow-wrap: anywhere; }
+.today-reading small { color: var(--muted); line-height: 1.35; font-size: 12px; }
+.today-reading.forth-score { border-color: #424242; background: radial-gradient(85% 86% at 32% 0%, #323232, transparent), var(--surface); }
+.forth-score h3 { font-weight: 700; letter-spacing: -.025em; }
+.today-tile-habits progress { width: 100%; height: 7px; margin-top: 10px; accent-color: #ddd; }
+.habit-row[data-complete="true"], .supplement-row[data-complete="true"] { color: var(--muted); }
+.supplement-reminder summary, .habit-actions button { min-height: 44px; }
+.supplement-row { min-width: 0; }
+.supplement-row .habit-actions { flex-wrap: wrap; }
+.supplements.embedded { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.supplements.embedded h3 { margin: 0; font-size: 19px; }
+.activity .tile-heading { flex-wrap: wrap; gap: 8px; }
+
+.dashboard.view-settings, .dashboard.view-together { grid-template: auto / minmax(0, 1fr); }
+.settings-page, .together-page { display: grid; gap: 14px; min-width: 0; align-items: start; }
+.settings-page { max-width: 50rem; }
+.settings-page > .settings-section { margin: 0; padding: clamp(18px, 3vw, 27px); border: 1px solid var(--line); scroll-margin-block-start: 18px; }
+.settings-section h2 { margin-bottom: 10px; }
+.settings-search { display: grid; gap: 8px; color: #d8d8d8; font-size: 14px; }
+.settings-search input { width: min(100%, 32rem); min-height: 46px; padding: 8px 12px; color: inherit; background: var(--surface); border: 1px solid #454545; border-radius: 12px; font-size: 16px; }
+.settings-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.settings-section a.feature-shortcut { display: inline-flex; align-items: center; color: inherit; }
+.settings-state { margin-bottom: 2px; }
+.training-preferences { display: grid; gap: 12px; margin-top: 12px; }
+.training-preferences p { color: var(--muted); line-height: 1.4; font-size: 14px; }
+.training-preferences .primary { justify-self: start; }
+.training-preferences .preference-sports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; padding: 0; margin: 0; border: 0; }
+.preference-sports label { display: flex; align-items: center; min-height: 44px; gap: 7px; }
+.first-run .weight-actions { margin-top: 12px; flex-wrap: wrap; }
+.today-layout-list label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; }
+.today-layout-list label span { overflow-wrap: anywhere; }
+.today-layout-editor .goal-add { margin-top: 12px; }
+.together-page .account-form { margin-top: 18px; }
+.together-page :is(h3, p, span) { overflow-wrap: anywhere; }
+.together-page h3 { margin: 0; font-size: 18px; }
+.together-page p { margin-top: 6px; color: var(--muted); }
+.together-page .tile-heading { gap: 8px; flex-wrap: wrap; }
+.together-groups > li { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.together-invitations { margin-top: 6px; }
+.together-invitations li { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; }
+.together-page .habit-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 12px; }
+
+.app-shell[data-layout="desktop"] .view-today {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas: "greeting greeting" "preview next" "health health" "habits supplements" "activity consistency" "tools tools";
+  align-items: start;
+}
+.app-shell[data-layout="desktop"] .today-tile-greeting { grid-area: greeting; }
+.app-shell[data-layout="desktop"] .today-tile-calendar { grid-area: preview; }
+.app-shell[data-layout="desktop"] .today-tile-workout { grid-area: next; align-self: stretch; }
+.app-shell[data-layout="desktop"] .today-tile-health { grid-area: health; }
+.app-shell[data-layout="desktop"] .today-tile-habits { grid-area: habits; }
+.app-shell[data-layout="desktop"] .today-tile-supplements { grid-area: supplements; }
+.app-shell[data-layout="desktop"] .today-tile-activity { grid-area: activity; }
+.app-shell[data-layout="desktop"] .today-tile-consistency { grid-area: consistency; }
+.app-shell[data-layout="desktop"] .today-tools { grid-area: tools; }
+.app-shell[data-layout="desktop"] .today-health-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.app-shell[data-layout="desktop"] .together-page { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.app-shell[data-layout="compact"] .view-training { grid-template: auto / minmax(0, 1fr); grid-template-areas: "latest" "plan" "goals" "setup"; }
+
+@media (max-width: 370px) {
+  .app-shell { inline-size: calc(100% - 24px); }
+  .today-reading { padding: 14px; }
+  .today-health-layout .weight-tile { padding: 12px; }
+}

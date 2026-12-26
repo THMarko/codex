@@ -22,7 +22,7 @@ port = 54323
 [auth]
 enabled = true
 site_url = "http://localhost:5173"
-additional_redirect_urls = ["http://127.0.0.1:5173"]
+additional_redirect_urls = ["http://127.0.0.1:5173", "http://127.0.0.1:8788/account/setup", "http://localhost:8788/account/setup"]
 enable_signup = false
 enable_anonymous_sign_ins = false
 enable_refresh_token_rotation = true
@@ -31,3 +31,11 @@ minimum_password_length = 12
 [auth.email]
 enabled = true
 enable_confirmations = true
+
+[auth.email.template.invite]
+subject = "Join FORTH"
+content_path = "./supabase/templates/forth-invite.html"
+
+[auth.email.template.recovery]
+subject = "Reset your FORTH password"
+content_path = "./supabase/templates/forth-recovery.html"

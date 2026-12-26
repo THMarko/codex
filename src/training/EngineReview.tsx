@@ -4,7 +4,7 @@ import { workoutRequest } from '../account/api';
 import { intervalsHistoryChanged } from './intervalsHistory';
 
 type Review = Awaited<ReturnType<typeof readEngineReview>>;
-export default function EngineReview({ revision, changed }: { revision?: string | null; changed: () => Promise<void> }) {
+export default function EngineReview({ revision, changed, readOnly = false }: { revision?: string | null; changed: () => Promise<void>; readOnly?: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
   const [hidden, setHidden] = useState<string[]>([]);
@@ -59,11 +59,11 @@ export default function EngineReview({ revision, changed }: { revision?: string 
         <p>{p.target ? 'Moving to ' + p.target + ' keeps the same workout on an available day.'
           : 'No nearby available day passed the scheduling checks. Review the Calendar.'}</p>
         <small>Based on current commitments. {review.wellnessDays} recent days have wellness observations.</small>
-        <div className="habit-actions">
+        {!readOnly && <div className="habit-actions">
           <button type="button" disabled={busy} onClick={()=>setHidden(current=>[...current,p.revisionId+p.sessionId])}>Keep plan</button>
           {p.target && <button type="button" className="primary" disabled={busy}
             onClick={()=>void submit('plans/review',p)}>Approve move</button>}
-        </div>
+        </div>}
       </li>)}</ul>
     </details>}
     {review.decisions.length > 0 && <details className="disclosure">
@@ -76,7 +76,7 @@ export default function EngineReview({ revision, changed }: { revision?: string 
           <strong>{after.title}</strong> <time dateTime={decision.known_at}>{new Date(decision.known_at).toLocaleString()}</time>
           <p>{before ? before.day+' · '+before.status+' → ' : ''}{after.day} · {after.status}</p>
           <small>{reason} · User approved{review.exportEnabled ? ' · See Settings for calendar sync' : ''}</small>
-          {reversible && <button type="button" disabled={busy} onClick={()=>{
+          {!readOnly && reversible && <button type="button" disabled={busy} onClick={()=>{
             if(window.confirm('Recheck and restore the previous workout?')) void submit('plans/reverse',{decisionId:decision.id});
           }}>Reverse decision</button>}
         </li>;

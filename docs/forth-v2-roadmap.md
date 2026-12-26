@@ -1,0 +1,126 @@
+# FORTH v2 implementation roadmap and checklist
+
+26 December 2026 · **Local foundation and workspace upgrade. Hosted database verified, release gates open.** · [Repository audit](forth-v2-audit.md)
+
+The approved v2 specification governs each phase. The implementation extends the existing React/Vite PWA, Cloudflare Pages Functions, Supabase Auth/Postgres and modular FORTH Engine. Each phase ends with passing regressions, acceptance evidence and an updated checklist before the next phase starts. Host integration and production release use separate approval gates.
+
+## Phase 0 – Audit and approval
+
+- [x] Read the complete v2 specification and review the previous product and Engine decisions against the actual checkout.
+- [x] Inventory routes, components, local persistence, API entry points, migrations, Auth, provider adapter and hosted configuration.
+- [x] Compare the hosted ledger with the repository. Run the existing JavaScript and SQL suites, production build and browser baseline.
+- [x] Document release blockers, source and licensing limits, data-preservation steps and the required tests.
+- [x] Obtain owner approval to begin Phase 1.
+
+## Phase 1 – Identity, schema and offline foundation
+
+**Depends on** Phase 0 approval. **Covers** v2 §6.5 and §§12–14 foundations. [Local evidence and staging runbook](phase-v2-foundation.md)
+
+- [x] Create the local implementation branch and preserve the existing workout-swipe edits.
+- [x] Align the 13 baseline filenames to the verified hosted versions with their contents intact. Rehearse the additive upgrade and restore with synthetic legacy data.
+- [x] Implement request-scoped Auth identity, owner-token reads, invite-led provisioning, password recovery/setup, refreshed sessions, and account-aware sign-out. Preserve the original owner and provider link.
+- [x] Add owner policies, revision guards, a versioned account time zone, server rollout controls, and the event-trigger grant remediation. Exercise SQL roles and the Pages request paths locally.
+- [x] Implement owner-keyed IndexedDB workout envelopes, atomic outbox writes, replay receipts, retry/backoff and explicit conflict review. Verify offline reload and a lost-response retry through Chromium and the database-backed test adapter.
+- [x] Restrict legacy Local Storage imports to the verified original owner. Keep the raw and structured records and the existing sync format.
+- [x] Create the authorized $0/month Supabase project in the existing organization. Replay the 13 baseline migrations and the foundation, verify their stored SQL fingerprints and canonical versions, and exercise the owner and service roles with rolled-back synthetic fixtures.
+- [x] Disable public signup on staging and verify that anonymous sign-ins are disabled and email confirmation is enabled.
+- [ ] Connect a Pages preview to the isolated Supabase project. Verify actual Auth, invitation and recovery email, direct PostgREST permissions, account switching, hosted recovery, and the original provider flow. Decide hosted password protection within the approved plan before inviting external accounts.
+
+**Acceptance** Existing and newly provisioned test accounts sign in and recover access. Cross-owner API, RPC, cache, preference and pending-queue requests are rejected or isolated. Duplicate retries and competing commits preserve canonical revisions. Upgrade dry run and restore rehearsal preserve every data domain listed below. Existing Node, SQL and browser checks remain green.
+
+## Phase 2 – Navigation, Today, Calendar and Settings
+
+**Depends on** Phase 1 identity and preference contracts. **Covers** §§1–3 and §§11.1–11.2.
+
+- [x] Route Today, Training, Progress and Together through a four-link phone pill and desktop sidebar. Give Calendar a full-page route, preserve legacy aliases, and restore scroll position and the Calendar date on Back, Forward and reload. Use the existing logo, sport colors and reduced-motion treatment.
+- [x] Use a shared viewport, pointer and orientation policy for existing planning actions. Exercise mobile and desktop controls and resize from one mode to the other. Authorization remains tied to the verified user.
+- [x] Assemble Today with greeting, weekly Calendar preview, Next Workout, sourced health metrics, habits, supplements, weekly activity and consistency. Add a mobile-only editor for order, visibility and reset. Restore access to hidden habits and supplements from Settings shortcuts and keep Calendar reachable from Training.
+- [x] Reuse the ISO week Calendar with labeled completed, planned, skipped, partial and unconfirmed statuses. Count a matched activity once. Show measured partials only for comparable timed sessions, using the lower bound of the prescribed duration. Bound Calendar workout history to one year. Show recurring folk dance in Calendar and retain the prior-day running constraint.
+- [x] Move check-ins into Today and make completion reversible in place. Keep archived supplement definitions and historical reminder times. Preserve desktop event scheduling and minute-level supplement reminders, with mobile view, check-in, allowed skip and completed-session corrections.
+- [x] Add searchable Settings and invite-only onboarding with account-scoped sport, focus, experience and preset preferences. Keep mobile tile setup optional. Add the private Together group and invitation lifecycle starter. Program sharing, League and the Engine's use of the preferred preset remain in their later phases.
+- [ ] Connect production-backed Engine evidence for Recovery and the FORTH Score and verify the approved Score appearance on a real device. Today reads existing snapshots and displays unavailable readings without manufacturing values. Complete the physical iPhone matrix and exercise provider-backed data through the hosted preview. Gym Start/Resume, the full-page Gym route and its active-draft recovery are tracked in Phase 3.
+
+The workspace SQL migrations are `20261226180000_forth_together_groups.sql` and `20261226181000_forth_training_preferences.sql`. Supabase staging matches the repository through all 16 migration versions. Hosted PostgreSQL passed group membership and one-time invitation checks, revisioned preferences, client grant checks and account isolation. Synthetic fixtures were rolled back.
+
+The local suite passed 105 Node tests, 190 pgTAP assertions, TypeScript and the Vite build. Chromium exercised the production bundle at 320 and 390 pixels, in phone landscape, at a 768-pixel tablet viewport, and at 1440 pixels on desktop. The test covered touch swipe, scroll and date restoration, settings search and focus, mobile tile changes, desktop scheduling, an offline Calendar deep link and workout recovery after a dropped acknowledgement. Two synthetic accounts completed a password setup, onboarding, a one-time group invite and leave, and an account isolation check. The local adapter used fixture Auth and the real Pages handler and PGlite database. A foreground revalidation retry now recovers queues when the offline shell misses the initial reconnect session check.
+
+**Acceptance** Verify primary navigation and deep links, Back context, keyboard and reduced motion, mobile tile sync/reset, editable desktop schedules, and completed/undo list behavior. Assert the exact device action matrix, including desktop planning and mobile live entry as those flows become available. Use synthetic user records to cover mobile, desktop, tablet, rotation and resize.
+
+## Phase 3 – Strength catalog, programs and mobile Gym Mode
+
+**Depends on** Phase 1 session/outbox contracts, Phase 2 routes and verified catalog licensing. **Covers** §§4–6, with adaptation in Phase 4.
+
+- [ ] Seed a versioned, deduplicated and licensed catalog with stable IDs, English aliases, muscle attribution, type, equipment, movement and measurement mode. Index and paginate combined search. Offer Favorites, Recent, Custom and alternative workflows with offline essentials. Track license and source at each record/asset. Display meaningful instructions when a licensed visual is missing.
+- [ ] Provide mobile and desktop private custom exercises, editable Home/Jungle/custom gym profiles, current gym and equipment list/weight increments, gear-aware filtering and substitution, and explicit unknown equipment. Preserve gym and exercise snapshots when archived or changed.
+- [ ] Build the desktop Manual Builder and versioned program/exercise/target prescriptions. Add multiple general and exercise-specific goals with priorities, targets or continuous improvement, and accessory assignment. Introduce flexible rotation per program adoption and per user, independent of calendar dates. Advance exactly once on a qualified completion or approved change. A Skip retains the rotation pointer by default.
+- [ ] Implement three mobile Start paths through one state machine, planned, alternative/template, and freestyle, plus Resume for an active session. Snapshot source version, gym, start time and prescriptions. Preserve the user's offline work when two devices start simultaneously. Add a skippable check-in with configurable questions.
+- [ ] Implement quick numerical input, Done/Next, copy previous set, extra sets, skip, swap and reorder. Support warm-up, working, drop, superset, optional failure, and rest-pause sets and subparts. Store prescription, timestamped recommendation and explicit actual values independently. Offer one-tap Completed as recommended and manual actual capture. Resume takes priority over Start on Today and Training. Keep strength logging free of RIR prompts. Bound each edit to its own session revision.
+- [ ] Add an optional deadline-based rest timer with manual controls, auto start, smart estimate, sound, haptics and keep-awake preferences. Resume reliably in foreground after reload based on persisted timestamp. Use capabilities and permissions for feedback. Finish and correct sessions from Calendar/Progress on allowed devices, preserving snapshots and revisions. Save as Template offline and enable detailed template edits on desktop.
+
+**Acceptance** Complete all Start/Resume paths, every set type, actual versus target, quick controls, session finish and correction. Log 3–5 sets offline, close/reopen, finish, save a template, reconnect and replay the same operations. Confirm one session, the exact sets, correct timer, and one qualified rotation advance. Test simultaneous starts, same-set edits, storage failure, activity swaps, no catalog media, and unrelated account switching.
+
+## Phase 4 – Unified Engine and flexible adaptation
+
+**Depends on** Phase 3 actual session history, program versions and rotation. **Covers** §4 generation and §7.
+
+- [ ] Extend the existing Engine with repeatable strength generation for the AI Generated workflow, supported by goals, equipment, observed load and experience. Serve it through the existing plan/version and review model. Preserve goal-free Endurance Guides and multi-goal, outdoor and pacing decisions. Use one workload/recovery guard for run, strength, dance and other evidence.
+- [ ] Keep planning source independent of Manual, Assisted and Adaptive change authority. Migrate prior accepted policy and allow per-feature settings. Implement Previous Performance, smart weight and reps, live conservative adjustments, progressive overload, deload, recovery-aware planning, optimization, smart rest and rotation independently. Use `AUTO`, `REVIEW`, and `BLOCK` with evidence quality, base revision and guard checks. Require preview/diff and approval for major changes. Never make future acceptance a prerequisite to logging actual work.
+- [ ] Use comparable exercise/equipment/measurement cohorts with recorded units and confidence. Use repeated evidence for lasting changes and handle new or returning users with a conservative manual start. Preserve original plan snapshots. Account for substitutions, missed intent, partials, freestyle and corrected actuals. Reconcile rotation with actual muscle patterns and eligible completion evidence. Keep insights grounded in dated observations.
+
+**Acceptance** Run deterministic fixture replays with sparse data and a weak day, multiple goals and accessory choices, each feature toggle, Manual/Assisted/Adaptive approval behavior, Prescribed vs Recommended vs Actual, and Push/Pull/Legs skip and freestyle scenarios. Regression-test running plans, Guides, prior-day dance, plan approval, and unchanged historic snapshots.
+
+## Phase 5 – Strength Analytics and correction projections
+
+**Depends on** Phase 3 revised session records and Phase 4 comparability definitions. **Covers** §8.
+
+- [ ] Project exercise history, comparable working sets, volume and set-type counts, PR history, e1RM and confidence from validated actual data. Keep time, distance, bodyweight, assistance and kg convention distinct. Deduplicate drop/rest-pause parts and aggregate paired sessions once. Attribute major and secondary muscle groups by documented method.
+- [ ] Maintain versioned, owner-specific projections with a bounded recompute when a session is corrected. Preserve a raw revision trail and invalidate affected charts, Engine inputs and downstream shared projections. Present compact mobile summaries and desktop charts, filters, comparison and tabular detail. Keep Endurance, wellness and existing detail links reachable.
+
+**Acceptance** Check comparable and incompatible measurements, missing and extreme inputs, corrected PRs, date/period boundaries and deterministic recomputation. Test volume rules by set type, usability with no wearable, and the existing personal FORTH Score independently of Growth League.
+
+## Phase 6 – Together and Growth League
+
+**Depends on** Phase 1 multi-user authorization, Phase 3 immutable program/template snapshots and Phase 5 evidence projections. **Covers** §9 and Together settings.
+
+- [x] Implement private group creation, one-time invitation accept/decline/revoke/expiry, member leave and minimal membership read models. Exercise owner and member permissions locally and on staging PostgreSQL.
+- [ ] Extend the starter with the full Friends and Group workflow. Gate summary sharing and League participation on separate opt-ins. Restrict raw sets, private custom exercise IDs, sleep, weight, heart rate, GPS, check-ins, health records and credentials to their owner. Remove shared projections and related notifications promptly on revocation or leaving.
+- [ ] Support desktop Group Programs and per-participant adoption/revision acceptance. Keep individual overrides, workload and rotation independent. Add explicit summary and template sharing, Use Template and Save a Copy from immutable versions, with private exercise aliases resolved to reusable copies. Keep shared data minimal and permit revocation.
+- [ ] Implement weekly and monthly Growth League as independently calculated periods using pre-period versioned personal baselines and goals. Apply bounded improvements, cap adherence at 100% of the agreed rotation and exempt rest days. Ignore wearable data and extra-session volume. Use confidence, deterministic ties and timezone boundaries. With insufficient evidence return Calibrating or Insufficient data. Recompute only affected periods on corrections while preserving audit and formula version. Scope scores to gym Strength actuals.
+
+**Acceptance** Test invitation lifecycle and expiry, shared resource permissions through direct APIs with at least two accounts, copy/adopt/revise and revocation, optional sharing, and individual workout edits. Check absolute-load independence, equivalent relative improvements, rest exemption, cap, insufficient evidence, no wearable, outliers and revised scores. Confirm shared objects contain only approved fields.
+
+## Phase 7 – Integrations, delivery and release hardening
+
+**Depends on** Phases 1–6 for the full release. Provider contract and licensing checks start earlier so access delays are visible. **Covers** §§10–11.3 and release-wide §14 checks.
+
+- [ ] Register and validate Intervals.icu OAuth for per-account opt-in and the exact activity, wellness and calendar scopes. Keep secrets server-side. Keep the original owner's link functional during a rehearsed transition and bind the legacy key exclusively to that verified account while supported by provider terms. Use the established source IDs, import lease and export outbox. Preserve sync-on-open, up to one year of history, and the existing outdoor-run export.
+- [ ] Pair actual gym logs and wearable imports by same owner, compatible sport, provider identity and reliable start/duration overlap. Keep ambiguous matches in review. Use actual FORTH sets for gym data and documented wearable metadata for provenance. Count once across Calendar, load, analytics and League. Require explicit review for provider deletion or revocation decisions and handle expired access, empty responses, throttling and duplicate retries.
+- [ ] Add opt-in notifications for workout encouragement, shared achievements and optional reminders, with quiet hours, privacy-safe text, event-level deduplication and permission-aware foreground or Web Push behavior. Preserve scheduled supplement reminders and their minute precision. Use existing Postgres jobs with a durable, measured dispatcher. Select its scheduler only after confirming the hosting limits and billing. Keep last delivery, retry and failure status observable without logging private payloads.
+- [ ] Validate a real iPhone Home Screen PWA and a Windows desktop against the full acceptance list. Test browser restart, lock and resume, lost connectivity, limited storage, update mid-session, tap/keyboard/safe areas, access expiry and unsupported capabilities. Test a real authorized Intervals connection and outbound run in staging. Record Huawei status for the actual supported device and format.
+- [ ] Publish release evidence covering schema and restores, API and policy contracts, device and provider limitations, dataset licenses, Engine and League settings, regressions and exact test results. Share staging results and obtain production release approval. Roll out the smallest cohort first and watch sync receipts, rejected authorization, queue age, import/export errors and readiness.
+
+**Acceptance** Verify the full no-wearable flow and duplicate/manual/provider pairing with two real staging accounts, successful run export, truthful integration statuses, and protected notification delivery. Run the prior regression suites and documented real-device sequence. Confirm rollback works with an active draft and with already acknowledged v2 records.
+
+## Database migration and rollback
+
+| Step | Data handling and verification |
+| --- | --- |
+| 1. Snapshot | Record the production Pages build/commit, Auth and schema configuration, provider account relationships, migration ledger, and baseline record counts. Take a recoverable, encrypted backup through approved storage. Confirm that Auth identities, referenced Storage, roles, and any secrets needed for recovery are covered by the backup/restore runbook. Exercise restore in isolation. [Supabase backups](https://supabase.com/docs/guides/platform/backups) |
+| 2. Expand | Align the ledger after rehearsing the [13 exact mappings](forth-v2-audit.md#migration-ledger). Add columns, tables, restricted grants, RLS and indexes with existing contracts supported. Reuse `athlete_settings`, `athlete_policies`, `training_goals`, activity sources, templates, mutation receipts and outbox where their semantics fit. Introduce dedicated set/revision, rotation, catalog and sharing records. |
+| 3. Backfill | Use owner-scoped, batched, restartable transforms for timezones, preferences, legacy sessions and supplement definitions. Preserve IDs, original time and source, raw values, archived days, tombstones, due times, goals, records and source bindings. Verify counts, key mappings and aggregate parity per owner. Park ambiguous records for review. |
+| 4. Pilot | Turn on reversible per-user flags after isolated authorization, synchronization and restore tests pass. Keep old readers and acknowledge both supported operation versions during cache transition. Verify the original owner and a newly invited account through normal app entry points. |
+| 5. Roll back safely | Pause new features and outgoing side effects, retain queued work and v2 data, and drain or archive operations with receipts. If compatible, restore the last known-good Pages deployment and keep additive schema. If that build cannot read or safely accept new records, restore UI/API compatibility with a forward patch. Use a database backup only for confirmed integrity loss and rehearse replay of accepted changes after the backup before any restore. [Cloudflare Pages rollbacks](https://developers.cloudflare.com/pages/configuration/rollbacks/) |
+| 6. Retire | Retire legacy code and storage only after parity, preservation of pending edits, a successful pilot and explicit approval for destructive steps. Keep or migrate readable record history according to the approved retention policy. |
+
+## Decisions and dependencies for approval
+
+| Topic | Proposed decision and dependency |
+| --- | --- |
+| Account rollout | Invite-led Auth for the initial cohort. Keep the original owner UUID and preserve their current connection. Review open signup and paid authentication features separately if needed. |
+| Architecture | Reuse Pages Functions, PostgreSQL RPCs and the Engine monolith. Keep IndexedDB for durable device work and Supabase as the canonical store. Require evidence before introducing a queue product, hosted compute or paid media. |
+| Exercise content | Evaluate wger as a candidate. A license and attribution manifest and actual accepted coverage are prerequisites for inclusion. Missing visual media gets a stated and functional text fallback. |
+| Engine policy | Preserve prior accepted authority. Recommend Adaptive where suitable after explicit consent. Use conservative configurable thresholds until fixture replay and user review approve their defaults. |
+| Analytics and Growth League | Use the specification's conservative Epley candidate where the weighted reps and movement protocol support a labelled e1RM. For League, review the proposed 40% strength trend, 25% adherence, 20% comparable rep/work capacity trend and 15% pre-registered goal attainment, with roughly two weeks of calibration. Minimum evidence, caps, period timezone, tie rule and revision policy remain provisional until tested and approved. |
+| Production dependencies | Isolated Supabase/Pages staging, an authorized OAuth test account, tested backup/restore, approved media, and a real iPhone are required to sign off the relevant features. Confirm any plan upgrade or third-party spend before provisioning it. |
+
+For each completed phase, record the implementation commit, migrations and rollback notes, exact commands and pass counts, any device/provider evidence still pending, and the next phase's dependencies. Mark a box complete only after its normal entry point and acceptance test have been exercised.

@@ -18,8 +18,9 @@ const env = {
   INTERVALS_API_KEY: 'synthetic-provider-key', FORTH_TIME_ZONE: 'UTC',
 };
 
-function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie, account } = {}) {
+function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie, account, currentClient = true } = {}) {
   const headers = new Headers({ Origin: from });
+  if (currentClient) headers.set('X-Forth-Account-Version', '2');
   if (account) headers.set('X-Forth-User', account);
   if (data) headers.set('Content-Type', 'application/json');
   if (cookie || authenticated) headers.set('Cookie', cookie || `__Host-forth-access=${token}`);
@@ -33,7 +34,7 @@ function fixture(routes, id = owner) {
     const headers = new Headers(init.headers);
     const payload = init.body && JSON.parse(init.body);
     calls.push({ pathname, payload, headers, searchParams });
-    if (pathname === '/auth/v1/user') {
+    if (pathname === '/auth/v1/user' && init.method === 'GET') {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
@@ -41,12 +42,19 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
-    } else if (pathname.startsWith('/rest/v1/')) {
+    } else if (pathname.startsWith('/rest/v1/rpc/') || [
+      '/rest/v1/intervals_activity_details', '/rest/v1/intervals_match_exclusions', '/rest/v1/outbox_jobs',
+    ].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_SERVER_KEY);
       assert.equal(headers.has('Authorization'), false);
-      if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, owner);
+      if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, id);
+    } else if (pathname.startsWith('/rest/v1/')) {
+      assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(headers.get('Authorization'), `Bearer ${token}`);
+      assert.equal(searchParams.get('user_id'), 'eq.' + id);
     }
     if (upstream === 'https://intervals.icu') assert.equal(headers.get('Authorization'), `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`);
+    if (pathname === '/rest/v1/user_preferences' && !Object.hasOwn(routes, pathname)) return Response.json([]);
     assert.ok(Object.hasOwn(routes, pathname), `Unexpected request to ${pathname}`);
     return typeof routes[pathname] === 'function' ? routes[pathname](payload, searchParams) : Response.json(routes[pathname]);
   };
@@ -62,6 +70,29 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.equal(response.status, 401);
   assert.deepEqual(calls.map(call => call.pathname), ['/auth/v1/user']);
   assert.match(response.headers.get('cache-control'), /no-store/);
+});
+
+test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {
+  const { fetcher } = fixture({
+    '/rest/v1/activities': [{ id: revision, sport: 'WALK', local_date: '2026-12-26', moving_s: 900 }],
+    '/rest/v1/daily_wellness': (_, query) => query.get('select').includes('sleep_seconds')
+      ? Response.json([{ local_date: '2026-12-26', sleep_seconds: 25_800, steps: 5_720 }])
+      : Response.json([{ local_date: '2026-12-26', weight_kg: 70, body_fat_percent: null }]),
+    '/rest/v1/recovery_snapshots': (_, query) => {
+      assert.equal(query.get('local_date'), 'lte.2026-12-26');
+      return Response.json([{ local_date: '2026-12-25', recovery: { state: 'LIMITED_DATA', evidence: 'private details' } }]);
+    },
+    '/rest/v1/score_snapshots': () => new Response(null, { status: 503 }),
+  });
+  const response = await handleApi(request('intervals/history?through=2026-12-26&include=today', { method: 'GET' }), env, fetcher);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.workouts[0].moving_s, 900);
+  assert.equal(result.weights[0].weight_kg, 70);
+  assert.deepEqual(result.today, {
+    wellness: [{ local_date: '2026-12-26', sleep_seconds: 25_800, steps: 5_720 }],
+    recovery: { local_date: '2026-12-25', state: 'LIMITED_DATA' }, score: null, unavailable: ['score'],
+  });
 });
 
 test('returns annual imported history and weight only for the signed-in owner', async () => {
@@ -221,7 +252,10 @@ test('sets secure HttpOnly cookies for the owner and only returns public session
     authenticated: false, data: { email: 'synthetic@example.test', password: 'synthetic-password' },
   }), env, fetcher);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { configured: true, authenticated: true, userId: owner, intervalsConfigured: true, exportConfigured: false });
+  assert.deepEqual(await response.json(), {
+    configured: true, authenticated: true, userId: owner, intervalsConfigured: true, exportConfigured: false,
+    legacyBrowserImport: true, passwordRecovery: false, canInviteAccounts: false, strengthSync: false,
+  });
   const cookies = response.headers.getSetCookie();
   assert.equal(cookies.length, 2);
   for (const cookie of cookies) assert.match(cookie, /^__Host-forth-.+; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
@@ -445,4 +479,126 @@ test('a changed approved workout keeps the logical workout ID and scopes the new
   } }), env, fetcher);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).revisionId, owner);
+});
+
+test('permits provisioned second accounts only with the updated client and keeps legacy data and provider access isolated', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true' };
+  const { fetcher, calls } = fixture({
+    '/auth/v1/token': { access_token: token, refresh_token: 'other-refresh', expires_in: 3600, user: { id: revision } },
+  }, revision);
+  const credentials = { email: 'another@example.test', password: 'an-account-password' };
+  const oldLogin = await handleApi(request('session', { data: credentials, authenticated: false, currentClient: false }), enabled, fetcher);
+  assert.equal(oldLogin.status, 409);
+  assert.equal(oldLogin.headers.has('set-cookie'), false);
+  const oldSession = await handleApi(request('session', { method: 'GET', currentClient: false }), enabled, fetcher);
+  assert.equal((await oldSession.json()).authenticated, false);
+  const login = await handleApi(request('session', { data: credentials, authenticated: false }), enabled, fetcher);
+  const session = await login.json();
+  assert.equal(session.userId, revision);
+  assert.equal(session.intervalsConfigured, false);
+  assert.equal(session.legacyBrowserImport, false);
+  assert.equal(session.canInviteAccounts, false);
+  const wrongAccount = await handleApi(request('account/preferences', { method: 'GET', account: owner }), enabled, fetcher);
+  assert.equal(wrongAccount.status, 409);
+  const prefs = await handleApi(request('account/preferences', { method: 'GET', account: revision }), enabled, fetcher);
+  assert.deepEqual(await prefs.json(), { timeZone: 'UTC', revision: 0, training: null });
+  const provider = await handleApi(request('intervals/refresh', { data: {} }), enabled, fetcher);
+  assert.equal(provider.status, 503);
+  assert.equal(calls.some(call => call.pathname.startsWith('/api/v1/')), false);
+  const legacy = await handleApi(request('data-sync', {
+    account: revision, data: { operations: [{ id: owner, key: 'forth.weight.old', value: '70', base: null, baseRevision: 0, legacy: true }] },
+  }), enabled, fetcher);
+  assert.equal(legacy.status, 403);
+  assert.equal(calls.some(call => call.pathname.endsWith('forth_apply_sync')), false);
+  const staleLogout = await handleApi(request('session', { method: 'DELETE', account: owner }), enabled, fetcher);
+  assert.equal(staleLogout.status, 409);
+  assert.equal(staleLogout.headers.has('set-cookie'), false);
+  const renewedLogout = await handleApi(request('session', {
+    method: 'DELETE', account: owner, cookie: '__Host-forth-refresh=other-refresh',
+  }), enabled, fetcher);
+  assert.equal(renewedLogout.status, 409);
+  assert.equal(renewedLogout.headers.getSetCookie().length, 2);
+  assert.equal(calls.some(call => call.pathname === '/auth/v1/logout'), false);
+});
+
+test('limits invitations to the original signed-in owner and exchanges setup links without returning credentials', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true', FORTH_ACCOUNT_ORIGIN: origin };
+  const linkHash = 'a'.repeat(64);
+  const password = 'a-fresh-password';
+  const driver = fixture({
+    '/auth/v1/invite': (body, query) => {
+      assert.deepEqual(body, { email: 'invited@example.test', data: { forth_onboard: true } });
+      assert.equal(query.get('redirect_to'), origin + '/account/setup');
+      return Response.json({ id: revision });
+    },
+    '/auth/v1/recover': (body, query) => {
+      assert.equal(body.email, 'invited@example.test');
+      assert.equal(query.get('redirect_to'), origin + '/account/setup');
+      return new Response('{}');
+    },
+    '/auth/v1/verify': body => {
+      assert.deepEqual(body, { token_hash: linkHash, type: 'invite' });
+      return Response.json({ access_token: token, refresh_token: 'new-refresh', expires_in: 3600, user: { id: revision } });
+    },
+    '/auth/v1/user': body => {
+      assert.deepEqual(body, { password });
+      return Response.json({ id: revision });
+    },
+  });
+  const invite = () => request('account/invitations', { account: owner, data: { email: 'invited@example.test' } });
+  assert.equal((await handleApi(invite(), enabled, driver.fetcher)).status, 202);
+  assert.equal(driver.calls.find(call => call.pathname === '/auth/v1/invite').headers.get('apikey'), env.SUPABASE_SERVER_KEY);
+  const forbidden = fixture({}, revision);
+  const wrongOwner = await handleApi(request('account/invitations', {
+    account: revision, data: { email: 'invited@example.test' },
+  }), enabled, forbidden.fetcher);
+  assert.equal(wrongOwner.status, 403);
+  const recovery = await handleApi(request('account/recovery', {
+    authenticated: false, data: { email: 'invited@example.test' },
+  }), enabled, driver.fetcher);
+  assert.equal(recovery.status, 202);
+  const setup = await handleApi(request('account/password', {
+    authenticated: false, data: { tokenHash: linkHash, type: 'invite', password },
+  }), enabled, driver.fetcher);
+  assert.equal(setup.status, 200);
+  assert.equal(setup.headers.getSetCookie().length, 2);
+  assert.equal((await setup.json()).userId, revision);
+});
+
+test('requires the scoped account for preferences and revisioned workout sync', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true', FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const submitted = {
+    id: owner, deviceId: owner, baseRevision: 0,
+    draft: { id: owner, status: 'active', title: 'Evening session', notes: '', startedAt: '2026-12-26T18:00:00.000Z',
+      finishedAt: null, timeZone: 'Europe/Budapest' },
+  };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_set_time_zone': body => {
+      assert.equal(body.p_expected_revision, 2);
+      assert.equal(body.p_time_zone, 'Europe/Budapest');
+      return Response.json({ status: 'review', row: { time_zone: 'UTC', revision: 3 } });
+    },
+    '/rest/v1/rpc/forth_apply_workout_session': body => {
+      assert.equal(body.p_user_id, revision);
+      assert.equal(body.p_session_id, owner);
+      assert.equal(body.p_operation_id, owner);
+      assert.equal(body.p_device_id, owner);
+      return Response.json({ status: 'review', reason: 'revision', session: null });
+    },
+  }, revision);
+  const prefs = await handleApi(request('account/preferences', {
+    method: 'PUT', account: revision, data: { revision: 2, timeZone: 'Europe/Budapest' },
+  }), enabled, fetcher);
+  assert.equal(prefs.status, 409);
+  assert.deepEqual(await prefs.json(), { status: 'review', preferences: { timeZone: 'UTC', revision: 3, training: null } });
+  const gated = await handleApi(request('strength/sessions', { account: revision, data: submitted }), {
+    ...enabled, FORTH_STRENGTH_SYNC_ENABLED: 'false',
+  }, fetcher);
+  assert.equal(gated.status, 503);
+  assert.equal(calls.some(call => call.pathname.endsWith('forth_apply_workout_session')), false);
+  const workout = await handleApi(request('strength/sessions', {
+    account: revision, data: { ...submitted, userId: owner },
+  }), enabled, fetcher);
+  assert.equal(workout.status, 409);
+  assert.deepEqual(await workout.json(), { status: 'review', reason: 'revision', session: null });
 });

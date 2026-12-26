@@ -1,8 +1,8 @@
-.app-shell {
+.app-shell[data-layout="compact"][data-primary] {
   padding-block-end: calc(100px + env(safe-area-inset-bottom, 0px));
 }
 
-html:has(.app-shell) {
+html:has(.app-shell[data-layout="compact"][data-primary]) {
   scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -72,6 +72,7 @@ html:has(.app-shell) {
   font-weight: 560;
   line-height: 1.15;
   transition: color 180ms;
+  text-decoration: none;
 }
 
 .app-nav-content, .app-nav-highlight {
@@ -85,6 +86,27 @@ html:has(.app-shell) {
 .app-nav-item svg { flex: none; }
 .app-nav-item:enabled:active { transform: none; }
 .app-nav-item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+.app-shell[data-layout="desktop"][data-primary] {
+  display: grid;
+  grid-template-columns: clamp(142px, 16vw, 184px) minmax(0, 1fr);
+  grid-template-areas: "masthead masthead" "sidebar intro" "sidebar workspace" "sidebar status";
+  column-gap: clamp(20px, 3vw, 40px);
+}
+.app-shell[data-layout="desktop"][data-primary] > .masthead { grid-area: masthead; }
+.app-shell[data-layout="desktop"][data-primary] > .overview { grid-area: intro; min-width: 0; }
+.app-shell[data-layout="desktop"][data-primary] > .dashboard { grid-area: workspace; min-width: 0; }
+.app-shell[data-layout="desktop"][data-primary] > footer { grid-area: status; }
+.app-sidebar {
+  grid-area: sidebar; align-self: start; position: sticky; top: 24px;
+  margin-top: 38px; padding: 5px; border: 1px solid var(--line);
+  background: var(--surface); border-radius: 19px;
+}
+.app-sidebar-links { display: grid; gap: 3px; }
+.app-sidebar .app-nav-item { justify-content: start; padding-inline: 12px; border-radius: 14px; }
+.app-sidebar .app-nav-content { justify-content: start; gap: 10px; }
+.app-sidebar [aria-current="page"] { background: var(--surface-secondary); color: #fff; }
+.route-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: inherit; text-decoration: none; }
 
 @media (max-width: 570px) {
   .app-nav { max-width: 26rem; }

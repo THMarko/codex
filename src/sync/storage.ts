@@ -16,6 +16,7 @@ function setStatus(next: SyncStatus) {
 }
 
 export const getSyncStatus = () => status;
+export const hasPendingUserEdits = () => access?.workspace.hasPending ?? false;
 export function subscribeSyncStatus(listener: () => void) {
   window.addEventListener(statusChanged, listener);
   return () => window.removeEventListener(statusChanged, listener);
@@ -74,11 +75,12 @@ export function startStandaloneStorage() {
 export function startUserStorage(
   owner: string,
   transport: SyncTransport,
+  mayImportLegacy: boolean,
   onError: (error: unknown) => void,
 ) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const workspace = new Workspace(localStorage, owner, () => crypto.randomUUID(), changes);
+  const workspace = new Workspace(localStorage, owner, () => crypto.randomUUID(), changes, mayImportLegacy);
   const listeners = { signal };
   let timer: number | undefined;
   let running = false;

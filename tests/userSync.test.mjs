@@ -14,7 +14,8 @@ class MemoryStorage {
 }
 
 const signal = new AbortController().signal;
-const open = (disk, account = 'owner') => new Workspace(disk, account, () => crypto.randomUUID(), () => {});
+const open = (disk, account = 'owner', mayImportLegacy = false) =>
+  new Workspace(disk, account, () => crypto.randomUUID(), () => {}, mayImportLegacy);
 const row = (key, value, revision) => ({ key, value, revision });
 const empty = async () => [];
 
@@ -24,7 +25,9 @@ test('claims only known legacy data, retains originals and replays the same pend
   disk.setItem(key, '{"sport":"Run"}');
   disk.setItem('forth.greeting.last', 'Hello.');
   disk.setItem('arbitrary-settings', 'unrelated');
-  let workspace = open(disk);
+  await open(disk, 'new-account').synchronize({ pull: empty, push: assert.fail }, signal);
+  assert.equal(disk.getItem('forth.sync.v1.legacy-owner'), null);
+  let workspace = open(disk, 'owner', true);
   let first;
   await assert.rejects(workspace.synchronize({
     pull: empty,
@@ -36,7 +39,7 @@ test('claims only known legacy data, retains originals and replays the same pend
   assert.equal(workspace.getItem(key), disk.getItem(key));
   assert.equal(first.length, 1);
   assert.equal(first[0].legacy, true);
-  workspace = open(disk);
+  workspace = open(disk, 'owner', true);
   await workspace.synchronize({
     pull: empty,
     push: async operations => {
@@ -51,7 +54,7 @@ test('claims only known legacy data, retains originals and replays the same pend
   const anotherAccount = open(disk, 'other');
   await anotherAccount.synchronize({ pull: empty, push: assert.fail }, signal);
   assert.deepEqual(anotherAccount.keys(), []);
-  await open(disk).synchronize({ pull: empty, push: assert.fail }, signal);
+  await open(disk, 'owner', true).synchronize({ pull: empty, push: assert.fail }, signal);
 });
 
 test('restores offline edits across reload and pulls every page, including deletions', async () => {

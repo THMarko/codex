@@ -41,7 +41,7 @@ async function matchingData(db: Supabase, today: string, revisionId?: string) {
   const [current, exclusions, links] = await Promise.all([
     db.data<Link[]>('activity_matches?' + new URLSearchParams({ ...Object.fromEntries(filters), is_current: 'eq.true',
       select: 'logical_session_id,activity_id,source,confidence' })),
-    db.data<{ logical_session_id: string; activity_id: string }[]>('intervals_match_exclusions?' + filters),
+    db.internalData<{ logical_session_id: string; activity_id: string }[]>('intervals_match_exclusions', filters),
     db.data<{ logical_session_id: string; remote_id: string | null }[]>('external_session_links?' + filters),
   ]);
   const canonical = analyseHistory({

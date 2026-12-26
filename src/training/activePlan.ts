@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlanRequest } from '../../apps/backend/src/plans';
 import type { Workout } from '../../packages/engine-core/src/workouts';
+import { request } from '../account/api';
 import { intervalsHistoryChanged } from './intervalsHistory';
 
 type PlanSport = PlanRequest['goals'][number]['sport'];
@@ -87,7 +88,8 @@ export function useActivePlan(userId: string | null) {
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const response = await fetch('/api/plans/active', {
+      const response = await request('/api/plans/active', {
+        headers: { 'X-Forth-User': userId },
         credentials: 'same-origin',
         cache: 'no-store',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),

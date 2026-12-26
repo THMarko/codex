@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { hasScheduledDance, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
+import { hasScheduledDance, sports, weekdays, type DancePlan, type TrainingEntry } from './journal';
+import { calendarWorkoutStatus, completionPercent } from './training/calendarWorkout';
 import type { PersonalEvent } from './PersonalEvents';
 import MonthSlide from './ui/MonthSlide';
 import { userStorage, userStorageChanged } from './sync/storage';
@@ -29,6 +30,10 @@ function subscribeView(listener: () => void) {
   return () => window.removeEventListener(userStorageChanged, listener);
 }
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
+const statusStyle = {
+  'Completed': 'completed', 'Planned': 'planned', 'Skipped': 'skipped',
+  'Partially completed': 'partial', 'Unconfirmed': 'unconfirmed',
+} as const;
 
 function dateKey(date: Date) {
   return date.toISOString().split('T')[0];
@@ -76,10 +81,7 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
   const title = weekly ? weekLabel.formatRange(start, supported(weekEnd) ? weekEnd : new Date('9999-12-31T00:00:00Z'))
     : monthLabel.format(selected);
   const visibleSports = new Set<string>();
-  let showsSkipped = false;
   let showsPersonal = false;
-  let showsScheduled = false;
-  let showsCompleted = false;
   const table = useRef<HTMLTableElement>(null);
   const focusSelection = useRef(false);
 
@@ -94,22 +96,16 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
   const firstKey = dateKey(start);
   const end = addDays(start, 7 * weekCount - 1);
   const lastKey = supported(end) ? dateKey(end) : '9999-12-31';
-  const countsByStatus = {
-    Completed: new Map<string, Map<string, number>>(),
-    Scheduled: new Map<string, Map<string, number>>(),
-    Skipped: new Map<string, Map<string, number>>(),
-  };
+  const entriesByDate = new Map<string, TrainingEntry[]>();
   const personalCounts = new Map<string, number>();
   for (const event of personalEvents) {
     if (event.day >= firstKey && event.day <= lastKey) personalCounts.set(event.day, (personalCounts.get(event.day) ?? 0) + 1);
   }
   for (const entry of entries) {
     if (entry.day < firstKey || entry.day > lastKey) continue;
-    const byDate = countsByStatus[workoutStatus(entry)];
-    const counts = byDate.get(entry.day) ?? new Map<string, number>();
-    const sport = sports.includes(entry.sport) ? entry.sport : 'Other';
-    counts.set(sport, (counts.get(sport) ?? 0) + 1);
-    byDate.set(entry.day, counts);
+    const stored = entriesByDate.get(entry.day);
+    if (stored) stored.push(entry);
+    else entriesByDate.set(entry.day, [entry]);
   }
 
   function onDayKey(event: KeyboardEvent<HTMLButtonElement>, date: Date, weekday: number) {
@@ -136,39 +132,26 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
         if (!supported(date)) return <td key={weekday} />;
         const key = dateKey(date);
         const dance = hasScheduledDance(key, today, weekday, dancePlan);
-        const segments = [];
         const description = [fullDate.format(date)];
-        for (const sport of sports) {
-          const completed = countsByStatus.Completed.get(key)?.get(sport) ?? 0;
-          const scheduled = (countsByStatus.Scheduled.get(key)?.get(sport) ?? 0) + Number(dance && sport === 'Folk dance');
-          const skipped = countsByStatus.Skipped.get(key)?.get(sport) ?? 0;
-          const count = completed + scheduled + skipped;
-          if (!count) continue;
+        const items = entriesByDate.get(key) ?? [];
+        const dayEntries = dance ? [...items, { id: 'dance/' + key, day: key, sport: 'Folk dance', planned: true }] : items;
+        const segments = dayEntries.map(entry => {
+          const sport = sports.includes(entry.sport) ? entry.sport : 'Other';
           visibleSports.add(sport);
-          if (completed) description.push(sport + ' logged × ' + completed);
-          if (scheduled) description.push(sport + ' scheduled' + (scheduled > 1 ? ' × ' + scheduled : ''));
-          if (skipped) {
-            showsSkipped = true;
-            description.push(sport + ' skipped' + (skipped > 1 ? ' × ' + skipped : ''));
-          }
-          if (completed) {
-            showsCompleted = true;
-            segments.push(<span key={sport} className="event-segment" data-sport={sport} style={{ flexGrow: completed }} />);
-          }
-          if (scheduled) {
-            showsScheduled = true;
-            segments.push(<span key={sport + '-scheduled'} className="event-segment scheduled-event" data-sport={sport}
-              style={{ flexGrow: scheduled }} />);
-          }
-          if (skipped) segments.push(<span key={sport + '-skipped'} className="event-segment skipped-event"
-            data-sport={sport} style={{ flexGrow: skipped }} />);
-        }
+          const status = calendarWorkoutStatus(entry, today);
+          const measured = 'completionRatio' in entry && entry.completionRatio !== undefined
+            ? completionPercent(entry.completionRatio) + '%' : undefined;
+          description.push(sport + ' ' + status.toLowerCase() + (measured ? ' (' + measured + ' of planned time)' : ''));
+          return <span key={entry.id} className="event-segment" data-sport={sport} data-workout-state={statusStyle[status]}
+            style={measured ? { '--event-completion': measured } as CSSProperties : undefined} />;
+        });
         const personalCount = personalCounts.get(key);
         if (personalCount) {
           showsPersonal = true;
           description.push(personalCount + (personalCount === 1 ? ' personal event' : ' personal events'));
           segments.push(<span key="personal" className="event-segment personal-event-marker" style={{ flexGrow: personalCount }} />);
         }
+        if (!segments.length) description.push('no workouts or events');
         const label = description.join(', ');
         return <td key={weekday}><button type="button" className="calendar-day"
           data-outside={(!weekly && date.getUTCMonth() !== selected.getUTCMonth()) || undefined}
@@ -219,10 +202,12 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
     {(visibleSports.size > 0 || showsPersonal) && <ul className="calendar-legend" aria-label="Event types">
       {sports.filter(sport => visibleSports.has(sport)).map(sport =>
         <li key={sport}><span aria-hidden="true" className="legend-swatch" data-sport={sport} />{sport}</li>)}
-      {showsCompleted && <li><span aria-hidden="true" className="legend-swatch" data-sport="Completed" />Completed</li>}
-      {showsScheduled && <li><span aria-hidden="true" className="legend-swatch scheduled-event" data-sport="Scheduled" />Scheduled</li>}
-      {showsSkipped && <li><span aria-hidden="true" className="legend-swatch skipped-event" data-sport="Skipped" />Skipped</li>}
       {showsPersonal && <li><span aria-hidden="true" className="legend-swatch personal-event-marker" />Personal event</li>}
     </ul>}
+    <ul className="calendar-legend" aria-label="Workout statuses">
+      {Object.entries(statusStyle).map(([status, style]) => <li key={status}>
+        <span aria-hidden="true" className="legend-swatch" data-sport="Other" data-workout-state={style} />{status}
+      </li>)}
+    </ul>
   </section>;
 }

@@ -47,13 +47,13 @@ function createDraft(inputs: ReturnType<typeof readPlanInputs>) {
   };
 }
 
-export default function TrainingPlan({ onApproved, cloudAuthenticated, activePlan, activePlanError, onOpenCalendar }: {
+export default function TrainingPlan({ onApproved, cloudAuthenticated, activePlan, activePlanError, onOpenCalendar, readOnly = false }: {
   onApproved: () => void; cloudAuthenticated: boolean;
-  activePlan: ActivePlan | null; activePlanError: string; onOpenCalendar: (day: string) => void;
+  activePlan: ActivePlan | null; activePlanError: string; onOpenCalendar: (day: string) => void; readOnly?: boolean;
 }) {
   return cloudAuthenticated ? <CloudTrainingPlan onApproved={onApproved}
-    published={activePlan} readError={activePlanError} onOpenCalendar={onOpenCalendar} />
-    : <LocalTrainingPlan onApproved={onApproved} />;
+    published={activePlan} readError={activePlanError} onOpenCalendar={onOpenCalendar} readOnly={readOnly} />
+    : readOnly ? null : <LocalTrainingPlan onApproved={onApproved} />;
 }
 
 function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {

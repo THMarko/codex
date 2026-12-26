@@ -5,6 +5,8 @@ const dataPrefixes = [
 ];
 
 export const syncPageSize = 100;
+export const accountProtocol = { header: 'X-Forth-Account-Version', version: '2' } as const;
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const syncBatchSize = 20;
 export const syncBodyLimit = 12 * 1024 * 1024;
 

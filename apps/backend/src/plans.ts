@@ -1,7 +1,7 @@
 import { configVersion, evaluateEngine, type EngineInput, type PlanningGoal, type RoutineSession } from '../../../packages/engine-core/src/index';
 import type { ActivitySummaryInput, DayCoverageInput, Sport } from '../../../packages/engine-core/src/history';
 import { ApiError, calendarDay, record, uuid } from './http';
-import type { Bindings, Supabase } from './supabase';
+import type { Supabase } from './supabase';
 
 export const planSports = ['RUN_OUTDOOR', 'WALK', 'HIKE', 'BIKE_INDOOR', 'POOL_SWIM', 'MOBILITY', 'STRENGTH'] as const;
 type PlanSport = typeof planSports[number];
@@ -160,9 +160,9 @@ async function digest(value: unknown): Promise<string> {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function preparePlan(db: Supabase, env: Bindings, raw: unknown) {
+async function preparePlan(db: Supabase, timeZone: string, raw: unknown) {
   const now = new Date();
-  const date = new Intl.DateTimeFormat('en-CA', { timeZone: env.FORTH_TIME_ZONE || 'Europe/Belgrade',
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone,
     year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   const part = (type: string) => date.find(item => item.type === type)?.value;
   const localToday = `${part('year')}-${part('month')}-${part('day')}`;
@@ -180,8 +180,8 @@ async function preparePlan(db: Supabase, env: Bindings, raw: unknown) {
     fingerprint: await digest({ owner: db.owner, configVersion, searchLimits, inputs, watermark, activitySummaries, sourceCoverage, output }) } };
 }
 
-export async function buildPlan(db: Supabase, env: Bindings, raw: unknown) {
-  return (await preparePlan(db, env, raw)).plan;
+export async function buildPlan(db: Supabase, timeZone: string, raw: unknown) {
+  return (await preparePlan(db, timeZone, raw)).plan;
 }
 
 type RevisionRow = { id: string; input_fingerprint: string; starts_on: string; ends_before: string };
@@ -209,13 +209,13 @@ export async function readPublishedPlan(db: Supabase) {
     sport: row.sport, title: row.title, workout: row.workout, status: row.status, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }
 
-export async function publishPlan(db: Supabase, env: Bindings, { revisionId, fingerprint, inputs }: Record<string, unknown>) {
+export async function publishPlan(db: Supabase, timeZone: string, { revisionId, fingerprint, inputs }: Record<string, unknown>) {
   if (typeof revisionId !== 'string' || !uuid.test(revisionId) || typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) {
     throw new ApiError(400, 'INVALID_REVISION', 'Review a plan before approving it.');
   }
   const existing = await getRevision(db, revisionId);
   if (existing?.input_fingerprint === fingerprint) return { status: 'replayed', revisionId };
-  const { plan, watermark } = await preparePlan(db, env, inputs);
+  const { plan, watermark } = await preparePlan(db, timeZone, inputs);
   if (plan.fingerprint !== fingerprint || !plan.canApprove) {
     throw new ApiError(409, 'STALE_PLAN', 'Your planning data changed. Generate a new preview.');
   }

@@ -9,13 +9,14 @@ import { readGoals } from '../trainingGoalsData';
 import { readEntries } from '../trainingJournal';
 import { planSportLabels as sports, type ActivePlan } from './activePlan';
 import { userStorageChanged } from '../sync/storage';
+import { request } from '../account/api';
 
 type PlanSport = PlanRequest['goals'][number]['sport'];
 type Preview = Awaited<ReturnType<typeof buildPlan>>;
 const priorities = { High: 5, Medium: 3, Low: 1 };
 
 async function api<T>(path: string, data: object): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
+  const response = await request(`/api/${path}`, {
     credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(45_000),
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   });
@@ -59,8 +60,8 @@ export function SegmentList({ steps }: { steps: readonly Step[] }) {
       : step.end.by === 'TIME' ? `${step.end.seconds / 60} min` : 'Open duration'}</>}</li>)}</ul>;
 }
 
-export default function CloudTrainingPlan({ onApproved, published, readError, onOpenCalendar }: {
-  onApproved: () => void; published: ActivePlan | null; readError: string; onOpenCalendar: (day: string) => void;
+export default function CloudTrainingPlan({ onApproved, published, readError, onOpenCalendar, readOnly = false }: {
+  onApproved: () => void; published: ActivePlan | null; readError: string; onOpenCalendar: (day: string) => void; readOnly?: boolean;
 }) {
   const [preview, setPreview] = useState<{ plan: Preview; inputs: PlanRequest; revisionId: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,7 +145,8 @@ export default function CloudTrainingPlan({ onApproved, published, readError, on
       <button type="button" className="feature-shortcut"
         onClick={() => onOpenCalendar((next ?? sessions[sessions.length - 1]).day)}>Open plan in Calendar</button>
     </> : <p>No scheduled workouts in the approved plan.</p>)}
-    {published && !published.revisionId && context && (activeSports.length ? <details className="disclosure">
+    {readOnly && published && !published.revisionId && <p>No approved training plan yet.</p>}
+    {!readOnly && published && !published.revisionId && context && (activeSports.length ? <details className="disclosure">
       <summary>Set up a plan</summary>
       <form className="cloud-plan-form" onSubmit={generate}>
       <p>Enter only workouts you already do comfortably. The plan uses your saved goals and available days.</p>
@@ -164,7 +166,7 @@ export default function CloudTrainingPlan({ onApproved, published, readError, on
       <button type="submit" className="primary" disabled={busy}>Generate plan</button>
       </form>
     </details> : <p>Add a sport goal and the required equipment access to generate a plan.</p>)}
-    <GlassDialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="cloud-plan-preview" onClose={() => setPreview(null)}
+    {!readOnly && <GlassDialog ref={dialog} className="history-dialog plan-preview" aria-labelledby="cloud-plan-preview" onClose={() => setPreview(null)}
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="cloud-plan-preview">Training plan preview</h2>
       {preview && <>
@@ -183,6 +185,6 @@ export default function CloudTrainingPlan({ onApproved, published, readError, on
           {preview.plan.canApprove && <button type="button" className="primary" disabled={busy} onClick={approvePlan}>Approve plan</button>}
         </div>
       </>}
-    </GlassDialog>
+    </GlassDialog>}
   </section>;
 }

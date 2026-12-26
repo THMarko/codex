@@ -7,7 +7,7 @@ export const dancePrefix = 'forth.folk-dance.';
 export type DancePlan = { defaults: string[]; dates: Map<string, boolean> };
 import type { ImportedWorkout } from '../apps/backend/src/intervals';
 
-export type TrainingEntry = { id: string; day: string; sport: string; startedAt?: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true; cloudTitle?: string; cloudSessionId?: string; imported?: ImportedWorkout };
+export type TrainingEntry = { id: string; day: string; sport: string; startedAt?: string; planned?: boolean; skipped?: boolean; note?: string; cloud?: true; cloudTitle?: string; cloudSessionId?: string; imported?: ImportedWorkout; completionRatio?: number };
 
 export function workoutStatus(entry: TrainingEntry) {
   return entry.skipped ? 'Skipped' : entry.planned ? 'Scheduled' : 'Completed';
@@ -28,6 +28,15 @@ export function readDancePlan(): DancePlan {
 
 export function hasScheduledDance(day: string, today: string, weekday: string, plan: DancePlan) {
   return plan.dates.get(day) ?? (day >= today && plan.defaults.includes(weekday));
+}
+
+export function dateKeyInTimeZone(date: Date, timeZone?: string) {
+  if (timeZone) {
+    return new Intl.DateTimeFormat('sv-SE', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(date);
+  }
+  return dateKey(date);
 }
 
 export function dateKey(date: Date) {

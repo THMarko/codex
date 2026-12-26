@@ -5,7 +5,7 @@ import HeartRateSetup, { heartRateDraft, saveHeartRateDraft } from './training/H
 import { equipmentOptions, profileKey, readTrainingProfile, type TrainingProfile as Profile } from './planningProfile';
 import { userStorage, userStorageChanged } from './sync/storage';
 
-export default function TrainingProfile() {
+export default function TrainingProfile({ readOnly = false }: { readOnly?: boolean }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [days, setDays] = useState<number[]>([]);
   const [opening, setOpening] = useState<Profile | null>(null);
@@ -74,12 +74,12 @@ export default function TrainingProfile() {
   }
 
   const equipment = equipmentOptions.filter(option => profile?.equipment.includes(option.id)).map(option => option.label);
-  return <section className="card training-profile" aria-labelledby="training-profile-title">
+  return <section id="training-profile" tabIndex={-1} className="card training-profile" aria-labelledby="training-profile-title">
     <div className="tile-heading">
       <h2 id="training-profile-title">Training setup</h2>
-      <button type="button" className="goal-add" aria-haspopup="dialog" onClick={openSetup}>
+      {!readOnly && <button type="button" className="goal-add" aria-haspopup="dialog" onClick={openSetup}>
         {profile ? 'Edit setup' : 'Set up training'}
-      </button>
+      </button>}
     </div>
     {loadError ? <p role="alert">{loadError}</p> : profile ? <dl className="training-profile-summary">
       <div><dt>Availability</dt><dd>{profile.availability.length
@@ -87,9 +87,9 @@ export default function TrainingProfile() {
         : 'No days selected'}</dd></div>
       <div><dt>Equipment and facilities</dt><dd>{equipment.join(', ') || 'None selected'}</dd></div>
       {profile.constraints && <div><dt>Planning notes</dt><dd>{profile.constraints}</dd></div>}
-    </dl> : <p className="empty">Set your usual availability and equipment for future training plans.</p>}
+    </dl> : <p className="empty">{readOnly ? 'No training setup saved.' : 'Set your usual availability and equipment for future training plans.'}</p>}
     <p className="status" role="status">{notice}</p>
-    <GlassDialog ref={dialog} className="weight-dialog setup-dialog" aria-labelledby="setup-editor-title" onClose={() => setEditing(false)}>
+    {!readOnly && <GlassDialog ref={dialog} className="weight-dialog setup-dialog" aria-labelledby="setup-editor-title" onClose={() => setEditing(false)}>
       <h2 id="setup-editor-title">Training setup</h2>
       {editing && <form onSubmit={save}>
         <fieldset className="setup-fields">
@@ -119,6 +119,6 @@ export default function TrainingProfile() {
           <button type="submit" className="primary">Save setup</button>
         </div>
       </form>}
-    </GlassDialog>
+    </GlassDialog>}
   </section>;
 }

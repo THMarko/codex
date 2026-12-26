@@ -1,6 +1,10 @@
 // The build supplies cacheName and shellUrls for the static files of this release.
 const cachePrefix = 'forth-shell-';
 const shellPaths = new Set(shellUrls);
+const workspacePaths = new Set([
+  '/', '/index.html', '/today', '/training', '/training/endurance', '/progress', '/together',
+  '/calendar', '/settings', '/profile', '/lifestyle',
+]);
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -24,9 +28,15 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.search) return;
+  if (url.origin !== self.location.origin) return;
 
-  const path = event.request.mode === 'navigate' && url.pathname === '/index.html' ? '/' : url.pathname;
+  const route = url.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  const workspaceNavigation = event.request.mode === 'navigate' && workspacePaths.has(route)
+    && [...url.searchParams].every(([name, value]) =>
+      (name === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) || (name === 'section' && /^[a-z-]{1,30}$/.test(value)),
+    );
+  if (url.search && !workspaceNavigation) return;
+  const path = workspaceNavigation ? '/' : url.pathname;
   if (!shellPaths.has(path) || (path === '/' && event.request.mode !== 'navigate')) return;
 
   event.respondWith((async () => {

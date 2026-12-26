@@ -109,6 +109,10 @@ test('service worker caches the static shell and leaves authenticated API reques
   offline = true;
   assert.equal(await (await intercept('/', { mode: 'navigate' })).text(), 'static asset');
   assert.equal(await (await intercept('/index.html', { mode: 'navigate' })).text(), 'static asset');
+  assert.equal(await (await intercept('/calendar?date=2026-12-26', { mode: 'navigate' })).text(), 'static asset');
+  assert.equal(await (await intercept('/settings?section=appearance', { mode: 'navigate' })).text(), 'static asset');
+  assert.equal(intercept('/account/setup', { mode: 'navigate' }), undefined);
+  assert.equal(intercept('/together?token=example', { mode: 'navigate' }), undefined);
   assert.equal(await (await intercept('/assets/app-xyz.js')).text(), 'static asset');
   assert.equal(intercept('/api/session'), undefined);
   assert.equal(intercept('/api/plans/active'), undefined);

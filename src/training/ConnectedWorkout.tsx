@@ -35,9 +35,9 @@ export function ImportedActivityData({ activity, history, planned }: { activity:
   </>;
 }
 
-export function ConnectedPlanSession({ session, revisionId, today, changed, blocked }: {
+export function ConnectedPlanSession({ session, revisionId, today, changed, blocked, compact = false }: {
   session: ActivePlan['sessions'][number]; revisionId: string; today: string; changed: () => void;
-  blocked: (day: string) => boolean;
+  blocked: (day: string) => boolean; compact?: boolean;
 }) {
   const [review, setReview] = useState<MatchReview | null>(null);
   const [activityId, setActivityId] = useState('');
@@ -98,7 +98,10 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
     {session.workout?.steps.length ? <details className="disclosure">
       <summary>Planned segments</summary><SegmentList steps={session.workout.steps} />
     </details> : null}
-    {canEdit && <details>
+    {canEdit && compact && <button type="button" className="account-action" disabled={pending} onClick={() => {
+      if (window.confirm('Skip this approved workout?')) updateSession(null, null, true, true);
+    }}>Skip workout</button>}
+    {canEdit && !compact && <details>
       <summary>Edit approved workout</summary>
       <form className="habit-form" onSubmit={saveWorkout}>
         <label>Workout title<input name="title" defaultValue={session.title} maxLength={200} required disabled={pending} /></label>

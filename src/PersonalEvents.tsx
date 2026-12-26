@@ -49,8 +49,8 @@ export function usePersonalEvents(active: boolean) {
   return { events, readError, refresh };
 }
 
-export default function PersonalEvents({ day, events, readError, refresh, onChoose }: {
-  day: string; events: PersonalEvent[]; readError: string; refresh: () => void; onChoose: (day: string) => void;
+export default function PersonalEvents({ day, events, readError, refresh, onChoose, readOnly = false }: {
+  day: string; events: PersonalEvent[]; readError: string; refresh: () => void; onChoose: (day: string) => void; readOnly?: boolean;
 }) {
   const [draft, setDraft] = useState<PersonalEvent | null>(null);
   const [formError, setFormError] = useState('');
@@ -58,8 +58,9 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
   const dialog = useRef<HTMLDialogElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (draft) openGlassDialog(dialog.current);
-  }, [draft]);
+    if (draft && !readOnly) openGlassDialog(dialog.current);
+    if (draft && readOnly) void closeGlassDialog(dialog.current);
+  }, [draft, readOnly]);
 
   function open(event: PersonalEvent) {
     setFormError('');
@@ -68,7 +69,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
   }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || readOnly) return;
     const fields = new FormData(event.currentTarget);
     const name = String(fields.get('name') ?? '').trim();
     const date = String(fields.get('day') ?? '');
@@ -93,7 +94,7 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
     } catch { setFormError('Could not save this event.'); }
   }
   function remove(event: PersonalEvent) {
-    if (!window.confirm('Delete “' + event.name + '” on ' + fullDate.format(Date.parse(event.day)) + '?')) return;
+    if (readOnly || !window.confirm('Delete “' + event.name + '” on ' + fullDate.format(Date.parse(event.day)) + '?')) return;
     try {
       if (!unchanged(event)) {
         refresh();
@@ -114,13 +115,13 @@ export default function PersonalEvents({ day, events, readError, refresh, onChoo
     {daily.length > 0 && <ul className="session-list">{daily.map(event =>
       <li key={event.id}>
         <strong className="session-copy">{event.name}</strong>
-        <div className="session-actions">
+        {!readOnly && <div className="session-actions">
           <button type="button" aria-haspopup="dialog" aria-label={'Edit ' + event.name} onClick={() => open(event)}>Edit</button>
           <button type="button" aria-label={'Delete ' + event.name} onClick={() => remove(event)}>Delete</button>
-        </div>
+        </div>}
       </li>)}</ul>}
-    <button type="button" ref={addButton} className="add-habit" aria-haspopup="dialog"
-      onClick={() => open({ id: '', name: '', day })}>+ Add personal event</button>
+    {!readOnly && <button type="button" ref={addButton} className="add-habit" aria-haspopup="dialog"
+      onClick={() => open({ id: '', name: '', day })}>+ Add personal event</button>}
     <p className="status" role="status">{notice}</p>
     <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="personal-event-editor-title" onClose={() => setDraft(null)}>
       <h2 id="personal-event-editor-title">{draft?.id ? 'Edit personal event' : 'Add personal event'}</h2>
