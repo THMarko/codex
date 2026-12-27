@@ -10,6 +10,7 @@ function buildWorker(script = 'app()') {
   const assets = {
     'index.html': { type: 'asset', source: '<html></html>' },
     'assets/app-xyz.js': { type: 'chunk', code: script },
+    'assets/app-xyz.css': { type: 'asset', source: 'main { display: grid; }' },
   };
   let emitted;
   config.plugins[0].generateBundle.handler.call({
@@ -44,17 +45,33 @@ test('service worker caches the static shell and leaves authenticated API reques
   let claimed = false;
   let activatedWithoutWaiting = false;
   let offline = false;
+  let stylesheetType = 'text/css';
+  let stylesheetRequests = 0;
   runInNewContext(buildWorker(), {
     URL,
     Request,
     AbortController,
+    Response,
     setTimeout,
     clearTimeout,
     fetch(request, options) {
-      assert.equal(request.mode, 'navigate');
-      assert.equal(options.cache, 'no-cache');
       if (offline) throw new Error('Network unavailable');
-      return new Response('live HTML');
+      if (request.mode === 'navigate') {
+        assert.equal(options.cache, 'no-cache');
+        return new Response('live HTML', { headers: { 'content-type': 'text/html' } });
+      }
+      const url = new URL(request.url);
+      assert.equal(url.origin, origin);
+      assert.equal(options?.cache ?? request.cache, 'reload');
+      if (!options) assert.equal(request.credentials, 'omit');
+      if (url.pathname.endsWith('.css')) {
+        stylesheetRequests++;
+        return new Response(stylesheetType === 'text/css' ? 'main { display: grid; }' : '<html>SPA fallback</html>',
+          { headers: { 'content-type': stylesheetType } });
+      }
+      const type = url.pathname === '/' ? 'text/html' : url.pathname.endsWith('.js') ? 'application/javascript'
+        : url.pathname.endsWith('.png') ? 'image/png' : 'application/manifest+json';
+      return new Response('static asset', { headers: { 'content-type': type } });
     },
     self: {
       location: { origin },
@@ -69,13 +86,9 @@ test('service worker caches the static shell and leaves authenticated API reques
       open: async name => {
         releaseCache = name;
         return {
-          addAll: async requests => {
-            for (const request of requests) {
-              assert.equal(request.credentials, 'omit');
-              assert.equal(new URL(request.url).origin, origin);
-              assert.ok(!new URL(request.url).pathname.startsWith('/api/'));
-              cached.set(request.url, new Response('static asset'));
-            }
+          put: async (request, response) => {
+            assert.ok(!new URL(request.url).pathname.startsWith('/api/'));
+            cached.set(request.url, response);
           },
           match: async url => cached.get(url.href)?.clone(),
         };
@@ -99,6 +112,11 @@ test('service worker caches the static shell and leaves authenticated API reques
     return response;
   }
 
+  stylesheetType = 'text/html';
+  await assert.rejects(lifecycle('install'), /Invalid offline shell response for \/assets\/app-xyz.css/);
+  assert.equal(activatedWithoutWaiting, false);
+  assert.equal(cached.size, 0);
+  stylesheetType = 'text/css';
   await lifecycle('install');
   assert.ok(activatedWithoutWaiting);
   await lifecycle('activate');
@@ -106,7 +124,14 @@ test('service worker caches the static shell and leaves authenticated API reques
   assert.deepEqual(deleted, ['forth-shell-prior']);
   assert.equal(await (await intercept('/', { mode: 'navigate' })).text(), 'live HTML');
   assert.equal(await (await intercept('/index.html', { mode: 'navigate' })).text(), 'live HTML');
+  const stylesheet = origin + '/assets/app-xyz.css';
+  cached.set(stylesheet, new Response('<html>SPA fallback</html>', { headers: { 'content-type': 'text/html' } }));
+  const beforeRetry = stylesheetRequests;
+  assert.equal(await (await intercept('/assets/app-xyz.css')).text(), 'main { display: grid; }');
+  assert.equal(cached.get(stylesheet).headers.get('content-type'), 'text/css');
+  assert.equal(stylesheetRequests, beforeRetry + 1);
   offline = true;
+  assert.equal(await (await intercept('/assets/app-xyz.css')).text(), 'main { display: grid; }');
   assert.equal(await (await intercept('/', { mode: 'navigate' })).text(), 'static asset');
   assert.equal(await (await intercept('/index.html', { mode: 'navigate' })).text(), 'static asset');
   assert.equal(await (await intercept('/calendar?date=2026-12-26', { mode: 'navigate' })).text(), 'static asset');
