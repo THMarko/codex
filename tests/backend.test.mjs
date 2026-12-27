@@ -765,4 +765,21 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
     localDate: '2026-12-26', gymSets: [actualSet, extraSet] } });
   assert.equal((await mark({ exerciseId: revision, completed: true }, 3)).status, 400);
   assert.equal((await mark({ exerciseId: owner, completed: true }, 3, extraSet)).status, 400);
+
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const finishDraft = { ...draft, status: 'completed', finishedAt, gymWorkout: { ...gymWorkout, rotationRevision: 3 } };
+  const finishServer = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
+    assert.equal(args.p_status, 'completed');
+    assert.equal(args.p_base_revision, 5);
+    assert.equal(args.p_gym_workout.rotationRevision, 3);
+    assert.equal(args.p_gym_finish, undefined);
+    return Response.json({ status: 'applied', session: { ...baseRow, status: 'completed', finished_at: finishedAt,
+      revision: 6, gym_workout: finishDraft.gymWorkout, gym_sets: [actualSet, extraSet], gym_finish: 'advanced' } });
+  } });
+  const finish = (draft, baseRevision = 5) => handleApi(request('strength/sessions', { account: owner,
+    data: { id: revision, deviceId: owner, baseRevision, draft } }), enabled, finishServer.fetcher);
+  assert.deepEqual(await (await finish(finishDraft)).json(), { status: 'applied', session: { ...finishDraft, revision: 6,
+    localDate: '2026-12-26', gymSets: [actualSet, extraSet], gymFinish: 'advanced' } });
+  assert.equal((await finish({ ...finishDraft, gymFinish: 'advanced' })).status, 400);
+  assert.equal((await finish(finishDraft, 0)).status, 400);
 });

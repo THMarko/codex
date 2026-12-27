@@ -7,11 +7,13 @@ export type GymWorkout = {
   programId: string;
   programRevision: number;
   programName: string;
+  rotationRevision?: number;
   day: ProgramDay;
   gym: { id: string; name: string } | null;
 };
 
 export type SessionStatus = 'active' | 'completed' | 'abandoned';
+export type GymFinishOutcome = 'advanced' | 'partial' | 'rotation_changed' | 'unlinked';
 export type WorkoutDraft = {
   id: string;
   status: SessionStatus;
@@ -23,6 +25,7 @@ export type WorkoutDraft = {
   gymWorkout?: GymWorkout;
   gymSets?: GymSet[];
   gymCompleted?: string[];
+  gymFinish?: GymFinishOutcome;
 };
 export type WorkoutSession = WorkoutDraft & { revision: number; localDate: string };
 export type WorkoutOperation = { id: string; deviceId: string; baseRevision: number; draft: WorkoutDraft;
@@ -43,7 +46,7 @@ export function timeZoneName(value: unknown): string | null {
 
 export function workoutDraft(value: unknown): WorkoutDraft | null {
   if (!value || typeof value !== 'object') return null;
-  const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout, gymSets, gymCompleted } = value as Partial<WorkoutDraft>;
+  const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout, gymSets, gymCompleted, gymFinish } = value as Partial<WorkoutDraft>;
   const zone = timeZoneName(timeZone);
   if (typeof id !== 'string' || !uuid.test(id) || !zone
     || (status !== 'active' && status !== 'completed' && status !== 'abandoned')
@@ -52,9 +55,12 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 100
     || typeof notes !== 'string' || notes.length > 2000) return null;
   const base = { id: id.toLowerCase(), status, startedAt, finishedAt: finishedAt ?? null, timeZone: zone, title: title.trim(), notes };
-  if (gymWorkout === undefined) return gymSets === undefined && gymCompleted === undefined ? base : null;
+  if (gymWorkout === undefined) return gymSets === undefined && gymCompleted === undefined && gymFinish === undefined ? base : null;
   if (!gymWorkout || typeof gymWorkout.programId !== 'string' || !uuid.test(gymWorkout.programId) ||
     !isRevision(gymWorkout.programRevision) || gymWorkout.programRevision === 0 || gymWorkout.programRevision > 2147483647 ||
+    (gymWorkout.rotationRevision !== undefined && (!isRevision(gymWorkout.rotationRevision) ||
+      gymWorkout.rotationRevision === 0 || gymWorkout.rotationRevision > 2147483647)) ||
+    (gymFinish !== undefined && (status !== 'completed' || !['advanced', 'partial', 'rotation_changed', 'unlinked'].includes(gymFinish))) ||
     (gymWorkout.gym !== null && (typeof gymWorkout.gym?.id !== 'string' || !uuid.test(gymWorkout.gym.id)
       || typeof gymWorkout.gym.name !== 'string' || !gymWorkout.gym.name.trim() || gymWorkout.gym.name.trim().length > 80))) return null;
   try {
@@ -74,8 +80,10 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     }
     return { ...base, gymWorkout: { programId: gymWorkout.programId.toLowerCase(), programRevision: gymWorkout.programRevision,
       programName: plan.name, day,
+      ...(gymWorkout.rotationRevision === undefined ? {} : { rotationRevision: gymWorkout.rotationRevision }),
       gym: gymWorkout.gym ? { id: gymWorkout.gym.id.toLowerCase(), name: gymWorkout.gym.name.trim() } : null },
-      ...(actual.length ? { gymSets: actual } : {}), ...(completed.length ? { gymCompleted: completed } : {}) };
+      ...(actual.length ? { gymSets: actual } : {}), ...(completed.length ? { gymCompleted: completed } : {}),
+      ...(gymFinish ? { gymFinish } : {}) };
   } catch { return null; }
 }
 
@@ -90,7 +98,8 @@ export function workoutOperation(value: unknown): WorkoutOperation | null {
   const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion } = value as Partial<WorkoutOperation>;
   const parsed = workoutDraft(draft);
   if (typeof id !== 'string' || !uuid.test(id) || typeof deviceId !== 'string' || !uuid.test(deviceId)
-    || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets || parsed.gymCompleted) return null;
+    || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets || parsed.gymCompleted || parsed.gymFinish
+    || (parsed.gymWorkout && parsed.status === 'completed' && baseRevision === 0)) return null;
   const set = actualSet === undefined ? undefined : (parsed.gymWorkout && parsed.status === 'active' && baseRevision > 0
     ? gymSet(parsed.gymWorkout.day, actualSet, parsed.startedAt) : null);
   if (set === null) return null;

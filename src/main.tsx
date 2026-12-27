@@ -25,7 +25,7 @@ import { calendarWorkoutStatus, completionPercent, measuredCompletion } from './
 import TrainingVolume from './training/TrainingVolume';
 import ExerciseLibrary from './training/exercises/ExerciseLibrary';
 import StrengthPrograms from './training/programs/StrengthPrograms';
-import { GymWorkoutView, useGymWorkout } from './training/programs/GymWorkout';
+import { GymWorkoutView, gymFinishMessage, useGymWorkout } from './training/programs/GymWorkout';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
 import Supplements from './Supplements';
@@ -79,6 +79,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const compact = useCompactLayout();
   const view = routes.destination.view;
   const gymWorkout = useGymWorkout(session.userId, session.timeZone);
+  const completedGymSets = gymWorkout.lastFinished?.draft.gymSets?.length ?? 0;
   const [settingsQuery, setSettingsQuery] = useState('');
   const primary = primaryViews.includes(view as PrimaryView);
   const personalEvents = usePersonalEvents(view === 'Calendar' || view === 'Training' || view === 'Today');
@@ -437,6 +438,11 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         {gymWorkout.active.length > 0 && <button type="button" className="goal-add" onClick={() => navigate('Gym')}>Resume workout</button>}
         {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
       </section>}
+      {view === 'Training' && !gymWorkout.active.length && gymWorkout.lastFinished && <section className="card strength-programs">
+        <h2>Last gym workout</h2>
+        <p>{gymWorkout.lastFinished.draft.title} · {completedGymSets} recorded {completedGymSets === 1 ? 'set' : 'sets'}</p>
+        <p role="status">{gymFinishMessage(gymWorkout.lastFinished.draft, gymWorkout.finishReview)}</p>
+      </section>}
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
       {isToday && <TodayDashboard compact={compact} section={routes.destination.section}
@@ -502,6 +508,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
       {view === 'Training' && <button className="feature-shortcut training-calendar" type="button" onClick={() => showCalendar(today)}>Open Calendar</button>}
       {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact} starting={gymWorkout.saving}
+        recentRotationAdvance={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
         startWorkout={gymWorkout.ready && !gymWorkout.active.length ? rotation => gymWorkout.start(rotation, () => navigate('Gym')) : undefined} />}
       {view === 'Training' && <ExerciseLibrary />}
       {view === 'Training' && <TrainingGoals readOnly={compact} counts={entries.reduce<Record<string, number>>((counts, entry) => {

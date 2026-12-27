@@ -77,13 +77,30 @@ export class WorkoutStore {
     return rows.map(row => ({ draft: row.draft, revision: row.revision }));
   }
 
+  async latestGymCompletion() {
+    const transaction = this.database.transaction('sessions');
+    return new Promise<LocalSession | null>((resolve, reject) => {
+      const request = transaction.objectStore('sessions').index('ownerStatus').openCursor([this.owner, 'completed']);
+      let latest: LocalSession | null = null;
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(latest); return; }
+        const row = cursor.value as LocalSession;
+        if (row.draft.gymWorkout && (row.draft.finishedAt ?? '') > (latest?.draft.finishedAt ?? '')) latest = row;
+        cursor.continue();
+      };
+    });
+  }
+
   async save(draft: WorkoutDraft, expectedRevision: number, change?: Pick<WorkoutOperation, 'actualSet' | 'exerciseCompletion'>) {
     const snapshot = workoutDraft(draft);
     if (!snapshot || !isRevision(expectedRevision) || expectedRevision >= 2_147_483_647) {
       throw new Error('This workout could not be saved. Check its details and try again.');
     }
 
-    const { gymSets, gymCompleted, ...transportDraft } = snapshot;
+    const { gymSets, gymCompleted, gymFinish, ...transportDraft } = snapshot;
+    if (gymFinish) throw new Error('The server confirms the workout result after syncing.');
     const { actualSet, exerciseCompletion } = change ?? {};
     const recorded = actualSet && gymSets?.find(set => gymSetKey(set) === gymSetKey(actualSet));
     if (actualSet && !recorded) throw new Error('This set could not be saved.');
@@ -191,6 +208,7 @@ export class WorkoutStore {
   async receive(snapshots: readonly WorkoutSession[]) {
     const writing = this.database.transaction('sessions', 'readwrite');
     const sessions = writing.objectStore('sessions');
+    let changed = false;
     for (const snapshot of snapshots) {
       const draft = workoutDraft(snapshot);
       if (!draft || !isRevision(snapshot.revision) || snapshot.revision === 0) continue;
@@ -198,13 +216,14 @@ export class WorkoutStore {
       saved.onsuccess = () => {
         const previous = saved.result as LocalSession | undefined;
         if (previous && (previous.acknowledgedRevision !== previous.revision || previous.revision >= snapshot.revision)) return;
+        changed = true;
         sessions.put({
           owner: this.owner, id: draft.id, draft, revision: snapshot.revision, acknowledgedRevision: snapshot.revision,
         } satisfies LocalSession);
       };
     }
     await transactionDone(writing);
-    if (snapshots.length) this.notify();
+    if (changed) this.notify();
   }
 
   async defer(operation: QueuedWorkout, delay: number) {
@@ -240,7 +259,8 @@ function sameDraft(first: WorkoutDraft, second: WorkoutDraft) {
     && first.status === second.status && first.title === second.title && first.notes === second.notes && first.timeZone === second.timeZone
     && JSON.stringify(first.gymWorkout) === JSON.stringify(second.gymWorkout)
     && JSON.stringify(first.gymSets) === JSON.stringify(second.gymSets)
-    && JSON.stringify(first.gymCompleted) === JSON.stringify(second.gymCompleted);
+    && JSON.stringify(first.gymCompleted) === JSON.stringify(second.gymCompleted)
+    && first.gymFinish === second.gymFinish;
 }
 
 function requestResult<T>(request: IDBRequest<T> | IDBRequest) {

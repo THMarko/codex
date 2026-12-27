@@ -14,6 +14,8 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [active, setActive] = useState<LocalWorkout[]>([]);
+  const [lastFinished, setLastFinished] = useState<LocalWorkout | null>(null);
+  const [finishReview, setFinishReview] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState(false);
@@ -25,9 +27,11 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     async function refresh(workspace: WorkoutStore) {
       const request = ++generation;
       try {
-        const [drafts, pending] = await Promise.all([workspace.active(), workspace.pending()]);
+        const [drafts, pending, finished] = await Promise.all([workspace.active(), workspace.pending(), workspace.latestGymCompletion()]);
         if (lifetime.signal.aborted || request !== generation) return;
         setActive(drafts);
+        setLastFinished(finished);
+        setFinishReview(!!finished && pending.some(item => item.draft.id === finished.id && item.conflict));
         setReview(pending.some(item => item.conflict && drafts.some(session => session.draft.id === item.draft.id)));
         setReady(true);
       } catch {
@@ -61,6 +65,7 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
       if (store.current !== workspace) return;
       setActive(current => draft.status === 'active' ? [saved, ...current.filter(item => item.draft.id !== draft.id)]
         : current.filter(item => item.draft.id !== draft.id));
+      if (draft.status === 'completed') { setLastFinished(saved); setFinishReview(false); }
       navigate?.();
     } catch (problem) {
       if (store.current === workspace) {
@@ -82,12 +87,20 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     const gym = settings.enabled && currentGym ? { id: currentGym.id, name: currentGym.name } : null;
     void save({ id: crypto.randomUUID(), status: 'active', title: day.name, notes: '', startedAt: new Date().toISOString(),
       finishedAt: null, timeZone: timeZoneName(timeZone) ?? timeZoneName(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC',
-      gymWorkout: { programId: program.programId, programRevision: program.revision, programName: program.draft.name, day, gym } }, 0, open);
+      gymWorkout: { programId: program.programId, programRevision: program.revision, programName: program.draft.name,
+        rotationRevision: rotation.selectionRevision, day, gym } }, 0, open);
   }
 
   function discard(workout: LocalWorkout, leave: () => void) {
     const { draft, revision } = workout;
     void save({ ...draft, status: 'abandoned', finishedAt: new Date(Math.max(Date.now(), Date.parse(draft.startedAt))).toISOString() }, revision, leave);
+  }
+
+  function finish(workout: LocalWorkout, leave: () => void) {
+    const { draft, revision } = workout;
+    if (!draft.gymSets?.length) return;
+    const completedAt = Math.max(Date.now(), Date.parse(draft.startedAt), ...draft.gymSets.map(set => Date.parse(set.recordedAt)));
+    void save({ ...draft, status: 'completed', finishedAt: new Date(completedAt).toISOString() }, revision, leave);
   }
 
   function record(workout: LocalWorkout, actualSet: GymSet, onSaved?: () => void) {
@@ -102,7 +115,18 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     void save({ ...draft, gymCompleted }, revision, onSaved, { exerciseCompletion });
   }
 
-  return { active, ready, saving, error, review, start, discard, record, completeExercise };
+  return { active, lastFinished, finishReview, ready, saving, error, review, start, discard, finish, record, completeExercise };
+}
+
+export function gymFinishMessage(draft: WorkoutDraft, review: boolean) {
+  if (review) return 'Saved on this device. This workout needs sync review.';
+  switch (draft.gymFinish) {
+    case 'advanced': return 'Workout synced. Rotation advanced.';
+    case 'partial': return 'Workout synced. This rotation day is still next.';
+    case 'rotation_changed': return 'Workout synced. The active rotation had already changed.';
+    case 'unlinked': return 'Workout synced. No rotation change was linked to this workout.';
+    default: return 'Saved on this device. Rotation is checked when the workout syncs.';
+  }
 }
 
 function SetInput({ target, session, saving, record }: {
@@ -166,7 +190,7 @@ function ExtraSetInput({ choices, preferredExercise, planned, session, workout, 
 
 export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof useGymWorkout>; leave: () => void }) {
   const [chosen, setChosen] = useState('');
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<'finish' | 'discard' | null>(null);
   const [extraSession, setExtraSession] = useState<string | null>(null);
   const session = workout.active.find(item => item.draft.id === chosen) ?? workout.active[0];
   const snapshot = session?.draft.gymWorkout;
@@ -193,7 +217,7 @@ export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof 
     {!workout.ready && !workout.error && <p role="status">Opening the workout on this device…</p>}
     {workout.ready && !session && <p>No active workout. Open a strength program in Training to start.</p>}
     {workout.active.length > 1 && <label>Active workout<select value={session?.draft.id} onChange={event => {
-      setChosen(event.target.value); setConfirm(false); setExtraSession(null);
+      setChosen(event.target.value); setConfirm(null); setExtraSession(null);
     }}>{workout.active.map(item => <option key={item.draft.id} value={item.draft.id}>
       {item.draft.title} · {new Date(item.draft.startedAt).toLocaleString()}
     </option>)}</select></label>}
@@ -238,10 +262,20 @@ export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof 
       </ol>
     </>}
     {session && <div className="strength-actions">
-      {!confirm && <button type="button" className="goal-add" disabled={workout.saving || workout.review} onClick={() => setConfirm(true)}>Discard workout</button>}
-      {confirm && <>
+      {!confirm && <>
+        {actual.length > 0 && <button type="button" className="goal-add" disabled={workout.saving}
+          onClick={() => setConfirm('finish')}>Finish workout</button>}
+        <button type="button" className="goal-add" disabled={workout.saving || workout.review}
+          onClick={() => setConfirm('discard')}>Discard workout</button>
+      </>}
+      {confirm === 'finish' && <>
+        <p>Save {actual.length} recorded {actual.length === 1 ? 'set' : 'sets'} and finish?</p>
+        <button type="button" className="goal-add" disabled={workout.saving} onClick={() => workout.finish(session, leave)}>Confirm finish</button>
+        <button type="button" className="goal-add" onClick={() => setConfirm(null)}>Keep workout open</button>
+      </>}
+      {confirm === 'discard' && <>
         <button type="button" className="goal-add" disabled={workout.saving || workout.review} onClick={() => workout.discard(session, leave)}>Confirm discard</button>
-        <button type="button" className="goal-add" onClick={() => setConfirm(false)}>Keep workout</button>
+        <button type="button" className="goal-add" onClick={() => setConfirm(null)}>Keep workout</button>
       </>}
     </div>}
   </main>;

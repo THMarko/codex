@@ -103,8 +103,9 @@ function SavedProgram({ version, owner, edit, activate, active, selecting }: {
   </details>;
 }
 
-export default function StrengthPrograms({ owner, readOnly, startWorkout, starting }: {
+export default function StrengthPrograms({ owner, readOnly, startWorkout, starting, recentRotationAdvance }: {
   owner: string | null; readOnly: boolean; startWorkout?: (rotation: StrengthRotation) => void; starting: boolean;
+  recentRotationAdvance?: string;
 }) {
   const prefix = 'forth.program-builder.v1.' + (owner ?? 'development');
   const draftKey = prefix + '.draft';
@@ -151,7 +152,7 @@ export default function StrengthPrograms({ owner, readOnly, startWorkout, starti
       if (!controller.signal.aborted) setRotationFeedback('FORTH could not refresh your active rotation.');
     });
     return () => controller.abort();
-  }, [owner, rotationAttempt]);
+  }, [owner, rotationAttempt, recentRotationAdvance]);
 
   useEffect(() => {
     if (!rotationReady) return;

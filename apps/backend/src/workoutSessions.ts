@@ -10,6 +10,7 @@ type SessionRow = {
   gym_workout?: unknown;
   gym_sets?: unknown;
   gym_completed?: unknown;
+  gym_finish?: unknown;
 };
 type MutationResponse =
   | { status: 'applied'; session: SessionRow }
@@ -22,14 +23,14 @@ function sessionSnapshot(row: SessionRow, owner: string): WorkoutSession {
     id: row.id, revision: row.revision, status: row.status, startedAt: new Date(row.started_at).toISOString(),
     finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
     timeZone: row.time_zone, title: row.title, notes: row.notes, gymWorkout: row.gym_workout ?? undefined,
-    gymSets: row.gym_sets ?? undefined, gymCompleted: row.gym_completed ?? undefined,
+    gymSets: row.gym_sets ?? undefined, gymCompleted: row.gym_completed ?? undefined, gymFinish: row.gym_finish ?? undefined,
   });
   if (!draft) throw new ApiError(502, 'INVALID_WORKOUT_RESPONSE', 'FORTH received an invalid workout response.');
   return { ...draft, revision: row.revision, localDate: row.local_date };
 }
 
 export async function readWorkoutSessions(db: Supabase) {
-  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed';
+  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed,gym_finish';
   const [active, recent] = await Promise.all([
     db.data<SessionRow[]>(base + '&status=eq.active&limit=1'),
     db.data<SessionRow[]>(base + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
