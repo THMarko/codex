@@ -39,7 +39,7 @@ function fixture(routes, id = owner) {
       return Response.json({ id });
     }
     if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync',
-      '/rest/v1/rpc/forth_read_strength_programs'].includes(pathname)) {
+      '/rest/v1/rpc/forth_read_strength_programs', '/rest/v1/rpc/forth_read_strength_rotation'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
@@ -111,6 +111,37 @@ test('strength programs require the active account and use the appropriate datab
   const stale = await send({ account: owner, data: { ...change, baseRevision: 1 } });
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).error.code, 'PROGRAM_CONFLICT');
+});
+
+test('rotation adopts an owned immutable version and reports the same next day on every read', async () => {
+  const path = 'strength/rotation';
+  const draft = { name: 'Upper / Lower', days: [{ id: revision, name: 'Upper', exercises: [{
+    id: revision, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 8, restSeconds: 60 }],
+  }] }] };
+  const savedAt = '2026-12-27T13:00:00Z';
+  const selection = { programId: revision, programRevision: 2, baseSelection: 0 };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_select_strength_rotation': args => {
+      assert.equal(args.p_program_id, revision);
+      assert.equal(args.p_program_revision, 2);
+      return Response.json(args.p_base_selection === 0 ? 'selected' : 'conflict');
+    },
+    '/rest/v1/rpc/forth_read_strength_rotation': [{ program_id: revision, revision: 2, saved_at: savedAt, draft,
+      selection_revision: 1, next_day_id: revision }],
+  });
+  const send = (options, query = '') => handleApi(request(path + query, options), env, fetcher);
+  assert.equal((await send({ method: 'GET', authenticated: false })).status, 401);
+  assert.equal((await send({ account: revision, data: selection })).status, 409);
+  assert.equal((await send({ account: owner, data: { ...selection, baseSelection: -1 } })).status, 400);
+  assert.equal(calls.some(call => call.pathname.startsWith('/rest/')), false);
+  const result = { rotation: { program: { programId: revision, revision: 2, savedAt, draft },
+    selectionRevision: 1, nextDayId: revision } };
+  assert.deepEqual(await (await send({ account: owner, data: selection })).json(), result);
+  assert.deepEqual(await (await send({ method: 'GET', account: owner }, '?date=2027-01-03')).json(), result);
+  const stale = await send({ account: owner, data: { ...selection, baseSelection: 1 } });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error.code, 'ROTATION_CONFLICT');
 });
 
 test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {

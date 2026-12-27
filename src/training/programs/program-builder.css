@@ -4,6 +4,8 @@
 .strength-programs .goal-add { min-block-size: 44px; max-inline-size: 100%; }
 .strength-programs .goal-add:disabled { opacity: .5; cursor: default; }
 .strength-programs small { color: var(--muted); }
+.program-next { display: grid; gap: 5px; border-block-end: 1px solid var(--line); padding-block-end: 12px; }
+.program-next h2 { margin: 0; font-size: 16px; }
 .program-panel, .program-editor, .program-fields, .program-day, .program-picker, .program-history { display: grid; gap: 12px; }
 .program-panel { justify-items: start; padding-block-start: 8px; }
 .program-panel > p { margin: 0; }

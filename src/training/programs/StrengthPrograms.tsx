@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { uuid } from '../../../packages/user-sync/src/contract';
 import { parseProgramChange, parseProgramDraft, type PlannedExercise, type PlannedSets, type ProgramChange,
-  type ProgramDraft, type ProgramVersion } from '../../../packages/user-sync/src/strengthProgram';
+  type ProgramDraft, type ProgramVersion, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 import { AccountError } from '../../account/api';
 import { newProgramDay, ProgramEditor } from './ProgramEditor';
-import { readPrograms, saveProgram } from './programApi';
+import { readPrograms, readRotation, saveProgram } from './programApi';
 import './program-builder.css';
 
 function cached(key: string): unknown {
@@ -85,11 +85,15 @@ function VersionHistory({ owner, programId, latest }: { owner: string; programId
   </div>;
 }
 
-function SavedProgram({ version, owner, edit }: { version: ProgramVersion; owner: string | null; edit?: () => void }) {
+function SavedProgram({ version, owner, edit, activate, active, selecting }: {
+  version: ProgramVersion; owner: string | null; edit?: () => void; activate?: () => void; active: boolean; selecting: boolean;
+}) {
   const [history, setHistory] = useState(false);
   return <details className="program-saved">
     <summary>{version.draft.name} <small>· Version {version.revision} · {version.draft.days.length} {version.draft.days.length === 1 ? 'day' : 'days'}</small></summary>
     <div className="strength-actions">
+      {active ? <span>Active version</span> : activate && <button type="button" className="goal-add"
+        disabled={selecting} onClick={activate}>Use this version in rotation</button>}
       {edit && <button type="button" className="goal-add" onClick={edit}>Edit program</button>}
       {owner && version.revision > 1 && <button type="button" className="goal-add" aria-expanded={history}
         onClick={() => setHistory(!history)}>{history ? 'Hide version history' : 'View version history'}</button>}
@@ -103,6 +107,7 @@ export default function StrengthPrograms({ owner, readOnly }: { owner: string | 
   const prefix = 'forth.program-builder.v1.' + (owner ?? 'development');
   const draftKey = prefix + '.draft';
   const versionsKey = prefix + '.versions';
+  const rotationKey = prefix + '.rotation';
   const [draft, setDraft] = useState(() => cachedDraft(draftKey));
   const [versions, setVersions] = useState(() => cachedVersions(versionsKey));
   const [expanded, setExpanded] = useState(false);
@@ -116,8 +121,63 @@ export default function StrengthPrograms({ owner, readOnly }: { owner: string | 
   const [conflict, setConflict] = useState(false);
   const [draftStorageFailed, setDraftStorageFailed] = useState(false);
   const [cacheFailed, setCacheFailed] = useState(false);
+  const [rotation, setRotation] = useState<StrengthRotation | null>(() => {
+    const stored = cached(rotationKey) as StrengthRotation | null;
+    if (!stored) return null;
+    try { return { ...stored, program: { ...stored.program, draft: parseProgramDraft(stored.program.draft) } }; }
+    catch { return null; }
+  });
+  const [rotationReady, setRotationReady] = useState(false);
+  const [rotationFeedback, setRotationFeedback] = useState('');
+  const [rotationAttempt, setRotationAttempt] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const selectionRequest = useRef<AbortController | null>(null);
+  const nextDay = rotation?.program.draft.days.find(day => day.id.toLowerCase() === rotation.nextDayId);
 
   useEffect(() => () => saving?.abort(), [saving]);
+  useEffect(() => () => selectionRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!owner) return;
+    const controller = new AbortController();
+    setRotationReady(false);
+    void readRotation(owner, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).then(result => {
+      if (controller.signal.aborted) return;
+      setRotation(result);
+      setRotationReady(true);
+      setRotationFeedback('');
+    }).catch(() => {
+      if (!controller.signal.aborted) setRotationFeedback('FORTH could not refresh your active rotation.');
+    });
+    return () => controller.abort();
+  }, [owner, rotationAttempt]);
+
+  useEffect(() => {
+    if (!rotationReady) return;
+    try {
+      if (rotation) localStorage.setItem(rotationKey, JSON.stringify(rotation));
+      else localStorage.removeItem(rotationKey);
+    } catch { setRotationFeedback('FORTH could not update the offline copy of your rotation.'); }
+  }, [rotation, rotationKey, rotationReady]);
+
+  async function activate(version: ProgramVersion) {
+    if (!owner || !rotationReady || selectionRequest.current || readOnly) return;
+    const controller = new AbortController();
+    selectionRequest.current = controller;
+    setSelecting(true);
+    setRotationFeedback('');
+    try {
+      const selected = await readRotation(owner, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        { programId: version.programId, programRevision: version.revision, baseSelection: rotation?.selectionRevision ?? 0 });
+      if (!controller.signal.aborted) setRotation(selected);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setRotationFeedback(error instanceof AccountError ? error.message : 'FORTH could not confirm your program selection.');
+      setRotationReady(false);
+    } finally {
+      selectionRequest.current = null;
+      if (!controller.signal.aborted) setSelecting(false);
+    }
+  }
 
   useEffect(() => {
     if (!owner || !expanded) return;
@@ -192,6 +252,13 @@ export default function StrengthPrograms({ owner, readOnly }: { owner: string | 
   }
 
   return <section className="card strength-programs">
+    {rotation && nextDay && <div className="program-next">
+      <h2>Next strength workout</h2>
+      <strong>{nextDay.name}</strong>
+      <small>{rotation.program.draft.name} · Version {rotation.program.revision} · {nextDay.exercises.length} {nextDay.exercises.length === 1 ? 'exercise' : 'exercises'}</small>
+    </div>}
+    {rotationFeedback && <p role="status">{rotationFeedback} {!rotationReady && <button type="button" className="goal-add"
+      onClick={() => { setRotationFeedback(''); setRotationAttempt(value => value + 1); }}>Refresh rotation</button>}</p>}
     <details onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
       <summary>Strength programs</summary>
       {expanded && <div className="program-panel">
@@ -224,7 +291,9 @@ export default function StrengthPrograms({ owner, readOnly }: { owner: string | 
         {feedback && <p role="status">{feedback}</p>}
         {!loading && !failed && !versions.length && <p>No saved strength programs.</p>}
         {versions.map(version => <SavedProgram key={version.programId} version={version} owner={owner}
-          edit={!readOnly && !draft ? () => openEditor(version) : undefined} />)}
+          active={version.programId === rotation?.program.programId && version.revision === rotation.program.revision}
+          activate={!readOnly && owner && rotationReady ? () => void activate(version) : undefined}
+          selecting={selecting} edit={!readOnly && !draft ? () => openEditor(version) : undefined} />)}
       </div>}
     </details>
   </section>;

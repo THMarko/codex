@@ -1,13 +1,20 @@
 import { AccountError, request } from '../../account/api';
-import type { ProgramChange, ProgramVersion } from '../../../packages/user-sync/src/strengthProgram';
+import type { ProgramChange, ProgramVersion, RotationSelection, StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 
-async function fetchPrograms(owner: string, path: string, signal: AbortSignal, change?: ProgramChange) {
+async function fetchPrograms(owner: string, path: string, signal: AbortSignal, change?: ProgramChange | RotationSelection) {
   const response = await request(path, { method: change ? 'POST' : 'GET', signal,
     headers: { 'X-Forth-User': owner }, body: change ? JSON.stringify(change) : undefined });
   const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
   if (!response.ok || !data) throw new AccountError(data?.error?.message || 'FORTH could not reach your programs.',
     response.status, null, data?.error?.code ?? null);
   return data;
+}
+
+export async function readRotation(owner: string, signal: AbortSignal, change?: RotationSelection): Promise<StrengthRotation | null> {
+  const result = await fetchPrograms(owner, '/api/strength/rotation', signal, change);
+  if (result.rotation !== null && !result.rotation?.program?.draft?.days?.some(
+    (day: { id: string }) => day.id.toLowerCase() === result.rotation.nextDayId)) throw new Error('FORTH could not read your next workout.');
+  return result.rotation;
 }
 
 export async function readPrograms(owner: string, signal: AbortSignal, id?: string): Promise<ProgramVersion[]> {

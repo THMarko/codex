@@ -17,6 +17,17 @@ export type ProgramDay = { id: string; name: string; exercises: PlannedExercise[
 export type ProgramDraft = { name: string; days: ProgramDay[] };
 export type ProgramVersion = { programId: string; revision: number; savedAt: string; draft: ProgramDraft };
 export type ProgramChange = { programId: string; operationId: string; baseRevision: number; draft: ProgramDraft };
+export type StrengthRotation = { program: ProgramVersion; selectionRevision: number; nextDayId: string };
+export type RotationSelection = { programId: string; programRevision: number; baseSelection: number };
+
+export function parseRotationSelection(value: unknown): RotationSelection {
+  const selection = value as RotationSelection | null;
+  if (!selection || typeof selection.programId !== 'string' || !uuid.test(selection.programId) ||
+    !integer(selection.programRevision, 1, 2147483647) || !integer(selection.baseSelection, 0, 2147483646)) {
+    throw new Error('Choose a saved strength program version.');
+  }
+  return { programId: selection.programId, programRevision: selection.programRevision, baseSelection: selection.baseSelection };
+}
 
 export function programMeasurement(value: unknown): value is ProgramMeasurement {
   return programMeasurements.some(option => option === value);

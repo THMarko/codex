@@ -1,8 +1,9 @@
-import { parseProgramChange, parseProgramDraft, type ProgramVersion } from '../../../packages/user-sync/src/strengthProgram';
+import { parseProgramChange, parseProgramDraft, parseRotationSelection, type ProgramVersion } from '../../../packages/user-sync/src/strengthProgram';
 import { ApiError } from './http';
 import type { Supabase } from './supabase';
 
 type Row = { program_id: string; revision: number; saved_at: string; draft: unknown };
+type RotationRow = Row & { selection_revision: number; next_day_id: string };
 type Saved = { status: 'saved'; version: Row } | { status: 'conflict' | 'invalid' | 'limit' };
 
 const version = (row: Row): ProgramVersion => ({ programId: row.program_id, revision: row.revision,
@@ -11,6 +12,28 @@ const version = (row: Row): ProgramVersion => ({ programId: row.program_id, revi
 export async function readStrengthPrograms(db: Supabase, id: string | null) {
   const rows = await db.userRpc<Row[]>('forth_read_strength_programs', { p_program_id: id });
   return rows.map(version);
+}
+
+export async function readStrengthRotation(db: Supabase) {
+  const [row] = await db.userRpc<RotationRow[]>('forth_read_strength_rotation', {});
+  if (!row) return null;
+  const program = version(row);
+  if (!program.draft.days.some(day => day.id.toLowerCase() === row.next_day_id)) {
+    throw new ApiError(502, 'INVALID_ROTATION_RESPONSE', 'FORTH could not confirm the next workout.');
+  }
+  return { program, selectionRevision: row.selection_revision, nextDayId: row.next_day_id };
+}
+
+export async function selectStrengthRotation(db: Supabase, input: unknown) {
+  let selection;
+  try { selection = parseRotationSelection(input); }
+  catch (error) { throw new ApiError(400, 'INVALID_ROTATION', (error as Error).message); }
+  const status = await db.rpc<string>('forth_select_strength_rotation', { p_user_id: db.owner,
+    p_program_id: selection.programId, p_program_revision: selection.programRevision, p_base_selection: selection.baseSelection });
+  if (status === 'conflict') throw new ApiError(409, 'ROTATION_CONFLICT', 'The active program changed. Review it before choosing again.');
+  if (status === 'missing') throw new ApiError(404, 'PROGRAM_MISSING', 'This program version is unavailable.');
+  if (status !== 'selected') throw new ApiError(502, 'INVALID_ROTATION_RESPONSE', 'FORTH could not confirm your selection.');
+  return readStrengthRotation(db);
 }
 
 export async function saveStrengthProgram(db: Supabase, input: unknown) {

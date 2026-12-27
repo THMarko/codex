@@ -8,7 +8,7 @@ import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './in
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
 import { readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
-import { readStrengthPrograms, saveStrengthProgram } from './strengthPrograms';
+import { readStrengthPrograms, readStrengthRotation, saveStrengthProgram, selectStrengthRotation } from './strengthPrograms';
 import { programLimits } from '../../../packages/user-sync/src/strengthProgram';
 import { changeTogether, readTogether } from './together';
 import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
@@ -110,6 +110,11 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again.');
     }
     const db = auth.database(identity);
+    if (path === '/api/strength/rotation') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (request.method === 'GET') return json({ rotation: await readStrengthRotation(db) });
+      if (request.method === 'POST') return json({ rotation: await selectStrengthRotation(db, await body(request)) });
+    }
     if (path === '/api/strength/programs') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (request.method === 'GET') {
