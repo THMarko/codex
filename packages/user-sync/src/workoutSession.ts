@@ -1,5 +1,14 @@
 import { isRevision, uuid } from './contract';
 import type { TrainingPreferences } from './trainingPreferences';
+import { parseProgramDraft, type ProgramDay } from './strengthProgram';
+
+export type GymWorkout = {
+  programId: string;
+  programRevision: number;
+  programName: string;
+  day: ProgramDay;
+  gym: { id: string; name: string } | null;
+};
 
 export type SessionStatus = 'active' | 'completed' | 'abandoned';
 export type WorkoutDraft = {
@@ -10,6 +19,7 @@ export type WorkoutDraft = {
   timeZone: string;
   title: string;
   notes: string;
+  gymWorkout?: GymWorkout;
 };
 export type WorkoutSession = WorkoutDraft & { revision: number; localDate: string };
 export type WorkoutOperation = { id: string; deviceId: string; baseRevision: number; draft: WorkoutDraft };
@@ -29,7 +39,7 @@ export function timeZoneName(value: unknown): string | null {
 
 export function workoutDraft(value: unknown): WorkoutDraft | null {
   if (!value || typeof value !== 'object') return null;
-  const { id, status, startedAt, finishedAt, timeZone, title, notes } = value as Partial<WorkoutDraft>;
+  const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout } = value as Partial<WorkoutDraft>;
   const zone = timeZoneName(timeZone);
   if (typeof id !== 'string' || !uuid.test(id) || !zone
     || (status !== 'active' && status !== 'completed' && status !== 'abandoned')
@@ -37,7 +47,18 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     || (finishedAt !== null && finishedAt !== undefined && finishedAt < startedAt)
     || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 100
     || typeof notes !== 'string' || notes.length > 2000) return null;
-  return { id: id.toLowerCase(), status, startedAt, finishedAt: finishedAt ?? null, timeZone: zone, title: title.trim(), notes };
+  const base = { id: id.toLowerCase(), status, startedAt, finishedAt: finishedAt ?? null, timeZone: zone, title: title.trim(), notes };
+  if (gymWorkout === undefined) return base;
+  if (!gymWorkout || typeof gymWorkout.programId !== 'string' || !uuid.test(gymWorkout.programId) ||
+    !isRevision(gymWorkout.programRevision) || gymWorkout.programRevision === 0 || gymWorkout.programRevision > 2147483647 ||
+    (gymWorkout.gym !== null && (typeof gymWorkout.gym?.id !== 'string' || !uuid.test(gymWorkout.gym.id)
+      || typeof gymWorkout.gym.name !== 'string' || !gymWorkout.gym.name.trim() || gymWorkout.gym.name.trim().length > 80))) return null;
+  try {
+    const plan = parseProgramDraft({ name: gymWorkout.programName, days: [gymWorkout.day] });
+    return { ...base, gymWorkout: { programId: gymWorkout.programId.toLowerCase(), programRevision: gymWorkout.programRevision,
+      programName: plan.name, day: plan.days[0],
+      gym: gymWorkout.gym ? { id: gymWorkout.gym.id.toLowerCase(), name: gymWorkout.gym.name.trim() } : null } };
+  } catch { return null; }
 }
 
 function isTimestamp(value: unknown): value is string {

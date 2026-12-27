@@ -1,0 +1,8 @@
+.gym-workout { max-inline-size: 48rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.gym-workout h1 { margin-block: 14px 8px; }
+.gym-workout .goal-add { min-block-size: 44px; }
+.gym-workout select { max-inline-size: 100%; }
+.gym-prescriptions { display: grid; gap: 10px; margin-block: 16px; padding-inline-start: 24px; }
+.gym-prescriptions h2 { margin: 0; font-size: 18px; }
+.gym-prescriptions p { margin-block: 6px; }
+.gym-prescriptions ul { padding-inline-start: 18px; }

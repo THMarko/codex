@@ -25,6 +25,7 @@ import { calendarWorkoutStatus, completionPercent, measuredCompletion } from './
 import TrainingVolume from './training/TrainingVolume';
 import ExerciseLibrary from './training/exercises/ExerciseLibrary';
 import StrengthPrograms from './training/programs/StrengthPrograms';
+import { GymWorkoutView, useGymWorkout } from './training/programs/GymWorkout';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
 import Supplements from './Supplements';
@@ -77,6 +78,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const routes = useForthNavigation(session.userId ?? 'local');
   const compact = useCompactLayout();
   const view = routes.destination.view;
+  const gymWorkout = useGymWorkout(session.userId, session.timeZone);
   const [settingsQuery, setSettingsQuery] = useState('');
   const primary = primaryViews.includes(view as PrimaryView);
   const personalEvents = usePersonalEvents(view === 'Calendar' || view === 'Training' || view === 'Today');
@@ -398,6 +400,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
 
   const activeReadings = daily.flatMap(entry => entry.imported?.moving_s == null ? [] : [entry.imported.moving_s]);
   const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
+  if (view === 'Gym') return <GymWorkoutView workout={gymWorkout} leave={() => navigate('Training')} />;
+
   return <main className="app-shell" data-layout={compact ? 'compact' : 'desktop'} data-primary={primary ? '' : undefined}>
     <header className="masthead">
       <div className="masthead-title">
@@ -429,6 +433,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     </section>
 
     <div ref={page} className={'dashboard view-' + view.toLowerCase()}>
+      {(isToday || view === 'Training') && (gymWorkout.active.length > 0 || gymWorkout.error) && <section className="card strength-programs">
+        {gymWorkout.active.length > 0 && <button type="button" className="goal-add" onClick={() => navigate('Gym')}>Resume workout</button>}
+        {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
+      </section>}
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
       {isToday && <TodayDashboard compact={compact} section={routes.destination.section}
@@ -493,7 +501,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
       {view === 'Training' && <button className="feature-shortcut training-calendar" type="button" onClick={() => showCalendar(today)}>Open Calendar</button>}
-      {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact} />}
+      {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact} starting={gymWorkout.saving}
+        startWorkout={gymWorkout.ready && !gymWorkout.active.length ? rotation => gymWorkout.start(rotation, () => navigate('Gym')) : undefined} />}
       {view === 'Training' && <ExerciseLibrary />}
       {view === 'Training' && <TrainingGoals readOnly={compact} counts={entries.reduce<Record<string, number>>((counts, entry) => {
         if (entry.day >= dateKey(addLocalDays(new Date(today + 'T12:00:00'), -27)) && entry.day <= today

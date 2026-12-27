@@ -182,6 +182,7 @@ export class WorkoutStore {
       };
     }
     await transactionDone(writing);
+    if (snapshots.length) this.notify();
   }
 
   async defer(operation: QueuedWorkout, delay: number) {
@@ -214,7 +215,8 @@ export class WorkoutStore {
 
 function sameDraft(first: WorkoutDraft, second: WorkoutDraft) {
   return first.id === second.id && first.startedAt === second.startedAt && first.finishedAt === second.finishedAt
-    && first.status === second.status && first.title === second.title && first.notes === second.notes && first.timeZone === second.timeZone;
+    && first.status === second.status && first.title === second.title && first.notes === second.notes && first.timeZone === second.timeZone
+    && JSON.stringify(first.gymWorkout) === JSON.stringify(second.gymWorkout);
 }
 
 function requestResult<T>(request: IDBRequest<T> | IDBRequest) {

@@ -695,3 +695,28 @@ test('requires the scoped account for preferences and revisioned workout sync', 
   assert.equal(workout.status, 409);
   assert.deepEqual(await workout.json(), { status: 'review', reason: 'revision', session: null });
 });
+
+test('routes a planned gym start through the workout outbox RPC and returns the preserved prescription', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const gymWorkout = { programId: revision, programRevision: 2, programName: 'Strength plan', gym: null,
+    day: { id: revision, name: 'Upper', exercises: [{
+      id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+      sets: [{ id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 12, restSeconds: 90 }],
+    }] } };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.equal(args.p_base_revision, 0);
+    return Response.json({ status: 'applied', session: { user_id: owner, id: revision, revision: 1,
+      title: 'Upper', notes: '', status: 'active', time_zone: 'UTC', started_at: startedAt, finished_at: null,
+      local_date: '2026-12-26', gym_workout: gymWorkout } });
+  } });
+  const submit = draft => handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision: 0, draft,
+  } }), enabled, fetcher);
+  const response = await submit(draft);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: 'applied', session: { ...draft, revision: 1, localDate: '2026-12-26' } });
+  assert.equal((await submit({ ...draft, gymWorkout: { ...gymWorkout, programRevision: 0 } })).status, 400);
+});

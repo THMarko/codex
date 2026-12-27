@@ -3,7 +3,7 @@ const cachePrefix = 'forth-shell-';
 const shellPaths = new Set(shellUrls);
 const workspacePaths = new Set([
   '/', '/index.html', '/today', '/training', '/training/endurance', '/progress', '/together',
-  '/calendar', '/settings', '/profile', '/lifestyle',
+  '/calendar', '/settings', '/profile', '/lifestyle', '/gym',
 ]);
 
 function isShellResponse(path, response) {

@@ -146,7 +146,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
         }
         if (request.method === 'GET') return json({ sessions: await readWorkoutSessions(db) });
         if (request.method === 'POST') {
-          const result = await syncWorkoutSession(db, await body(request));
+          const result = await syncWorkoutSession(db, await body(request, programLimits.bytes));
           return json(result, result.status === 'applied' ? 200 : 409);
         }
       }

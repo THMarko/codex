@@ -1,11 +1,11 @@
 export const primaryViews = ['Today', 'Training', 'Progress', 'Together'] as const;
 export type PrimaryView = typeof primaryViews[number];
-export type View = PrimaryView | 'Calendar' | 'Settings';
+export type View = PrimaryView | 'Calendar' | 'Settings' | 'Gym';
 export type Destination = { view: View; day?: string; section?: string };
 
 const paths: Record<View, string> = {
   Today: '/', Training: '/training', Progress: '/progress', Together: '/together',
-  Calendar: '/calendar', Settings: '/settings',
+  Calendar: '/calendar', Settings: '/settings', Gym: '/gym',
 };
 
 const sections: Partial<Record<View, readonly string[]>> = {

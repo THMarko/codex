@@ -103,7 +103,9 @@ function SavedProgram({ version, owner, edit, activate, active, selecting }: {
   </details>;
 }
 
-export default function StrengthPrograms({ owner, readOnly }: { owner: string | null; readOnly: boolean }) {
+export default function StrengthPrograms({ owner, readOnly, startWorkout, starting }: {
+  owner: string | null; readOnly: boolean; startWorkout?: (rotation: StrengthRotation) => void; starting: boolean;
+}) {
   const prefix = 'forth.program-builder.v1.' + (owner ?? 'development');
   const draftKey = prefix + '.draft';
   const versionsKey = prefix + '.versions';
@@ -256,6 +258,9 @@ export default function StrengthPrograms({ owner, readOnly }: { owner: string | 
       <h2>Next strength workout</h2>
       <strong>{nextDay.name}</strong>
       <small>{rotation.program.draft.name} · Version {rotation.program.revision} · {nextDay.exercises.length} {nextDay.exercises.length === 1 ? 'exercise' : 'exercises'}</small>
+      {startWorkout && <button type="button" className="goal-add" disabled={starting} onClick={() => startWorkout(rotation)}>
+        {starting ? 'Saving workout…' : 'Start workout'}
+      </button>}
     </div>}
     {rotationFeedback && <p role="status">{rotationFeedback} {!rotationReady && <button type="button" className="goal-add"
       onClick={() => { setRotationFeedback(''); setRotationAttempt(value => value + 1); }}>Refresh rotation</button>}</p>}
