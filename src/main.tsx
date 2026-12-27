@@ -23,6 +23,7 @@ import LatestWorkout from './training/LatestWorkoutTile';
 import { enteredWorkoutStart, importedWorkoutEntry, workoutClock } from './training/latestWorkout';
 import { calendarWorkoutStatus, completionPercent, measuredCompletion } from './training/calendarWorkout';
 import TrainingVolume from './training/TrainingVolume';
+import ExerciseLibrary from './training/exercises/ExerciseLibrary';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
 import Supplements from './Supplements';
@@ -491,6 +492,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
       {view === 'Training' && <button className="feature-shortcut training-calendar" type="button" onClick={() => showCalendar(today)}>Open Calendar</button>}
+      {view === 'Training' && <ExerciseLibrary />}
       {view === 'Training' && <TrainingGoals readOnly={compact} counts={entries.reduce<Record<string, number>>((counts, entry) => {
         if (entry.day >= dateKey(addLocalDays(new Date(today + 'T12:00:00'), -27)) && entry.day <= today
           && workoutStatus(entry) === 'Completed') counts[entry.sport] = (counts[entry.sport] ?? 0) + 1;

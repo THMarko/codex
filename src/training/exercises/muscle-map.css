@@ -1,0 +1,63 @@
+.muscle-map {
+  --muscle-primary: #6fe5b7;
+  --muscle-secondary: #3c625d;
+  --muscle-secondary-line: #8bc5b9;
+  max-inline-size: 42rem;
+  margin-block: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid #30403c;
+  border-radius: 15px;
+  background: #171c1b;
+}
+
+.muscle-map h3 { margin: 0 0 12px; font-size: 16px; font-weight: 650; }
+.muscle-map-content { display: grid; gap: 14px; align-items: start; }
+.muscle-map-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.muscle-map-view {
+  display: grid;
+  justify-items: center;
+  min-inline-size: 0;
+  padding: 8px 4px;
+  border: 1px solid #2c3532;
+  border-radius: 10px;
+  background: #101513;
+}
+.muscle-map-view svg { display: block; inline-size: min(100%, 126px); block-size: auto; overflow: visible; }
+.muscle-map-view-label { color: #aab9b2; font-size: 12px; margin-block-start: 3px; }
+.muscle-map-base { fill: #303b37; stroke: #55635d; stroke-width: 0.85; }
+.muscle-map-region { stroke: #1c2722; stroke-width: 0.75; }
+.muscle-map-region:not([data-role]) { fill: #414e48; }
+.muscle-map-region[data-role='primary'] { fill: var(--muscle-primary); stroke: #244c3d; }
+.muscle-map-region[data-role='secondary'] { stroke: #223b34; }
+.muscle-map-region[data-muted] { opacity: 0.48; }
+.muscle-map-region[data-selected] { stroke: #f5fff8; stroke-width: 1.5; }
+.muscle-map-midline { fill: none; stroke: #56645e; stroke-width: 0.65; }
+.muscle-map-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 9px; }
+.muscle-map-role:only-of-type { grid-column: 1 / -1; }
+.muscle-map-role h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 13px; }
+.muscle-map-swatch { inline-size: 11px; block-size: 11px; flex: none; border-radius: 3px; background: var(--muscle-primary); }
+.muscle-map-role[data-role='secondary'] .muscle-map-swatch {
+  background: repeating-linear-gradient(-45deg, var(--muscle-secondary), var(--muscle-secondary) 2px,
+    var(--muscle-secondary-line) 2px, var(--muscle-secondary-line) 3px);
+}
+.muscle-map-role ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.muscle-map-role button {
+  min-block-size: 44px;
+  padding: 4px 8px;
+  border: 1px solid #3c4b44;
+  border-radius: 7px;
+  color: #e4eee9;
+  background: #222b27;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.muscle-map-role button[aria-pressed='true'] { border-color: var(--muscle-primary); background: #2b4238; }
+.muscle-map-role button:focus-visible { outline: 2px solid #f5fff8; outline-offset: 2px; }
+.muscle-map-roles p { grid-column: 1 / -1; margin: 0; color: #aab9b2; font-size: 12px; line-height: 1.4; }
+
+@media (min-width: 740px) {
+  .muscle-map-content { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; }
+  .muscle-map-roles { grid-template-columns: minmax(0, 1fr); align-content: start; }
+}
