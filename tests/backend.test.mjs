@@ -705,18 +705,30 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
     }] } };
   const startedAt = '2026-12-26T18:00:00.000Z';
   const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const actualSet = { exerciseId: owner, groupId: revision, number: 1, value: 8, loadKg: 10, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const baseRow = { user_id: owner, id: revision, revision: 1, title: 'Upper', notes: '', status: 'active',
+    time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26', gym_workout: gymWorkout };
   const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
     assert.deepEqual(args.p_gym_workout, gymWorkout);
     assert.equal(args.p_base_revision, 0);
-    return Response.json({ status: 'applied', session: { user_id: owner, id: revision, revision: 1,
-      title: 'Upper', notes: '', status: 'active', time_zone: 'UTC', started_at: startedAt, finished_at: null,
-      local_date: '2026-12-26', gym_workout: gymWorkout } });
+    return Response.json({ status: 'applied', session: baseRow });
+  }, '/rest/v1/rpc/forth_apply_gym_set': args => {
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.deepEqual(args.p_actual_set, actualSet);
+    assert.equal(args.p_base_revision, 1);
+    return Response.json({ status: 'applied', session: { ...baseRow, revision: 2, gym_sets: [actualSet] } });
   } });
-  const submit = draft => handleApi(request('strength/sessions', { account: owner, data: {
-    id: owner, deviceId: owner, baseRevision: 0, draft,
+  const submit = (draft, set) => handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision: set ? 1 : 0, draft, actualSet: set,
   } }), enabled, fetcher);
   const response = await submit(draft);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'applied', session: { ...draft, revision: 1, localDate: '2026-12-26' } });
   assert.equal((await submit({ ...draft, gymWorkout: { ...gymWorkout, programRevision: 0 } })).status, 400);
+  const recorded = await submit(draft, actualSet);
+  assert.deepEqual(await recorded.json(), { status: 'applied', session: { ...draft, revision: 2, localDate: '2026-12-26', gymSets: [actualSet] } });
+  assert.equal((await submit(draft, { ...actualSet, number: 4 })).status, 400);
+  assert.equal((await submit(draft, { ...actualSet, loadKg: -1 })).status, 400);
+  assert.equal((await submit(draft, { ...actualSet, recordedAt: '2026-12-26T17:59:00.000Z' })).status, 400);
+  assert.equal((await submit({ ...draft, gymSets: [actualSet] }, actualSet)).status, 400);
 });

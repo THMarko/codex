@@ -8,6 +8,7 @@ type SessionRow = {
   user_id: string; id: string; revision: number; status: SessionStatus; started_at: string;
   finished_at: string | null; local_date: string; time_zone: string; title: string; notes: string;
   gym_workout?: unknown;
+  gym_sets?: unknown;
 };
 type MutationResponse =
   | { status: 'applied'; session: SessionRow }
@@ -20,13 +21,14 @@ function sessionSnapshot(row: SessionRow, owner: string): WorkoutSession {
     id: row.id, revision: row.revision, status: row.status, startedAt: new Date(row.started_at).toISOString(),
     finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
     timeZone: row.time_zone, title: row.title, notes: row.notes, gymWorkout: row.gym_workout ?? undefined,
+    gymSets: row.gym_sets ?? undefined,
   });
   if (!draft) throw new ApiError(502, 'INVALID_WORKOUT_RESPONSE', 'FORTH received an invalid workout response.');
   return { ...draft, revision: row.revision, localDate: row.local_date };
 }
 
 export async function readWorkoutSessions(db: Supabase) {
-  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout';
+  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets';
   const [active, recent] = await Promise.all([
     db.data<SessionRow[]>(base + '&status=eq.active&limit=1'),
     db.data<SessionRow[]>(base + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
@@ -38,11 +40,13 @@ export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<
   const operation = workoutOperation(input);
   if (!operation) throw new ApiError(400, 'INVALID_WORKOUT_OPERATION', 'This workout edit is invalid.');
   const { draft } = operation;
-  const result = await db.rpc<MutationResponse>(draft.gymWorkout ? 'forth_apply_gym_workout' : 'forth_apply_workout_session', {
+  const rpc = operation.actualSet ? 'forth_apply_gym_set' : draft.gymWorkout ? 'forth_apply_gym_workout' : 'forth_apply_workout_session';
+  const result = await db.rpc<MutationResponse>(rpc, {
     p_operation_id: operation.id, p_device_id: operation.deviceId, p_base_revision: operation.baseRevision,
     p_session_id: draft.id, p_started_at: draft.startedAt, p_time_zone: draft.timeZone,
     p_status: draft.status, p_finished_at: draft.finishedAt, p_title: draft.title, p_notes: draft.notes,
     ...(draft.gymWorkout ? { p_gym_workout: draft.gymWorkout } : {}),
+    ...(operation.actualSet ? { p_actual_set: operation.actualSet } : {}),
   });
   if (result.status === 'invalid') throw new ApiError(409, 'WORKOUT_OPERATION_REUSED', 'This edit ID already belongs to a different workout change.');
   if (result.status === 'review') {

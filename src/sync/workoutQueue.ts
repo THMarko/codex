@@ -20,10 +20,10 @@ export async function syncWorkoutQueue(store: WorkoutStore, transport: WorkoutTr
       continue;
     }
 
-    const { id, deviceId, baseRevision, draft } = operation;
+    const { id, deviceId, baseRevision, draft, actualSet } = operation;
     attempted += 1;
     try {
-      const result = await transport.push({ id, deviceId, baseRevision, draft }, signal);
+      const result = await transport.push({ id, deviceId, baseRevision, draft, ...(actualSet ? { actualSet } : {}) }, signal);
       signal.throwIfAborted();
       if (result.status === 'review') {
         await store.recordConflict(operation, result);

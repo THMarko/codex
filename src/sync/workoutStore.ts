@@ -1,4 +1,5 @@
 import { isRevision, uuid } from '../../packages/user-sync/src/contract';
+import { gymSetKey, type GymSet } from '../../packages/user-sync/src/gymSet';
 import {
   workoutDraft, type WorkoutConflict, type WorkoutDraft, type WorkoutOperation, type WorkoutSession,
 } from '../../packages/user-sync/src/workoutSession';
@@ -76,12 +77,15 @@ export class WorkoutStore {
     return rows.map(row => ({ draft: row.draft, revision: row.revision }));
   }
 
-  async save(draft: WorkoutDraft, expectedRevision: number) {
+  async save(draft: WorkoutDraft, expectedRevision: number, actualSet?: GymSet) {
     const snapshot = workoutDraft(draft);
     if (!snapshot || !isRevision(expectedRevision) || expectedRevision >= 2_147_483_647) {
       throw new Error('This workout could not be saved. Check its details and try again.');
     }
 
+    const { gymSets, ...transportDraft } = snapshot;
+    const recorded = actualSet && gymSets?.find(set => gymSetKey(set) === gymSetKey(actualSet));
+    if (actualSet && !recorded) throw new Error('This set could not be saved.');
     const writing = this.database.transaction(['sessions', 'pending', 'devices'], 'readwrite');
     const sessions = writing.objectStore('sessions');
     const devices = writing.objectStore('devices');
@@ -98,6 +102,14 @@ export class WorkoutStore {
         return;
       }
 
+      const priorSets = previous?.draft.gymSets ?? [];
+      const expectedSets = recorded ? [...priorSets, recorded] : priorSets;
+      if (JSON.stringify(gymSets ?? []) !== JSON.stringify(expectedSets)) {
+        failure = new Error('The recorded sets changed. Reopen the workout before saving.');
+        writing.abort();
+        return;
+      }
+
       const stage = () => {
         const existingDevice = devices.get(this.owner);
         existingDevice.onsuccess = () => {
@@ -106,7 +118,7 @@ export class WorkoutStore {
           const order = (device?.lastOrder ?? 0) + 1;
           const operation: QueuedWorkout = {
             owner: this.owner, id: crypto.randomUUID(), deviceId, order, baseRevision: revision,
-            draft: snapshot, attempts: 0, retryAt: 0,
+            draft: transportDraft, ...(recorded ? { actualSet: recorded } : {}), attempts: 0, retryAt: 0,
           };
           revision += 1;
           const local: LocalSession = {
@@ -216,7 +228,8 @@ export class WorkoutStore {
 function sameDraft(first: WorkoutDraft, second: WorkoutDraft) {
   return first.id === second.id && first.startedAt === second.startedAt && first.finishedAt === second.finishedAt
     && first.status === second.status && first.title === second.title && first.notes === second.notes && first.timeZone === second.timeZone
-    && JSON.stringify(first.gymWorkout) === JSON.stringify(second.gymWorkout);
+    && JSON.stringify(first.gymWorkout) === JSON.stringify(second.gymWorkout)
+    && JSON.stringify(first.gymSets) === JSON.stringify(second.gymSets);
 }
 
 function requestResult<T>(request: IDBRequest<T> | IDBRequest) {

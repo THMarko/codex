@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { gymSet, gymSetKey, gymSetLoad, gymSetMetric, nextGymSet, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
 import type { StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 import { timeZoneName, type WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 import { WorkoutStore, workoutQueueChanged } from '../../sync/workoutStore';
@@ -47,17 +48,18 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     return () => { lifetime.abort(); store.current?.close(); store.current = null; };
   }, [owner]);
 
-  async function save(draft: WorkoutDraft, revision: number, navigate: () => void) {
+  async function save(draft: WorkoutDraft, revision: number, navigate?: () => void, actualSet?: GymSet) {
     const workspace = store.current;
     if (!workspace || !ready || busy.current) return;
     busy.current = true;
     setSaving(true);
     setError('');
     try {
-      const saved = await workspace.save(draft, revision);
+      const saved = await workspace.save(draft, revision, actualSet);
       if (store.current !== workspace) return;
-      setActive(current => draft.status === 'active' ? [saved] : current.filter(item => item.draft.id !== draft.id));
-      navigate();
+      setActive(current => draft.status === 'active' ? [saved, ...current.filter(item => item.draft.id !== draft.id)]
+        : current.filter(item => item.draft.id !== draft.id));
+      navigate?.();
     } catch (problem) {
       if (store.current === workspace) {
         setError(problem instanceof Error ? problem.message : 'FORTH could not save this workout.');
@@ -86,7 +88,45 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     void save({ ...draft, status: 'abandoned', finishedAt: new Date(Math.max(Date.now(), Date.parse(draft.startedAt))).toISOString() }, revision, leave);
   }
 
-  return { active, ready, saving, error, review, start, discard };
+  function record(workout: LocalWorkout, actualSet: GymSet) {
+    const { draft, revision } = workout;
+    void save({ ...draft, gymSets: [...(draft.gymSets ?? []), actualSet] }, revision, undefined, actualSet);
+  }
+
+  return { active, ready, saving, error, review, start, discard, record };
+}
+
+function SetInput({ target, session, saving, record }: {
+  target: GymSetTarget; session: LocalWorkout; saving: boolean; record: (workout: LocalWorkout, actual: GymSet) => void;
+}) {
+  const [value, setValue] = useState('');
+  const [load, setLoad] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const { exercise, group, number } = target;
+  const metric = gymSetMetric(exercise.measurement);
+  const loadLabel = gymSetLoad(exercise.measurement);
+  return <form className="card gym-set-input" aria-label="Record set" onSubmit={event => {
+    event.preventDefault();
+    if (saving || !session.draft.gymWorkout) return;
+    const actual = gymSet(session.draft.gymWorkout.day, { exerciseId: exercise.id, groupId: group.id, number,
+      value: value.trim() ? Number(value) : NaN, loadKg: load.trim() ? Number(load) : undefined,
+      recordedAt: new Date(Math.max(Date.now(), Date.parse(session.draft.startedAt))).toISOString() }, session.draft.startedAt);
+    if (actual) { setInvalid(false); record(session, actual); }
+    else setInvalid(true);
+  }}>
+    <h2>{exercise.name}</h2>
+    <p>{group.type} · Set {number} of {group.count}</p>
+    <p>Target · {group.minimum}{group.maximum && group.maximum !== group.minimum ? `–${group.maximum}` : ''} {metric.unit}
+      {group.loadKg === undefined ? '' : ` · ${group.loadKg} kg${exercise.measurement === 'Assistance + reps' ? ' assistance' : ''}`}</p>
+    <div className="gym-set-fields">
+      <label>{metric.label}<input type="number" inputMode="numeric" required min="1" max={metric.max} value={value}
+        disabled={saving} onChange={event => setValue(event.target.value)} /></label>
+      {loadLabel && <label>{loadLabel} <small>(optional)</small><input type="number" inputMode="decimal" min="0" max="2000" step="any"
+        value={load} disabled={saving} onChange={event => setLoad(event.target.value)} /></label>}
+    </div>
+    {invalid && <p role="alert">Check the recorded values before saving this set.</p>}
+    <button className="goal-add" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Done / Next'}</button>
+  </form>;
 }
 
 export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof useGymWorkout>; leave: () => void }) {
@@ -94,6 +134,8 @@ export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof 
   const [confirm, setConfirm] = useState(false);
   const session = workout.active.find(item => item.draft.id === chosen) ?? workout.active[0];
   const snapshot = session?.draft.gymWorkout;
+  const actual = session?.draft.gymSets ?? [];
+  const target = snapshot && nextGymSet(snapshot.day, actual);
   return <main className="app-shell gym-workout">
     <button className="route-back" type="button" onClick={leave}><span aria-hidden="true">‹</span> Training</button>
     <h1>{session?.draft.title ?? 'Gym workout'}</h1>
@@ -108,6 +150,19 @@ export function GymWorkoutView({ workout, leave }: { workout: ReturnType<typeof 
     {workout.review && <p role="status">These workouts need sync review. The local workout is still available on this device.</p>}
     {snapshot && <>
       <p>{snapshot.programName} · Version {snapshot.programRevision}{snapshot.gym ? ` · ${snapshot.gym.name}` : ''}</p>
+      {session && target && <SetInput key={session.draft.id + '/' + gymSetKey({
+        exerciseId: target.exercise.id, groupId: target.group.id, number: target.number,
+      })} target={target} session={session} saving={workout.saving} record={workout.record} />}
+      {!target && <p role="status">All planned sets recorded.</p>}
+      {actual.length > 0 && <details className="gym-recorded">
+        <summary>Recorded sets ({actual.length})</summary>
+        <ol>{actual.map(set => {
+          const exercise = snapshot.day.exercises.find(entry => entry.id === set.exerciseId)!;
+          const group = exercise.sets.find(entry => entry.id === set.groupId)!;
+          return <li key={gymSetKey(set)}>{exercise.name} · {group.type} · Set {set.number} · {set.value} {gymSetMetric(exercise.measurement).unit}
+            {set.loadKg === undefined ? '' : ` · ${set.loadKg} kg${exercise.measurement === 'Assistance + reps' ? ' assistance' : ''}`}</li>;
+        })}</ol>
+      </details>}
       <ol className="gym-prescriptions">
         {snapshot.day.exercises.map(exercise => <li className="card" key={exercise.id}>
           <h2>{exercise.name}</h2>
