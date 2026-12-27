@@ -8,6 +8,8 @@ import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './in
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
 import { readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
+import { readStrengthPrograms, saveStrengthProgram } from './strengthPrograms';
+import { programLimits } from '../../../packages/user-sync/src/strengthProgram';
 import { changeTogether, readTogether } from './together';
 import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
@@ -108,6 +110,15 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again.');
     }
     const db = auth.database(identity);
+    if (path === '/api/strength/programs') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (request.method === 'GET') {
+        const id = url.searchParams.get('program');
+        if (id !== null && !uuid.test(id)) throw new ApiError(400, 'INVALID_PROGRAM_ID', 'Invalid program ID.');
+        return json({ versions: await readStrengthPrograms(db, id) });
+      }
+      if (request.method === 'POST') return json({ version: await saveStrengthProgram(db, await body(request, programLimits.bytes)) });
+    }
     if (path === '/api/together') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (request.method === 'GET') return json(await readTogether(db));

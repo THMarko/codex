@@ -38,7 +38,8 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
-    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync'].includes(pathname)) {
+    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync',
+      '/rest/v1/rpc/forth_read_strength_programs'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
@@ -70,6 +71,46 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.equal(response.status, 401);
   assert.deepEqual(calls.map(call => call.pathname), ['/auth/v1/user']);
   assert.match(response.headers.get('cache-control'), /no-store/);
+});
+
+test('strength programs require the active account and use the appropriate database permissions', async () => {
+  const id = '239d94a0-4060-4338-87ef-303cdc2ddc5e';
+  const operation = 'a800cea6-906f-4e19-8a11-7fa8e53683d5';
+  const path = 'strength/programs';
+  const draft = { name: 'Full Body', days: [{ id, name: 'Workout A', exercises: [{
+    id, exerciseId: 'test:row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id, type: 'Working', count: 3, minimum: 8, maximum: 12, loadKg: 10, restSeconds: 60 }],
+  }] }] };
+  const row = { program_id: id, revision: 1, saved_at: '2026-12-27T13:00:00Z', draft };
+  const { calls, fetcher } = fixture({
+    '/rest/v1/rpc/forth_read_strength_programs': payload => {
+      assert.equal(payload.p_program_id, id);
+      return Response.json([row]);
+    },
+    '/rest/v1/rpc/forth_save_strength_program': payload => {
+      assert.equal(payload.p_program_id, id);
+      assert.equal(payload.p_operation_id, operation);
+      assert.deepEqual(payload.p_draft, draft);
+      return Response.json(payload.p_base_revision === 0 ? { status: 'saved', version: row } : { status: 'conflict' });
+    },
+  });
+  const send = (options, suffix = '') => handleApi(request(path + suffix, options), env, fetcher);
+  const change = { programId: id, operationId: operation, baseRevision: 0, draft };
+  assert.equal((await send({ method: 'GET', authenticated: false })).status, 401);
+  assert.equal((await send({ method: 'GET', account: revision })).status, 409);
+  assert.equal((await send({ method: 'GET', account: owner }, '?program=invalid')).status, 400);
+  assert.equal((await send({ account: owner, from: 'https://other.example', data: change })).status, 403);
+  assert.equal((await send({ account: owner, data: { ...change, draft: { name: 'Empty', days: [] } } })).status, 400);
+  assert.equal(calls.filter(call => call.pathname.startsWith('/rest')).length, 0);
+
+  const response = await send({ account: owner, data: { ...change, userId: revision } });
+  const version = { programId: id, revision: 1, savedAt: row.saved_at, draft };
+  assert.deepEqual(await response.json(), { version });
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await (await send({ method: 'GET', account: owner }, '?program=' + id)).json(), { versions: [version] });
+  const stale = await send({ account: owner, data: { ...change, baseRevision: 1 } });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error.code, 'PROGRAM_CONFLICT');
 });
 
 test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {

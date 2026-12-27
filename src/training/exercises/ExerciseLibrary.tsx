@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import catalogUrl from './exercise-catalog.json?url';
+import { useMemo, useState } from 'react';
 import { indexExercises, muscleGroup, searchExercises, type Exercise, type ExerciseCatalog } from './catalog';
 import ExerciseMuscleMap from './ExerciseMuscleMap';
 import CustomExerciseEditor from './CustomExerciseEditor';
 import { availableAtGym, useStrengthWorkspace, type CustomExercise } from './strengthWorkspace';
+import { useExerciseCatalog } from './useExerciseCatalog';
 import './exercise-library.css';
 import './muscle-map.css';
 import './strength-workspace.css';
@@ -105,23 +105,7 @@ function Catalog({ catalog }: { catalog: ExerciseCatalog }) {
 
 export default function ExerciseLibrary() {
   const [active, setActive] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [catalog, setCatalog] = useState<ExerciseCatalog | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void fetch(catalogUrl, { signal: controller.signal }).then(response => {
-      if (!response.ok) throw new Error('Could not load exercise data.');
-      return response.json() as Promise<ExerciseCatalog>;
-    }).then(result => {
-      if (!controller.signal.aborted) setCatalog(result);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => controller.abort();
-  }, [active, attempt]);
+  const { catalog, failed, retry } = useExerciseCatalog(active);
 
   return <section className="card exercise-library" aria-label="Exercise library">
     <details onToggle={event => { if (event.currentTarget.open) setActive(true); }}>
@@ -129,7 +113,7 @@ export default function ExerciseLibrary() {
       {catalog && <Catalog catalog={catalog} />}
       {active && !catalog && !failed && <p role="status">Loading exercises…</p>}
       {failed && <p role="status">Could not load the exercise library.{' '}
-        <button className="goal-add" type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>
+        <button className="goal-add" type="button" onClick={retry}>
           Retry
         </button>
       </p>}

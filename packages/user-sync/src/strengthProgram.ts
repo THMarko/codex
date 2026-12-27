@@ -1,0 +1,81 @@
+import { uuid } from './contract';
+
+export const programMeasurements = ['Reps', 'Weight + reps', 'Assistance + reps', 'Duration', 'Distance'] as const;
+export const programSetTypes = ['Warm-up', 'Working', 'Drop', 'Superset', 'Rest-pause'] as const;
+export const programPriorities = ['Primary', 'Accessory'] as const;
+export const programLimits = { days: 14, exercises: 24, sets: 12, bytes: 256_000 } as const;
+export type ProgramMeasurement = typeof programMeasurements[number];
+export type PlannedSets = {
+  id: string; type: typeof programSetTypes[number]; count: number; minimum?: number; maximum?: number;
+  loadKg?: number; restSeconds?: number;
+};
+export type PlannedExercise = {
+  id: string; exerciseId: string; name: string; equipment: string; measurement: ProgramMeasurement;
+  priority: typeof programPriorities[number]; sets: PlannedSets[];
+};
+export type ProgramDay = { id: string; name: string; exercises: PlannedExercise[] };
+export type ProgramDraft = { name: string; days: ProgramDay[] };
+export type ProgramVersion = { programId: string; revision: number; savedAt: string; draft: ProgramDraft };
+export type ProgramChange = { programId: string; operationId: string; baseRevision: number; draft: ProgramDraft };
+
+export function programMeasurement(value: unknown): value is ProgramMeasurement {
+  return programMeasurements.some(option => option === value);
+}
+
+function text(value: unknown, limit: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= limit;
+}
+
+function integer(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function items(value: unknown, limit: number): value is { id: string }[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= limit &&
+    value.every(item => item && typeof item.id === 'string' && uuid.test(item.id)) &&
+    new Set(value.map(item => item.id.toLowerCase())).size === value.length;
+}
+
+export function parseProgramDraft(input: unknown): ProgramDraft {
+  const draft = input as ProgramDraft | null;
+  if (!draft || !text(draft.name, 100)) throw new Error('Enter a program name.');
+  if (!items(draft.days, programLimits.days)) throw new Error('Add at least one workout day.');
+  return { name: draft.name.trim(), days: draft.days.map(day => {
+    if (!text(day.name, 80) || !items(day.exercises, programLimits.exercises)) {
+      throw new Error('Name each workout day and add at least one exercise to it.');
+    }
+    return { id: day.id, name: day.name.trim(), exercises: day.exercises.map(exercise => {
+      if (!text(exercise.exerciseId, 200) || !text(exercise.name, 160) || !text(exercise.equipment, 80) ||
+        !programMeasurement(exercise.measurement) || !programPriorities.includes(exercise.priority) ||
+        !items(exercise.sets, programLimits.sets)) throw new Error('Choose an exercise, measurement, priority and at least one set group.');
+      const timed = exercise.measurement === 'Duration';
+      const distance = exercise.measurement === 'Distance';
+      const supportsLoad = exercise.measurement === 'Weight + reps' || exercise.measurement === 'Assistance + reps';
+      const maximumTarget = timed ? 3600 : distance ? 100_000 : 500;
+      const sets = exercise.sets.map(set => {
+        if (!programSetTypes.includes(set.type) || !integer(set.count, 1, 30) ||
+          !integer(set.minimum, 1, maximumTarget) ||
+          (set.maximum !== undefined && !integer(set.maximum, set.minimum, maximumTarget)) ||
+          ((timed || distance) && set.maximum !== undefined) || !integer(set.restSeconds, 0, 1800) ||
+          (set.loadKg !== undefined && (!supportsLoad || typeof set.loadKg !== 'number' ||
+            !Number.isFinite(set.loadKg) || set.loadKg < 0 || set.loadKg > 2000))) {
+          throw new Error(`Check the set targets and rest for ${exercise.name}.`);
+        }
+        return { id: set.id, type: set.type, count: set.count, minimum: set.minimum, maximum: set.maximum,
+          loadKg: set.loadKg, restSeconds: set.restSeconds };
+      });
+      return { id: exercise.id, exerciseId: exercise.exerciseId, name: exercise.name.trim(), equipment: exercise.equipment.trim(),
+        measurement: exercise.measurement, priority: exercise.priority, sets };
+    }) };
+  }) };
+}
+
+export function parseProgramChange(value: unknown): ProgramChange {
+  const change = value as ProgramChange | null;
+  if (!change || typeof change.programId !== 'string' || !uuid.test(change.programId) ||
+    typeof change.operationId !== 'string' || !uuid.test(change.operationId) || !integer(change.baseRevision, 0, 2147483646)) {
+    throw new Error('This program edit is invalid.');
+  }
+  return { programId: change.programId, operationId: change.operationId, baseRevision: change.baseRevision,
+    draft: parseProgramDraft(change.draft) };
+}

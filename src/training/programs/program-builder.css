@@ -1,0 +1,30 @@
+.strength-programs { grid-column: 1 / -1; min-inline-size: 0; }
+.strength-programs summary { min-block-size: 44px; align-content: center; cursor: pointer; overflow-wrap: anywhere; }
+.strength-programs > details > summary { font-size: 19px; font-weight: 650; }
+.strength-programs .goal-add { min-block-size: 44px; max-inline-size: 100%; }
+.strength-programs .goal-add:disabled { opacity: .5; cursor: default; }
+.strength-programs small { color: var(--muted); }
+.program-panel, .program-editor, .program-fields, .program-day, .program-picker, .program-history { display: grid; gap: 12px; }
+.program-panel { justify-items: start; padding-block-start: 8px; }
+.program-panel > p { margin: 0; }
+.program-editor, .program-saved { box-sizing: border-box; inline-size: 100%; }
+.program-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.program-fields > label, .program-picker > label { max-inline-size: 30rem; }
+.program-fields > button { justify-self: start; }
+.program-editor label, .program-history label { display: grid; min-inline-size: 0; gap: 5px; font-size: 14px; }
+.strength-programs :is(input,select) {
+  box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; inline-size: 100%; min-block-size: 44px;
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background: var(--surface);
+  font: inherit; font-size: 16px;
+}
+.program-day, .program-exercise, .program-saved, .program-history { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.program-set { min-inline-size: 0; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.program-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-block-end: 8px; }
+.program-picker { justify-items: start; gap: 6px; }
+.program-picker > label { inline-size: 100%; }
+.program-picker > button { text-align: start; overflow-wrap: anywhere; }
+.program-summary { overflow-wrap: anywhere; margin-block: 10px; padding-inline-start: 22px; display: grid; gap: 10px; }
+.program-summary :is(ol,ul) { margin-block: 5px; padding-inline-start: 20px; }
+.program-summary h4, .program-history h4 { margin: 0; }
+.program-history .program-summary { margin: 0; }
+.program-history label { max-inline-size: 26rem; }
