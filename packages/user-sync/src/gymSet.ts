@@ -7,15 +7,19 @@ export type GymSet = {
   value: number;
   loadKg?: number;
   recordedAt: string;
+  extra?: true;
 };
-export type GymSetTarget = { exercise: PlannedExercise; group: PlannedSets; number: number };
+export type GymSetTarget = { exercise: PlannedExercise; group: PlannedSets; number: number; extra?: true };
+export type GymExerciseCompletion = { exerciseId: string; completed: boolean };
+export const maxGymSets = 8640;
+const maxExtraSetsPerGroup = 30;
 
 export function gymSetKey(set: Pick<GymSet, 'exerciseId' | 'groupId' | 'number'>) {
   return `${set.exerciseId}/${set.groupId}/${set.number}`;
 }
 
 export function nextGymSet(day: ProgramDay, actual: readonly GymSet[]): GymSetTarget | null {
-  const completed = new Set(actual.map(gymSetKey));
+  const completed = new Set(actual.filter(set => !set.extra).map(gymSetKey));
   for (const exercise of day.exercises) {
     for (const group of exercise.sets) {
       for (let number = 1; number <= group.count; number++) {
@@ -24,6 +28,25 @@ export function nextGymSet(day: ProgramDay, actual: readonly GymSet[]): GymSetTa
     }
   }
   return null;
+}
+
+export function completedGymExercises(day: ProgramDay, current: readonly string[], change?: GymExerciseCompletion) {
+  const completed = new Set(current);
+  if (change?.completed) completed.add(change.exerciseId);
+  else if (change) completed.delete(change.exerciseId);
+  return day.exercises.filter(exercise => completed.has(exercise.id)).map(exercise => exercise.id);
+}
+
+export function extraGymSetTargets(day: ProgramDay, actual: readonly GymSet[]): GymSetTarget[] {
+  const exercises = day.exercises.flatMap(exercise => exercise.sets.map(group => ({ exercise, group })));
+  const planned = exercises.reduce((count, { group }) => count + group.count, 0);
+  const extras = actual.filter(set => set.extra);
+  if (planned + extras.length >= maxGymSets) return [];
+  return exercises.flatMap(({ exercise, group }) => {
+    const last = extras.reduce((number, set) => set.exerciseId === exercise.id && set.groupId === group.id
+      ? Math.max(number, set.number) : number, group.count);
+    return last < group.count + maxExtraSetsPerGroup ? [{ exercise, group, number: last + 1, extra: true as const }] : [];
+  });
 }
 
 export function gymSetMetric(measurement: ProgramMeasurement) {
@@ -41,13 +64,16 @@ export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymS
   const item = value as GymSet;
   const exercise = day.exercises.find(entry => entry.id === item.exerciseId);
   const group = exercise?.sets.find(entry => entry.id === item.groupId);
-  const time = Date.parse(item.recordedAt);
-  if (!exercise || !group || !Number.isInteger(item.number) || item.number < 1 || item.number > group.count ||
+  const time = typeof item.recordedAt === 'string' ? Date.parse(item.recordedAt) : NaN;
+  if (!exercise || !group || !Number.isInteger(item.number) ||
+    (item.extra === true ? item.number <= group.count || item.number > group.count + maxExtraSetsPerGroup
+      : item.extra !== undefined || item.number < 1 || item.number > group.count) ||
     !Number.isInteger(item.value) || item.value < 1 || item.value > gymSetMetric(exercise.measurement).max ||
     typeof item.recordedAt !== 'string' || !Number.isFinite(time) || new Date(time).toISOString() !== item.recordedAt ||
     item.recordedAt < startedAt ||
     (item.loadKg !== undefined && (!gymSetLoad(exercise.measurement) || typeof item.loadKg !== 'number'
       || !Number.isFinite(item.loadKg) || item.loadKg < 0 || item.loadKg > 2000))) return null;
   return { exerciseId: item.exerciseId, groupId: item.groupId, number: item.number, value: item.value,
-    ...(item.loadKg === undefined ? {} : { loadKg: item.loadKg }), recordedAt: item.recordedAt };
+    ...(item.loadKg === undefined ? {} : { loadKg: item.loadKg }), recordedAt: item.recordedAt,
+    ...(item.extra ? { extra: true } : {}) };
 }

@@ -1,7 +1,7 @@
 import { isRevision, uuid } from './contract';
 import type { TrainingPreferences } from './trainingPreferences';
 import { parseProgramDraft, type ProgramDay } from './strengthProgram';
-import { gymSet, gymSetKey, type GymSet } from './gymSet';
+import { completedGymExercises, gymSet, gymSetKey, maxGymSets, type GymExerciseCompletion, type GymSet } from './gymSet';
 
 export type GymWorkout = {
   programId: string;
@@ -22,9 +22,11 @@ export type WorkoutDraft = {
   notes: string;
   gymWorkout?: GymWorkout;
   gymSets?: GymSet[];
+  gymCompleted?: string[];
 };
 export type WorkoutSession = WorkoutDraft & { revision: number; localDate: string };
-export type WorkoutOperation = { id: string; deviceId: string; baseRevision: number; draft: WorkoutDraft; actualSet?: GymSet };
+export type WorkoutOperation = { id: string; deviceId: string; baseRevision: number; draft: WorkoutDraft;
+  actualSet?: GymSet; exerciseCompletion?: GymExerciseCompletion };
 export type WorkoutConflict = {
   status: 'review';
   reason: 'revision' | 'immutable' | 'active_session';
@@ -41,7 +43,7 @@ export function timeZoneName(value: unknown): string | null {
 
 export function workoutDraft(value: unknown): WorkoutDraft | null {
   if (!value || typeof value !== 'object') return null;
-  const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout, gymSets } = value as Partial<WorkoutDraft>;
+  const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout, gymSets, gymCompleted } = value as Partial<WorkoutDraft>;
   const zone = timeZoneName(timeZone);
   if (typeof id !== 'string' || !uuid.test(id) || !zone
     || (status !== 'active' && status !== 'completed' && status !== 'abandoned')
@@ -50,7 +52,7 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     || typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 100
     || typeof notes !== 'string' || notes.length > 2000) return null;
   const base = { id: id.toLowerCase(), status, startedAt, finishedAt: finishedAt ?? null, timeZone: zone, title: title.trim(), notes };
-  if (gymWorkout === undefined) return gymSets === undefined ? base : null;
+  if (gymWorkout === undefined) return gymSets === undefined && gymCompleted === undefined ? base : null;
   if (!gymWorkout || typeof gymWorkout.programId !== 'string' || !uuid.test(gymWorkout.programId) ||
     !isRevision(gymWorkout.programRevision) || gymWorkout.programRevision === 0 || gymWorkout.programRevision > 2147483647 ||
     (gymWorkout.gym !== null && (typeof gymWorkout.gym?.id !== 'string' || !uuid.test(gymWorkout.gym.id)
@@ -58,7 +60,10 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
   try {
     const plan = parseProgramDraft({ name: gymWorkout.programName, days: [gymWorkout.day] });
     const day = plan.days[0];
-    if (gymSets !== undefined && (!Array.isArray(gymSets) || gymSets.length > 8640)) return null;
+    if (gymSets !== undefined && (!Array.isArray(gymSets) || gymSets.length > maxGymSets)) return null;
+    if (gymCompleted !== undefined && (!Array.isArray(gymCompleted) || gymCompleted.length > day.exercises.length)) return null;
+    const completed = completedGymExercises(day, gymCompleted ?? []);
+    if (completed.length !== (gymCompleted?.length ?? 0)) return null;
     const actual: GymSet[] = [];
     const seen = new Set<string>();
     for (const value of gymSets ?? []) {
@@ -70,7 +75,7 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     return { ...base, gymWorkout: { programId: gymWorkout.programId.toLowerCase(), programRevision: gymWorkout.programRevision,
       programName: plan.name, day,
       gym: gymWorkout.gym ? { id: gymWorkout.gym.id.toLowerCase(), name: gymWorkout.gym.name.trim() } : null },
-      ...(actual.length ? { gymSets: actual } : {}) };
+      ...(actual.length ? { gymSets: actual } : {}), ...(completed.length ? { gymCompleted: completed } : {}) };
   } catch { return null; }
 }
 
@@ -82,14 +87,18 @@ function isTimestamp(value: unknown): value is string {
 
 export function workoutOperation(value: unknown): WorkoutOperation | null {
   if (!value || typeof value !== 'object') return null;
-  const { id, deviceId, baseRevision, draft, actualSet } = value as Partial<WorkoutOperation>;
+  const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion } = value as Partial<WorkoutOperation>;
   const parsed = workoutDraft(draft);
   if (typeof id !== 'string' || !uuid.test(id) || typeof deviceId !== 'string' || !uuid.test(deviceId)
-    || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets) return null;
+    || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets || parsed.gymCompleted) return null;
   const set = actualSet === undefined ? undefined : (parsed.gymWorkout && parsed.status === 'active' && baseRevision > 0
     ? gymSet(parsed.gymWorkout.day, actualSet, parsed.startedAt) : null);
   if (set === null) return null;
-  return { id: id.toLowerCase(), deviceId: deviceId.toLowerCase(), baseRevision, draft: parsed, ...(set ? { actualSet: set } : {}) };
+  if (exerciseCompletion !== undefined && (!exerciseCompletion || set || parsed.status !== 'active' || baseRevision === 0
+    || typeof exerciseCompletion.completed !== 'boolean'
+    || !parsed.gymWorkout?.day.exercises.some(exercise => exercise.id === exerciseCompletion.exerciseId))) return null;
+  return { id: id.toLowerCase(), deviceId: deviceId.toLowerCase(), baseRevision, draft: parsed, ...(set ? { actualSet: set } : {}),
+    ...(exerciseCompletion ? { exerciseCompletion: { exerciseId: exerciseCompletion.exerciseId, completed: exerciseCompletion.completed } } : {}) };
 }
 
 export type AccountPreferences = { timeZone: string; revision: number; training?: TrainingPreferences | null };

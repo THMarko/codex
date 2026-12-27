@@ -1,5 +1,5 @@
 import { isRevision, uuid } from '../../packages/user-sync/src/contract';
-import { gymSetKey, type GymSet } from '../../packages/user-sync/src/gymSet';
+import { completedGymExercises, gymSetKey } from '../../packages/user-sync/src/gymSet';
 import {
   workoutDraft, type WorkoutConflict, type WorkoutDraft, type WorkoutOperation, type WorkoutSession,
 } from '../../packages/user-sync/src/workoutSession';
@@ -77,13 +77,14 @@ export class WorkoutStore {
     return rows.map(row => ({ draft: row.draft, revision: row.revision }));
   }
 
-  async save(draft: WorkoutDraft, expectedRevision: number, actualSet?: GymSet) {
+  async save(draft: WorkoutDraft, expectedRevision: number, change?: Pick<WorkoutOperation, 'actualSet' | 'exerciseCompletion'>) {
     const snapshot = workoutDraft(draft);
     if (!snapshot || !isRevision(expectedRevision) || expectedRevision >= 2_147_483_647) {
       throw new Error('This workout could not be saved. Check its details and try again.');
     }
 
-    const { gymSets, ...transportDraft } = snapshot;
+    const { gymSets, gymCompleted, ...transportDraft } = snapshot;
+    const { actualSet, exerciseCompletion } = change ?? {};
     const recorded = actualSet && gymSets?.find(set => gymSetKey(set) === gymSetKey(actualSet));
     if (actualSet && !recorded) throw new Error('This set could not be saved.');
     const writing = this.database.transaction(['sessions', 'pending', 'devices'], 'readwrite');
@@ -109,6 +110,14 @@ export class WorkoutStore {
         writing.abort();
         return;
       }
+      const previousCompleted = previous?.draft.gymCompleted ?? [];
+      const expectedCompleted = snapshot.gymWorkout
+        ? completedGymExercises(snapshot.gymWorkout.day, previousCompleted, exerciseCompletion) : previousCompleted;
+      if (JSON.stringify(gymCompleted ?? []) !== JSON.stringify(expectedCompleted)) {
+        failure = new Error('The completed exercises changed. Reopen the workout before saving.');
+        writing.abort();
+        return;
+      }
 
       const stage = () => {
         const existingDevice = devices.get(this.owner);
@@ -118,7 +127,8 @@ export class WorkoutStore {
           const order = (device?.lastOrder ?? 0) + 1;
           const operation: QueuedWorkout = {
             owner: this.owner, id: crypto.randomUUID(), deviceId, order, baseRevision: revision,
-            draft: transportDraft, ...(recorded ? { actualSet: recorded } : {}), attempts: 0, retryAt: 0,
+            draft: transportDraft, ...(recorded ? { actualSet: recorded } : {}),
+            ...(exerciseCompletion ? { exerciseCompletion } : {}), attempts: 0, retryAt: 0,
           };
           revision += 1;
           const local: LocalSession = {
@@ -229,7 +239,8 @@ function sameDraft(first: WorkoutDraft, second: WorkoutDraft) {
   return first.id === second.id && first.startedAt === second.startedAt && first.finishedAt === second.finishedAt
     && first.status === second.status && first.title === second.title && first.notes === second.notes && first.timeZone === second.timeZone
     && JSON.stringify(first.gymWorkout) === JSON.stringify(second.gymWorkout)
-    && JSON.stringify(first.gymSets) === JSON.stringify(second.gymSets);
+    && JSON.stringify(first.gymSets) === JSON.stringify(second.gymSets)
+    && JSON.stringify(first.gymCompleted) === JSON.stringify(second.gymCompleted);
 }
 
 function requestResult<T>(request: IDBRequest<T> | IDBRequest) {
