@@ -234,7 +234,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
       return;
     }
     const closeRequests = workspace === 'development' ? undefined : bindAccountRequests(workspace);
-    const stop = workspace === 'development' ? startStandaloneStorage() : startUserStorage(workspace, syncTransport(workspace), mayImportLegacy, error => {
+    const stop = workspace === 'development' ? startStandaloneStorage() : startUserStorage(workspace, syncTransport(workspace), syncTransport(workspace, true), mayImportLegacy, error => {
       if (error instanceof AccountError && (error.status === 401 || error.code === 'ACCOUNT_CHANGED')) void checkSession();
     });
     setReadyWorkspace(workspace);

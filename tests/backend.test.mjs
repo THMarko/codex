@@ -38,7 +38,7 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
-    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync'].includes(pathname)) {
+    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
@@ -296,6 +296,27 @@ test('uploads and retrieves browser records through owner-RLS RPCs', async () =>
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { rows });
   assert.match(response.headers.get('cache-control'), /private, no-store/);
+});
+
+test('uses the signed-in owner and keeps strength sync out of the original feed', async () => {
+  const operation = { id: revision, key: 'forth.gym-settings', value: '{"enabled":true}', base: null, baseRevision: 0, legacy: false };
+  const rows = [{ key: operation.key, value: operation.value, revision: 1 }];
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_apply_sync': rows,
+    '/rest/v1/rpc/forth_read_strength_sync': rows,
+    '/rest/v1/rpc/forth_read_sync': [],
+  });
+  const send = (path, key = operation.key) => handleApi(request(path, { account: owner, data: { operations: [{ ...operation, key }] } }), env, fetcher);
+  assert.equal((await send('data-sync')).status, 400);
+  assert.equal((await send('strength-data-sync', 'forth.habit-definition.test')).status, 400);
+  assert.equal((await handleApi(request('strength-data-sync?after=0', { method: 'GET', account: revision }), env, fetcher)).status, 409);
+  assert.equal(calls.some(call => call.pathname.startsWith('/rest/')), false);
+  assert.deepEqual(await (await send('strength-data-sync')).json(), { rows });
+  for (const [endpoint, expected] of [['strength-data-sync', rows], ['data-sync', []]]) {
+    const response = await handleApi(request(endpoint + '?after=0', { method: 'GET', account: owner }), env, fetcher);
+    assert.deepEqual(await response.json(), { rows: expected });
+    assert.match(response.headers.get('cache-control'), /private, no-store/);
+  }
 });
 
 test('imports an annual range in two provider requests and commits deduplicated workouts and weight', async () => {

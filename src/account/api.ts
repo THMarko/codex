@@ -1,4 +1,4 @@
-import { accountProtocol, isRevision, isSyncRecord, type SyncOperation, type SyncRecord } from '../../packages/user-sync/src/contract';
+import { accountProtocol, isRevision, isStrengthDataKey, isSyncRecord, type SyncOperation, type SyncRecord } from '../../packages/user-sync/src/contract';
 import { readTrainingPreferences, type TrainingPreferences } from '../../packages/user-sync/src/trainingPreferences';
 import {
   timeZoneName, workoutDraft, type AccountPreferences, type WorkoutOperation, type WorkoutSession, type WorkoutSyncResult,
@@ -197,7 +197,8 @@ export function workoutTransport(owner: string) {
   };
 }
 
-export function syncTransport(owner: string) {
+export function syncTransport(owner: string, strength = false) {
+  const endpoint = strength ? '/api/strength-data-sync' : '/api/data-sync';
   async function sync(path: string, signal: AbortSignal, operations?: SyncOperation[]): Promise<SyncRecord[]> {
     const response = await request(path, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
@@ -206,12 +207,14 @@ export function syncTransport(owner: string) {
       body: operations ? JSON.stringify({ operations }) : undefined,
     });
     const result = await readResult(response);
-    if (!Array.isArray(result?.rows) || !result.rows.every(isSyncRecord)) throw new Error('Invalid sync result');
+    if (!Array.isArray(result?.rows) || !result.rows.every((row: unknown) => isSyncRecord(row) && isStrengthDataKey(row.key) === strength)) {
+      throw new Error('Invalid sync result');
+    }
     return result.rows;
   }
   return {
-    pull: (after: number, signal: AbortSignal) => sync('/api/data-sync?after=' + after, signal),
-    push: (operations: SyncOperation[], signal: AbortSignal) => sync('/api/data-sync', signal, operations),
+    pull: (after: number, signal: AbortSignal) => sync(endpoint + '?after=' + after, signal),
+    push: (operations: SyncOperation[], signal: AbortSignal) => sync(endpoint, signal, operations),
   };
 }
 

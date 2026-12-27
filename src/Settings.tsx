@@ -3,6 +3,7 @@ import type { AccountArea } from './account/AccountGate';
 import { TrainingPreferencesForm } from './account/TrainingPreferences';
 import { destinationHref, type Destination } from './navigation/routes';
 import { TodayLayoutEditor } from './ui/TodayDashboard';
+import GymProfiles from './training/exercises/GymProfiles';
 
 type Section = {
   id: string;
@@ -41,6 +42,7 @@ export default function Settings({ compact, account, navigate, query, setQuery }
         </div>
         {account.trainingPreferences !== undefined && <TrainingPreferencesForm account={account}
           key={JSON.stringify(account.trainingPreferences)} />}
+        <GymProfiles />
       </> },
     { id: 'notifications', name: 'Notifications', terms: 'reminders vitamins supplements dose time alerts taken',
       content: shortcut('Supplement reminders', { view: 'Today', section: 'supplements' }) },

@@ -16,6 +16,27 @@ class MemoryStorage {
 const signal = new AbortController().signal;
 const open = (disk, account = 'owner', mayImportLegacy = false) =>
   new Workspace(disk, account, () => crypto.randomUUID(), () => {}, mayImportLegacy);
+
+test('strength records and pending edits stay outside the existing owner cache and queue', () => {
+  const disk = new MemoryStorage();
+  const standard = open(disk);
+  const strength = new Workspace(disk, 'owner', () => crypto.randomUUID(), () => {}, false, true);
+  strength.write('forth.gym-settings', '{"enabled":true}');
+  standard.write('forth.habit-definition.test', '{"name":"test"}');
+  standard.refresh();
+  strength.refresh();
+  assert.deepEqual(standard.keys(), ['forth.habit-definition.test']);
+  assert.deepEqual(strength.keys(), ['forth.gym-settings']);
+  assert.throws(() => standard.write('forth.gym-settings', '{}'));
+  assert.throws(() => strength.write('forth.habit-definition.test', '{}'));
+  const reopened = new Workspace(disk, 'owner', () => crypto.randomUUID(), () => {}, false, true);
+  reopened.refresh();
+  assert.ok(reopened.hasPending);
+  assert.equal(reopened.getItem('forth.gym-settings'), '{"enabled":true}');
+  const another = new Workspace(disk, 'member', () => crypto.randomUUID(), () => {}, false, true);
+  another.refresh();
+  assert.deepEqual(another.keys(), []);
+});
 const row = (key, value, revision) => ({ key, value, revision });
 const empty = async () => [];
 

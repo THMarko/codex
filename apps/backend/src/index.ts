@@ -1,5 +1,5 @@
 import { IntervalsClient } from '../../../packages/intervals/src/index';
-import { accountProtocol, isDataKey, isRevision, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
+import { accountProtocol, isDataKey, isRevision, isStrengthDataKey, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
 import { timeZoneName, type AccountPreferences } from '../../../packages/user-sync/src/workoutSession';
 import { readAccountPreferences, saveAccountPreferences } from './accountPreferences';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
@@ -222,7 +222,8 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     if (path === '/api/intervals/matches' && request.method === 'POST') {
       return json(await updateWorkoutMatch(db, await body(request)));
     }
-    if (path === '/api/data-sync') {
+    if (path === '/api/data-sync' || path === '/api/strength-data-sync') {
+      const strength = path === '/api/strength-data-sync';
       if (expectedOwner !== db.owner) {
         throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again to sync.');
       }
@@ -231,7 +232,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
         if (after === null || !/^\d+$/.test(after) || !isRevision(Number(after))) {
           throw new ApiError(400, 'INVALID_CURSOR', 'Invalid sync cursor.');
         }
-        const rows = await db.userRpc<SyncRecord[]>('forth_read_sync', { p_after: Number(after) });
+        const rows = await db.userRpc<SyncRecord[]>(strength ? 'forth_read_strength_sync' : 'forth_read_sync', { p_after: Number(after) });
         return json({ rows });
       }
       if (request.method === 'POST') {
@@ -243,6 +244,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
         const intents = operations.map(operation => {
           const { id, key, value, base, baseRevision, legacy, previousId } = record(operation);
           if (typeof id !== 'string' || !uuid.test(id) || ids.has(id.toLowerCase()) || !isDataKey(key)
+            || isStrengthDataKey(key) !== strength || (strength && legacy !== false)
             || (value !== null && typeof value !== 'string') || (base !== null && typeof base !== 'string')
             || !isRevision(baseRevision) || typeof legacy !== 'boolean'
             || (previousId !== undefined && (typeof previousId !== 'string' || !uuid.test(previousId)))
