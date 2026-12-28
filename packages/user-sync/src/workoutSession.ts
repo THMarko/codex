@@ -29,7 +29,8 @@ export type WorkoutDraft = {
 };
 export type WorkoutSession = WorkoutDraft & { revision: number; localDate: string };
 export type WorkoutOperation = { id: string; deviceId: string; baseRevision: number; draft: WorkoutDraft;
-  actualSet?: GymSet; exerciseCompletion?: GymExerciseCompletion };
+  actualSet?: GymSet; correctSet?: true; exerciseCompletion?: GymExerciseCompletion };
+export type GymWorkoutChange = Pick<WorkoutOperation, 'actualSet' | 'correctSet' | 'exerciseCompletion'>;
 export type WorkoutConflict = {
   status: 'review';
   reason: 'revision' | 'immutable' | 'active_session';
@@ -95,18 +96,19 @@ function isTimestamp(value: unknown): value is string {
 
 export function workoutOperation(value: unknown): WorkoutOperation | null {
   if (!value || typeof value !== 'object') return null;
-  const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion } = value as Partial<WorkoutOperation>;
+  const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion, correctSet } = value as Partial<WorkoutOperation>;
   const parsed = workoutDraft(draft);
   if (typeof id !== 'string' || !uuid.test(id) || typeof deviceId !== 'string' || !uuid.test(deviceId)
     || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets || parsed.gymCompleted || parsed.gymFinish
     || (parsed.gymWorkout && parsed.status === 'completed' && baseRevision === 0)) return null;
   const set = actualSet === undefined ? undefined : (parsed.gymWorkout && parsed.status === 'active' && baseRevision > 0
     ? gymSet(parsed.gymWorkout.day, actualSet, parsed.startedAt) : null);
-  if (set === null) return null;
+  if (set === null || (correctSet !== undefined && (correctSet !== true || !set))) return null;
   if (exerciseCompletion !== undefined && (!exerciseCompletion || set || parsed.status !== 'active' || baseRevision === 0
     || typeof exerciseCompletion.completed !== 'boolean'
     || !parsed.gymWorkout?.day.exercises.some(exercise => exercise.id === exerciseCompletion.exerciseId))) return null;
   return { id: id.toLowerCase(), deviceId: deviceId.toLowerCase(), baseRevision, draft: parsed, ...(set ? { actualSet: set } : {}),
+    ...(correctSet ? { correctSet: true } : {}),
     ...(exerciseCompletion ? { exerciseCompletion: { exerciseId: exerciseCompletion.exerciseId, completed: exerciseCompletion.completed } } : {}) };
 }
 

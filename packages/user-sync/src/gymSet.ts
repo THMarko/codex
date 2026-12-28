@@ -18,6 +18,21 @@ export function gymSetKey(set: Pick<GymSet, 'exerciseId' | 'groupId' | 'number'>
   return `${set.exerciseId}/${set.groupId}/${set.number}`;
 }
 
+export function updateGymSets(current: readonly GymSet[], actual: GymSet, correct = false): GymSet[] | null {
+  const key = gymSetKey(actual);
+  const previous = current.find(set => gymSetKey(set) === key);
+  if (!correct) return previous ? null : [...current, actual];
+  if (!previous || previous.recordedAt !== actual.recordedAt || !!previous.extra !== !!actual.extra) return null;
+  return current.map(set => gymSetKey(set) === key ? actual : set);
+}
+
+export function previousGymSet(actual: readonly GymSet[], exerciseId: string) {
+  for (let index = actual.length - 1; index >= 0; index--) {
+    if (actual[index].exerciseId === exerciseId) return actual[index];
+  }
+  return undefined;
+}
+
 export function nextGymSet(day: ProgramDay, actual: readonly GymSet[]): GymSetTarget | null {
   const completed = new Set(actual.filter(set => !set.extra).map(gymSetKey));
   for (const exercise of day.exercises) {

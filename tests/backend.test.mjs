@@ -7,7 +7,7 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
 after(() => vite.close());
 const { handleApi } = await vite.ssrLoadModule('/apps/backend/src/index.ts');
 const { buildFamiliarWorkout } = await vite.ssrLoadModule('/packages/engine-core/src/workouts.ts');
-const { extraGymSetTargets, nextGymSet } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
+const { extraGymSetTargets, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
 
 const origin = 'https://forth.example';
 const owner = 'b0112002-4608-4e13-bec7-e9012a6151fc';
@@ -708,6 +708,7 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
   const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
   const actualSet = { exerciseId: owner, groupId: revision, number: 1, value: 8, loadKg: 10, recordedAt: '2026-12-26T18:02:00.000Z' };
   const extraSet = { ...actualSet, number: 4, value: 6, extra: true };
+  const correctedSet = { ...actualSet, value: 9, loadKg: 8.5 };
   const baseRow = { user_id: owner, id: revision, revision: 1, title: 'Upper', notes: '', status: 'active',
     time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26', gym_workout: gymWorkout };
   const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
@@ -716,6 +717,11 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
     return Response.json({ status: 'applied', session: baseRow });
   }, '/rest/v1/rpc/forth_apply_gym_set': args => {
     assert.deepEqual(args.p_gym_workout, gymWorkout);
+    if (args.p_actual_set.correction) {
+      assert.deepEqual(args.p_actual_set, { ...correctedSet, correction: true });
+      assert.equal(args.p_base_revision, 3);
+      return Response.json({ status: 'applied', session: { ...baseRow, revision: 4, gym_sets: [correctedSet, extraSet] } });
+    }
     if (args.p_actual_set.extra) {
       assert.deepEqual(args.p_actual_set, extraSet);
       assert.equal(args.p_base_revision, 2);
@@ -732,8 +738,8 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
     return Response.json({ status: 'applied', session: { ...baseRow, revision: args.p_base_revision + 1,
       gym_sets: [actualSet, extraSet], gym_completed } });
   } });
-  const submit = (draft, set, baseRevision = set ? 1 : 0) => handleApi(request('strength/sessions', { account: owner, data: {
-    id: owner, deviceId: owner, baseRevision, draft, actualSet: set,
+  const submit = (draft, set, baseRevision = set ? 1 : 0, correctSet) => handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision, draft, actualSet: set, correctSet,
   } }), enabled, fetcher);
   const response = await submit(draft);
   assert.equal(response.status, 200);
@@ -754,6 +760,14 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
   const complete = [actualSet, { ...actualSet, number: 2 }, { ...actualSet, number: 3 }, extraSet];
   assert.equal(nextGymSet(gymWorkout.day, complete), null);
   assert.equal(extraGymSetTargets(gymWorkout.day, complete)[0].number, 5);
+  const correction = await submit(draft, correctedSet, 3, true);
+  assert.deepEqual(await correction.json(), { status: 'applied', session: { ...draft, revision: 4, localDate: '2026-12-26',
+    gymSets: [correctedSet, extraSet] } });
+  assert.equal((await submit(draft, undefined, 3, true)).status, 400);
+  assert.equal((await submit(draft, correctedSet, 3, false)).status, 400);
+  assert.deepEqual(updateGymSets([actualSet, extraSet], correctedSet, true), [correctedSet, extraSet]);
+  assert.equal(updateGymSets([actualSet], { ...correctedSet, recordedAt: '2026-12-26T18:04:00.000Z' }, true), null);
+  assert.equal(previousGymSet([correctedSet, extraSet, { ...actualSet, exerciseId: revision }], owner), extraSet);
   const mark = (exerciseCompletion, baseRevision, actual = undefined) => handleApi(request('strength/sessions', {
     account: owner, data: { id: revision, deviceId: owner, baseRevision, draft, exerciseCompletion, actualSet: actual },
   }), enabled, fetcher);

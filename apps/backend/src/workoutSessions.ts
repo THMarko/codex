@@ -42,6 +42,7 @@ export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<
   const operation = workoutOperation(input);
   if (!operation) throw new ApiError(400, 'INVALID_WORKOUT_OPERATION', 'This workout edit is invalid.');
   const { draft } = operation;
+  const actualSet = operation.correctSet ? { ...operation.actualSet, correction: true } : operation.actualSet;
   const rpc = operation.exerciseCompletion ? 'forth_apply_gym_exercise_completion' : operation.actualSet ? 'forth_apply_gym_set'
     : draft.gymWorkout ? 'forth_apply_gym_workout' : 'forth_apply_workout_session';
   const result = await db.rpc<MutationResponse>(rpc, {
@@ -49,7 +50,7 @@ export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<
     p_session_id: draft.id, p_started_at: draft.startedAt, p_time_zone: draft.timeZone,
     p_status: draft.status, p_finished_at: draft.finishedAt, p_title: draft.title, p_notes: draft.notes,
     ...(draft.gymWorkout ? { p_gym_workout: draft.gymWorkout } : {}),
-    ...(operation.actualSet || operation.exerciseCompletion ? { p_actual_set: operation.actualSet ?? null } : {}),
+    ...(actualSet || operation.exerciseCompletion ? { p_actual_set: actualSet ?? null } : {}),
     ...(operation.exerciseCompletion ? { p_exercise_completion: operation.exerciseCompletion } : {}),
   });
   if (result.status === 'invalid') throw new ApiError(409, 'WORKOUT_OPERATION_REUSED', 'This edit ID already belongs to a different workout change.');

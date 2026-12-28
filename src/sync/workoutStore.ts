@@ -1,7 +1,7 @@
 import { isRevision, uuid } from '../../packages/user-sync/src/contract';
-import { completedGymExercises, gymSetKey } from '../../packages/user-sync/src/gymSet';
+import { completedGymExercises, gymSetKey, updateGymSets } from '../../packages/user-sync/src/gymSet';
 import {
-  workoutDraft, type WorkoutConflict, type WorkoutDraft, type WorkoutOperation, type WorkoutSession,
+  workoutDraft, type GymWorkoutChange, type WorkoutConflict, type WorkoutDraft, type WorkoutOperation, type WorkoutSession,
 } from '../../packages/user-sync/src/workoutSession';
 
 export const workoutQueueChanged = 'forth-workout-queue-changed';
@@ -93,7 +93,7 @@ export class WorkoutStore {
     });
   }
 
-  async save(draft: WorkoutDraft, expectedRevision: number, change?: Pick<WorkoutOperation, 'actualSet' | 'exerciseCompletion'>) {
+  async save(draft: WorkoutDraft, expectedRevision: number, change?: GymWorkoutChange) {
     const snapshot = workoutDraft(draft);
     if (!snapshot || !isRevision(expectedRevision) || expectedRevision >= 2_147_483_647) {
       throw new Error('This workout could not be saved. Check its details and try again.');
@@ -101,9 +101,9 @@ export class WorkoutStore {
 
     const { gymSets, gymCompleted, gymFinish, ...transportDraft } = snapshot;
     if (gymFinish) throw new Error('The server confirms the workout result after syncing.');
-    const { actualSet, exerciseCompletion } = change ?? {};
+    const { actualSet, exerciseCompletion, correctSet } = change ?? {};
     const recorded = actualSet && gymSets?.find(set => gymSetKey(set) === gymSetKey(actualSet));
-    if (actualSet && !recorded) throw new Error('This set could not be saved.');
+    if ((actualSet || correctSet) && !recorded) throw new Error('This set could not be saved.');
     const writing = this.database.transaction(['sessions', 'pending', 'devices'], 'readwrite');
     const sessions = writing.objectStore('sessions');
     const devices = writing.objectStore('devices');
@@ -121,8 +121,8 @@ export class WorkoutStore {
       }
 
       const priorSets = previous?.draft.gymSets ?? [];
-      const expectedSets = recorded ? [...priorSets, recorded] : priorSets;
-      if (JSON.stringify(gymSets ?? []) !== JSON.stringify(expectedSets)) {
+      const expectedSets = recorded ? updateGymSets(priorSets, recorded, correctSet) : priorSets;
+      if (!expectedSets || JSON.stringify(gymSets ?? []) !== JSON.stringify(expectedSets)) {
         failure = new Error('The recorded sets changed. Reopen the workout before saving.');
         writing.abort();
         return;
@@ -145,6 +145,7 @@ export class WorkoutStore {
           const operation: QueuedWorkout = {
             owner: this.owner, id: crypto.randomUUID(), deviceId, order, baseRevision: revision,
             draft: transportDraft, ...(recorded ? { actualSet: recorded } : {}),
+            ...(correctSet ? { correctSet: true } : {}),
             ...(exerciseCompletion ? { exerciseCompletion } : {}), attempts: 0, retryAt: 0,
           };
           revision += 1;
