@@ -6,6 +6,22 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
   server: { middlewareMode: true, ws: false, hmr: false, watch: null } });
 after(() => vite.close());
 const { Workspace } = await vite.ssrLoadModule('/src/sync/workspace.ts');
+const { readRestTimer, remainingRestMs, startRest, toggleRestPause } = await vite.ssrLoadModule('/src/training/programs/restTimerState.ts');
+
+test('rest timer restores the deadline rather than counting background ticks', () => {
+  const start = 100_000;
+  const timer = readRestTimer(JSON.parse(JSON.stringify(startRest(90, start))));
+  assert.deepEqual(timer, { endsAt: 190_000 });
+  assert.equal(remainingRestMs(timer, 175_000), 15_000);
+  assert.equal(remainingRestMs(timer, 200_000), 0);
+  const paused = toggleRestPause(timer, 135_000);
+  assert.deepEqual(readRestTimer(paused), { pausedMs: 55_000 });
+  assert.equal(remainingRestMs(paused, 400_000), 55_000);
+  assert.deepEqual(toggleRestPause(paused, 400_000), { endsAt: 455_000 });
+  assert.equal(startRest(0, start), null);
+  assert.equal(startRest(1801, start), null);
+  assert.equal(readRestTimer({ endsAt: 200_000, pausedMs: 500 }), null);
+});
 
 class MemoryStorage {
   getItem(key) { return Object.hasOwn(this, key) ? this[key] : null; }

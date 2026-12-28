@@ -24,3 +24,11 @@
 .gym-set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-block: 8px; }
 .gym-exercise-complete { display: flex; align-items: center; gap: 8px; min-block-size: 44px; cursor: pointer; }
 .gym-exercise-complete input { inline-size: 20px; block-size: 20px; margin: 0; }
+.gym-rest-timer { margin-block: 12px; }
+.gym-rest-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gym-rest-heading h2 { margin: 0; font-size: 18px; }
+.gym-rest-heading [role=timer] { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.gym-rest-timer .strength-actions { margin-block-start: 8px; }
+.gym-rest-timer .strength-actions label { display: grid; gap: 4px; max-inline-size: 110px; }
+.gym-rest-timer input[type=number] { inline-size: 100%; min-block-size: 44px; border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }

@@ -71,7 +71,9 @@ export function gymSetMetric(measurement: ProgramMeasurement) {
 }
 
 export function gymSetLoad(measurement: ProgramMeasurement) {
-  return measurement === 'Weight + reps' ? 'Weight (kg)' : measurement === 'Assistance + reps' ? 'Assistance (kg)' : null;
+  if (measurement === 'Weight + reps') return 'Weight (kg)';
+  if (measurement === 'Assistance + reps') return 'Assistance (kg)';
+  return measurement === 'Reps' ? 'Added weight (kg)' : null;
 }
 
 export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymSet | null {

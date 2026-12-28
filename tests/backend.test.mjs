@@ -7,7 +7,7 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
 after(() => vite.close());
 const { handleApi } = await vite.ssrLoadModule('/apps/backend/src/index.ts');
 const { buildFamiliarWorkout } = await vite.ssrLoadModule('/packages/engine-core/src/workouts.ts');
-const { extraGymSetTargets, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
+const { extraGymSetTargets, gymSet, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
 
 const origin = 'https://forth.example';
 const owner = 'b0112002-4608-4e13-bec7-e9012a6151fc';
@@ -768,6 +768,10 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
   assert.deepEqual(updateGymSets([actualSet, extraSet], correctedSet, true), [correctedSet, extraSet]);
   assert.equal(updateGymSets([actualSet], { ...correctedSet, recordedAt: '2026-12-26T18:04:00.000Z' }, true), null);
   assert.equal(previousGymSet([correctedSet, extraSet, { ...actualSet, exerciseId: revision }], owner), extraSet);
+  const withMeasurement = measurement => ({ ...gymWorkout.day,
+    exercises: [{ ...gymWorkout.day.exercises[0], measurement }] });
+  assert.deepEqual(gymSet(withMeasurement('Reps'), correctedSet, startedAt), correctedSet);
+  assert.equal(gymSet(withMeasurement('Duration'), correctedSet, startedAt), null);
   const mark = (exerciseCompletion, baseRevision, actual = undefined) => handleApi(request('strength/sessions', {
     account: owner, data: { id: revision, deviceId: owner, baseRevision, draft, exerciseCompletion, actualSet: actual },
   }), enabled, fetcher);

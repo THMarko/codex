@@ -401,7 +401,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
 
   const activeReadings = daily.flatMap(entry => entry.imported?.moving_s == null ? [] : [entry.imported.moving_s]);
   const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' });
-  if (view === 'Gym') return <GymWorkoutView workout={gymWorkout} leave={() => navigate('Training')} />;
+  if (view === 'Gym') return <GymWorkoutView workout={gymWorkout} owner={session.userId} leave={() => navigate('Training')} />;
 
   return <main className="app-shell" data-layout={compact ? 'compact' : 'desktop'} data-primary={primary ? '' : undefined}>
     <header className="masthead">
