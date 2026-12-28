@@ -534,7 +534,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
       {view === 'Training' && <button className="feature-shortcut training-calendar" type="button" onClick={() => showCalendar(today)}>Open Calendar</button>}
       {view === 'Training' && !compact && <GymTemplateManager />}
-      {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact} starting={gymWorkout.saving}
+      {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact}
+        plannerContext={{ today, preferences: account.trainingPreferences, history: gymWorkout.history.map(item => item.draft),
+          imported: imported.workouts, wellness: imported.today, approved: activePlan.plan?.sessions ?? [], journal: journalEntries }} starting={gymWorkout.saving}
         recentRotationAdvance={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
         startWorkout={gymWorkout.ready && !gymWorkout.active.length ? rotation => gymWorkout.start(rotation, () => navigate('Gym')) : undefined} />}
       {view === 'Training' && <ExerciseLibrary />}

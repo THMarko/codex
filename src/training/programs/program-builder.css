@@ -30,3 +30,13 @@
 .program-summary h4, .program-history h4 { margin: 0; }
 .program-history .program-summary { margin: 0; }
 .program-history label { max-inline-size: 26rem; }
+
+.strength-generator { inline-size: 100%; max-inline-size: 48rem; }
+.strength-generator form, .strength-plan-review { display: grid; gap: 10px; }
+.strength-generator form > label { display: grid; gap: 4px; }
+.strength-generator fieldset { margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+.strength-programs .strength-goal-choice { display: flex; align-items: center; gap: 8px; min-block-size: 36px; }
+.strength-programs .strength-goal-choice input { inline-size: 18px; min-block-size: 18px; margin: 0; }
+.strength-plan-review { margin-block-start: 14px; }
+.strength-plan-review > :is(p, ul) { margin: 0; }
+.strength-plan-review > button { justify-self: start; }

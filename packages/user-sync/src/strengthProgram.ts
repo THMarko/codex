@@ -14,7 +14,14 @@ export type PlannedExercise = {
   priority: typeof programPriorities[number]; sets: PlannedSets[];
 };
 export type ProgramDay = { id: string; name: string; exercises: PlannedExercise[] };
-export type ProgramDraft = { name: string; days: ProgramDay[] };
+export const strengthGoals = ['Build muscle', 'Build strength', 'Muscular endurance', 'Athletic performance', 'Personal record'] as const;
+export const strengthSplits = ['Full body', 'Upper / Lower', 'Push / Pull / Legs'] as const;
+export type StrengthGoal = typeof strengthGoals[number];
+export type StrengthSplit = typeof strengthSplits[number];
+export type StrengthGeneration = {
+  version: string; generatedAt: string; goals: StrengthGoal[]; split: StrengthSplit; edited?: true;
+};
+export type ProgramDraft = { name: string; days: ProgramDay[]; generation?: StrengthGeneration };
 export type ProgramVersion = { programId: string; revision: number; savedAt: string; draft: ProgramDraft };
 export type ProgramChange = { programId: string; operationId: string; baseRevision: number; draft: ProgramDraft };
 export type StrengthRotation = { program: ProgramVersion; selectionRevision: number; nextDayId: string };
@@ -47,11 +54,25 @@ function items(value: unknown, limit: number): value is { id: string }[] {
     new Set(value.map(item => item.id.toLowerCase())).size === value.length;
 }
 
+function readGeneration(value: unknown): StrengthGeneration {
+  const generation = value as StrengthGeneration | null;
+  if (!generation || typeof generation.version !== 'string' || !/^strength-plan-[0-9]+$/.test(generation.version)
+    || generation.version.length > 32 || typeof generation.generatedAt !== 'string'
+    || !Number.isFinite(Date.parse(generation.generatedAt)) || new Date(generation.generatedAt).toISOString() !== generation.generatedAt
+    || !Array.isArray(generation.goals) || generation.goals.length < 1 || generation.goals.length > strengthGoals.length
+    || new Set(generation.goals).size !== generation.goals.length || !Array.from(generation.goals).every(goal => strengthGoals.includes(goal))
+    || !strengthSplits.includes(generation.split) || (generation.edited !== undefined && generation.edited !== true)) {
+    throw new Error('The generated program metadata is invalid.');
+  }
+  return { version: generation.version, generatedAt: generation.generatedAt, goals: [...generation.goals], split: generation.split,
+    ...(generation.edited ? { edited: true } : {}) };
+}
+
 export function parseProgramDraft(input: unknown): ProgramDraft {
   const draft = input as ProgramDraft | null;
   if (!draft || !text(draft.name, 100)) throw new Error('Enter a program name.');
   if (!items(draft.days, programLimits.days)) throw new Error('Add at least one workout day.');
-  return { name: draft.name.trim(), days: draft.days.map(day => {
+  return { name: draft.name.trim(), ...(draft.generation === undefined ? {} : { generation: readGeneration(draft.generation) }), days: draft.days.map(day => {
     if (!text(day.name, 80) || !items(day.exercises, programLimits.exercises)) {
       throw new Error('Name each workout day and add at least one exercise to it.');
     }
