@@ -12,6 +12,10 @@ export type Bindings = {
   FORTH_INTERVALS_PAUSED?: string;
   INTERVALS_API_KEY?: string;
   INTERVALS_EXPORT_ENABLED?: string;
+  INTERVALS_OAUTH_CLIENT_ID?: string;
+  INTERVALS_OAUTH_CLIENT_SECRET?: string;
+  INTERVALS_OAUTH_REDIRECT_URI?: string;
+  INTERVALS_OAUTH_TOKEN_KEY?: string;
 };
 
 type AuthUser = { id?: string; is_anonymous?: boolean; user_metadata?: { full_name?: unknown; name?: unknown; forth_onboard?: unknown } };

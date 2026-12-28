@@ -30,6 +30,7 @@ import { GymStart } from './training/programs/GymStart';
 import { GymTemplateManager } from './training/programs/GymTemplateManager';
 import { ShareGymWorkout } from './training/programs/GymWorkoutSharing';
 import { GymWorkoutHistory } from './training/programs/GymWorkoutHistory';
+import { GymPairReview } from './training/programs/GymPairReview';
 import { StrengthTrendReviews } from './training/programs/StrengthTrendReviews';
 import { GymWorkoutView, gymFinishMessage, useGymWorkout } from './training/programs/GymWorkout';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
@@ -97,12 +98,21 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const [journalEntries, setEntries] = useState<TrainingEntry[]>([]);
   const activePlan = useActivePlan(session.userId);
   const imported = useIntervalsHistory(session.userId, today);
+  const gymEntries = useMemo<TrainingEntry[]>(() => gymWorkout.history.map(({ draft }) => ({
+    id: 'gym/' + draft.id, day: dateKeyInTimeZone(new Date(draft.startedAt), draft.timeZone),
+    sport: 'Strength training', cloudTitle: draft.title, startedAt: draft.startedAt,
+    gym: { setCount: draft.gymSets?.length ?? 0, synced: !!draft.gymFinish },
+  })), [gymWorkout.history]);
   const entries = useMemo<TrainingEntry[]>(() => {
     const sessions = activePlan.plan?.sessions ?? [];
     const complete = new Set(imported.workouts.map(workout => workout.id));
     const plannedByActivity = new Map(sessions.flatMap(entry => entry.linkedActivityId
       ? [[entry.linkedActivityId, entry] as const] : []));
-    return [...journalEntries, ...imported.workouts.map(workout => {
+    const paired = new Set(imported.workouts.flatMap(workout => workout.pairedGymSessionId ? ['gym/' + workout.pairedGymSessionId] : []));
+    const linkedGym = gymEntries.filter(entry => paired.has(entry.id));
+    const linkedIds = new Set(linkedGym.map(entry => entry.id));
+    return [...journalEntries, ...linkedGym, ...imported.workouts.filter(workout =>
+      !workout.pairedGymSessionId || !linkedIds.has('gym/' + workout.pairedGymSessionId)).map(workout => {
       const matched = plannedByActivity.get(workout.id);
       return { ...importedWorkoutEntry(workout), cloudSessionId: matched?.id,
         completionRatio: measuredCompletion(matched?.workout, workout) };
@@ -110,7 +120,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       id: 'cloud-plan/' + entry.id, day: entry.day, sport: planSportLabels[entry.sport], cloudTitle: entry.title,
       planned: entry.status !== 'skipped', skipped: entry.status === 'skipped', cloud: true as const, cloudSessionId: entry.id,
     }))];
-  }, [journalEntries, imported.workouts, activePlan.plan]);
+  }, [journalEntries, imported.workouts, activePlan.plan, gymEntries]);
   const [sport, setSport] = useState(sports[0]);
   const [message, setMessage] = useState('');
   const [logError, setLogError] = useState('');
@@ -134,12 +144,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const [editError, setEditError] = useState('');
   const detailsDialog = useRef<HTMLDialogElement>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
-  const gymEntries = useMemo<TrainingEntry[]>(() => gymWorkout.history.map(({ draft }) => ({
-    id: 'gym/' + draft.id, day: dateKeyInTimeZone(new Date(draft.startedAt), draft.timeZone),
-    sport: 'Strength training', cloudTitle: draft.title, startedAt: draft.startedAt,
-    gym: { setCount: draft.gymSets?.length ?? 0, synced: !!draft.gymFinish },
-  })), [gymWorkout.history]);
   const gymDetails = detailsId?.startsWith('gym/') ? gymWorkout.history.find(item => 'gym/' + item.draft.id === detailsId) : undefined;
+  const pairedImport = gymDetails && imported.workouts.find(item => item.pairedGymSessionId === gymDetails.draft.id);
   const details = entries.find(entry => entry.id === detailsId) ?? gymEntries.find(entry => entry.id === detailsId);
   const linkedPlan = activePlan.plan?.sessions.find(entry => entry.id === details?.cloudSessionId);
   useEffect(() => {
@@ -225,7 +231,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const monday = addLocalDays(selected, -((selected.getDay() + 6) % 7));
   const week = weekdays.map((_, index) => addLocalDays(monday, index));
   const oldestWorkout = historyStart(today);
-  const visibleEntries = view === 'Calendar' ? [...entries, ...gymEntries].filter(entry => entry.day >= oldestWorkout) : entries;
+  const visibleEntries = view === 'Calendar' ? [...new Map([...entries, ...gymEntries].map(entry => [entry.id, entry])).values()].filter(entry => entry.day >= oldestWorkout) : entries;
   const daily = visibleEntries.filter(entry => entry.day === day);
   const plannedDance = hasScheduledDance(day, today, weekdays[(selected.getDay() + 6) % 7], dancePlan);
   const weekKeys = week.map(dateKey);
@@ -539,7 +545,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
             <button className="goal-add" type="button" onClick={() => setDetailsId(entry.id)}>Details</button></li>)}</ul>
       </section>}
       {view === 'Progress' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
-      {view === 'Training' && <LatestWorkout entries={entries} today={today} owner={session.userId} historyReady={imported.loaded} notice={historyNotice} />}
+      {view === 'Training' && <LatestWorkout entries={entries} today={today} owner={session.userId}
+        historyReady={imported.loaded} notice={historyNotice} openGym={setDetailsId} />}
       {view === 'Training' && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
         activePlan={activePlan.plan} activePlanError={activePlan.error}
         cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
@@ -641,8 +648,12 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         </dl>
         {gymDetails && <GymWorkoutHistory key={gymDetails.draft.id} session={gymDetails} workout={gymWorkout}
           pending={gymWorkout.pendingByWorkout[gymDetails.draft.id]} />}
+        {gymDetails && session.userId && session.strengthSync && !gymWorkout.pendingByWorkout[gymDetails.draft.id] &&
+          <GymPairReview key={'wearable/' + gymDetails.draft.id} sessionId={gymDetails.draft.id}
+            online={account.online} showUnlinked={session.intervalsConfigured} />}
         {gymDetails?.draft.gymFinish && session.userId && !gymWorkout.pendingByWorkout[gymDetails.draft.id] &&
           <ShareGymWorkout key={gymDetails.draft.id} owner={session.userId} sessionId={gymDetails.draft.id} />}
+        {pairedImport && <ImportedActivityData key={pairedImport.id} activity={pairedImport} history={imported.workouts} />}
         {details.imported && <ImportedActivityData key={details.imported.id} activity={details.imported} history={imported.workouts} planned={linkedPlan?.workout} />}
         {linkedPlan && activePlan.plan?.revisionId && <ConnectedPlanSession
           key={activePlan.plan.revisionId + linkedPlan.id} revisionId={activePlan.plan.revisionId}

@@ -36,9 +36,11 @@ const movementLabels = {
   press: 'shoulder press', pulldown: 'pulldown', core: 'core exercise',
 };
 
-function workload(context: StrengthPlannerContext): FixedSession[] {
+function workload(context: StrengthPlannerContext, gym: readonly FixedSession[]): FixedSession[] {
   const earliest = dayNumber(context.today) - 7;
-  const history = context.imported.filter(item => dayNumber(item.local_date) >= earliest)
+  const counted = new Set(gym.filter(item => item.dose.totalS != null).map(item => item.id));
+  const history = context.imported.filter(item => dayNumber(item.local_date) >= earliest
+      && (!item.pairedGymSessionId || !counted.has('gym/' + item.pairedGymSessionId)))
     .flatMap(item => {
       const duration = item.elapsed_s ?? item.moving_s;
       if (duration === null || !Number.isSafeInteger(duration) || duration <= 0) return [];
@@ -110,6 +112,9 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
       const cutoff = new Date().toISOString();
       const dance = readDancePlan();
       const date = dayNumber(context.today);
+      const gym = gymPlanningWorkload(context.history, { today: context.today, cutoff, importedStrength: [],
+        exerciseMuscles: new Map([...catalog.exercises, ...custom].map(item => [item.id, item.primaryMuscles])),
+      });
       const result = generateStrengthPlan({
         name, split, primaryGoal: primary, secondaryGoals: secondary.filter(goal => goal !== primary),
         experience: context.preferences?.experience ?? null,
@@ -127,12 +132,7 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
           const key = localDate(day);
           return hasScheduledDance(key, context.today, weekdays[isoWeekday(day) - 1], dance) ? [key] : [];
         }),
-        fixed: [...workload(context), ...gymPlanningWorkload(context.history, { today: context.today, cutoff,
-          importedStrength: context.imported.filter(item => item.sport === 'STRENGTH').map(item => ({
-            startedAt: item.started_at, duration: item.elapsed_s ?? item.moving_s,
-          })),
-          exerciseMuscles: new Map([...catalog.exercises, ...custom].map(item => [item.id, item.primaryMuscles])),
-        })],
+        fixed: [...workload(context, gym), ...gym],
       }, () => crypto.randomUUID());
       setReview(result);
     } catch (problem) {

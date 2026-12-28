@@ -30,12 +30,12 @@ function request(path, { method = 'POST', data, authenticated = true, from = ori
   return new Request(origin + '/api/' + path, { method, headers, body: data && JSON.stringify(data) });
 }
 
-function fixture(routes, id = owner) {
+function fixture(routes, id = owner, providerAuth = "Basic " + btoa("API_KEY:" + env.INTERVALS_API_KEY)) {
   const calls = [];
   const fetcher = async (url, init) => {
     const { origin: upstream, pathname, searchParams } = new URL(url);
     const headers = new Headers(init.headers);
-    const payload = init.body && JSON.parse(init.body);
+    const payload = init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : init.body && JSON.parse(init.body);
     calls.push({ pathname, payload, headers, searchParams });
     if (pathname === '/auth/v1/user' && init.method === 'GET') {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
@@ -58,8 +58,8 @@ function fixture(routes, id = owner) {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(searchParams.get('user_id'), 'eq.' + id);
     }
-    if (upstream === 'https://intervals.icu') assert.equal(headers.get('Authorization'), `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`);
-    if (pathname === '/rest/v1/user_preferences' && !Object.hasOwn(routes, pathname)) return Response.json([]);
+    if (upstream === 'https://intervals.icu') assert.equal(headers.get('Authorization'), pathname === '/api/oauth/token' ? null : providerAuth);
+    if (['/rest/v1/user_preferences', '/rest/v1/integration_accounts'].includes(pathname) && !Object.hasOwn(routes, pathname)) return Response.json([]);
     assert.ok(Object.hasOwn(routes, pathname), `Unexpected request to ${pathname}`);
     return typeof routes[pathname] === 'function' ? routes[pathname](payload, searchParams) : Response.json(routes[pathname]);
   };
@@ -1218,4 +1218,97 @@ test('validates and round-trips a strength recommendation independently of the r
   assert.deepEqual((await response.json()).session.gymSets, [actualSet]);
   assert.equal((await submit({ ...actualSet, recommendation: { ...recommendation, loadKg: 80 } })).status, 400);
   assert.equal(writes, 1);
+});
+
+test('keeps Intervals optional for an invited account without OAuth configuration', async () => {
+  const { fetcher, calls } = fixture({}, revision);
+  const multi = { ...env, FORTH_MULTI_USER_ENABLED: 'true' };
+  const send = (path, options) => handleApi(request(path, { account: revision, ...options }), multi, fetcher);
+  const status = await (await send('intervals/status', { method: 'GET' })).json();
+  assert.deepEqual([status.enabled, status.oauthAvailable, status.legacyAvailable], [false, false, false]);
+  assert.equal((await send('intervals/connection', { data: { action: 'connect' } })).status, 503);
+  assert.equal((await send('intervals/connection', { data: { action: 'resume' } })).status, 400);
+  assert.equal((await send('intervals/refresh', { data: {} })).status, 503);
+  assert.ok(calls.every(call => !call.pathname.startsWith('/api/v1/')));
+});
+
+test('binds OAuth to the signed-in FORTH account, stores only sealed credentials, and revokes the matching grant', async () => {
+  const bearer = 'synthetic-oauth-bearer';
+  let attempt;
+  let stored;
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_begin_intervals_oauth': payload => {
+      attempt = { hash: payload.p_state, verifier: payload.p_verifier, scopes: payload.p_scopes };
+      return new Response(null, { status: 204 });
+    },
+    '/rest/v1/rpc/forth_claim_intervals_oauth': payload => {
+      if (payload.p_state !== attempt.hash || attempt.used) return Response.json(null);
+      attempt.used = true;
+      return Response.json({ verifier: attempt.verifier, scopes: attempt.scopes });
+    },
+    '/api/oauth/token': payload => {
+      assert.equal(payload.redirect_uri, origin + '/api/intervals/connect/callback');
+      assert.equal(payload.code_verifier, attempt.verifier);
+      assert.equal(payload.code, 'valid-test-code');
+      return Response.json({ token_type: 'Bearer', access_token: bearer, scope: 'ACTIVITY:READ', athlete: { id: '9876' } });
+    },
+    '/rest/v1/rpc/forth_save_intervals_grant': payload => {
+      assert.equal(payload.p_state, attempt.hash);
+      assert.deepEqual(payload.p_scopes, ['ACTIVITY:READ']);
+      assert.equal(payload.p_athlete, '9876');
+      assert.match(payload.p_sealed, /^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/);
+      assert.ok(!payload.p_sealed.includes(bearer));
+      stored = { athlete: payload.p_athlete, scopes: payload.p_scopes, sealed: payload.p_sealed };
+      return Response.json(true);
+    },
+    '/rest/v1/rpc/forth_read_intervals_grant': () => Response.json(stored ?? null),
+    '/rest/v1/rpc/forth_pause_intervals': () => {
+      const value = stored;
+      stored = null;
+      return Response.json(value);
+    },
+    '/api/v1/disconnect-app': () => new Response(null, { status: 204 }),
+  }, revision, 'Bearer ' + bearer);
+  const oauth = { ...env, FORTH_MULTI_USER_ENABLED: 'true', INTERVALS_EXPORT_ENABLED: 'true',
+    INTERVALS_OAUTH_CLIENT_ID: 'test-app', INTERVALS_OAUTH_CLIENT_SECRET: 'synthetic-client-secret',
+    INTERVALS_OAUTH_REDIRECT_URI: origin + '/api/intervals/connect/callback',
+    INTERVALS_OAUTH_TOKEN_KEY: Buffer.alloc(32, 88).toString('base64url'),
+  };
+  const send = (path, options) => handleApi(request(path, { account: revision, ...options }), oauth, fetcher);
+  const begin = await send('intervals/connection', { data: { action: 'connect', calendar: true } });
+  const authorize = new URL((await begin.json()).authorizeUrl);
+  assert.equal(authorize.origin, 'https://intervals.icu');
+  assert.equal(authorize.searchParams.get('scope'), 'ACTIVITY:READ,CALENDAR:WRITE');
+  assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+  const callback = 'intervals/connect/callback';
+  const state = authorize.searchParams.get('state');
+  assert.notEqual(attempt.hash, state);
+  const page = await send(callback + '?code=should-not-appear-in-html', { method: 'GET', authenticated: false });
+  assert.match(await page.text(), /intervals-callback\.js/);
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal((await send(callback, { data: { state, code: 'valid-test-code' }, authenticated: false })).status, 401);
+  assert.equal((await send(callback, { data: { state, code: 'valid-test-code' }, account: owner })).status, 409);
+  assert.deepEqual(await (await send(callback, { data: { state: 'x'.repeat(43), code: 'valid-test-code' } })).json(), { result: 'unavailable' });
+  assert.deepEqual(await (await send(callback, { data: { state, code: 'valid-test-code' } })).json(), { result: 'connected' });
+  assert.deepEqual(await (await send(callback, { data: { state, code: 'valid-test-code' } })).json(), { result: 'unavailable' });
+  const status = await (await send('intervals/status', { method: 'GET' })).json();
+  assert.deepEqual([status.mode, status.enabled, status.canExport], ['oauth', true, false]);
+  assert.ok(!JSON.stringify(status).includes(stored.sealed));
+  assert.deepEqual(await (await send('intervals/connection', { data: { action: 'pause' } })).json(), { saved: true, revoked: true });
+  assert.equal(calls.filter(call => call.pathname === '/api/oauth/token').length, 1);
+});
+
+test('pairs clear wearable strength overlaps and leaves competing recordings in review', async () => {
+  const { gymPairCandidates } = await vite.ssrLoadModule('/packages/engine-core/src/gymActivityPairing.ts');
+  const at = minute => new Date(Date.UTC(2026, 11, 20, 12, minute)).toISOString();
+  const session = { id: owner, revision: 2, start: at(0), end: at(45) };
+  const activity = { id: revision, version: 1, sport: 'STRENGTH', start: at(2), elapsedSeconds: 2500 };
+  const candidates = gymPairCandidates([session], [activity, { ...activity, id: 'run', sport: 'RUN_OUTDOOR' },
+    { ...activity, id: 'same-day', start: at(180) }]);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].automatic, true);
+  const competition = gymPairCandidates([session], [activity, { ...activity, id: 'other', start: at(12) }]);
+  assert.equal(competition.length, 2);
+  assert.ok(competition.every(item => !item.automatic));
+  assert.ok(gymPairCandidates([session, { ...session, id: 'nearby' }], [activity]).every(item => !item.automatic));
 });

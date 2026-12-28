@@ -110,6 +110,7 @@ type ActivityRow = {
   id: string; sport: Sport; local_date: string; started_at: string | null; known_at: string;
   distance_m: number | null; moving_s: number | null; elapsed_s: number | null;
   avg_hr_bpm: number | null; ascent_m: number | null; version: number;
+  gym_activity_pairs?: { active: boolean; session_id: string }[];
   workout_feedback?: { known_at: string; effort_cr10: number | null }[];
   activity_sources?: { provider: string; source_id: string; upstream_source: string | null; provider_deleted_at?: string | null }[];
 };
@@ -134,9 +135,9 @@ async function coverage(db: Supabase, today: string): Promise<DayCoverageInput[]
   });
 }
 
-async function history(db: Supabase, localToday: string): Promise<ActivitySummaryInput[]> {
+async function history(db: Supabase, localToday: string): Promise<Array<ActivitySummaryInput & { pairedGymSessionId?: string }>> {
   const params = new URLSearchParams({
-    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source,provider_deleted_at),workout_feedback(known_at,effort_cr10)',
+    select: 'id,sport,local_date,started_at,known_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,version,activity_sources(provider,source_id,upstream_source,provider_deleted_at),workout_feedback(known_at,effort_cr10),gym_activity_pairs(active,session_id)',
     user_id: `eq.${db.owner}`, dedupe_status: 'eq.distinct', local_date: `gte.${shiftDay(localToday, -30)}`,
     order: 'local_date.asc,id.asc', limit: '1000',
     'workout_feedback.order': 'version.desc', 'workout_feedback.limit': '1',
@@ -147,10 +148,12 @@ async function history(db: Supabase, localToday: string): Promise<ActivitySummar
   return rows.filter(row => !row.activity_sources?.length || row.activity_sources.some(source => !source.provider_deleted_at)).map(row => {
     const link = row.activity_sources?.length === 1 ? row.activity_sources[0] : undefined;
     const feedback = row.workout_feedback?.[0];
+    const pair = row.gym_activity_pairs?.find(item => item.active);
     return {
       ...(feedback?.effort_cr10 != null && row.elapsed_s != null ? { sessionS: row.elapsed_s,
         context: { sessionDefinition: 'recorded-elapsed' }, feedback: { knownAt: new Date(feedback.known_at).toISOString(),
           sessionRpeCr10: feedback.effort_cr10, sessionDefinition: 'recorded-elapsed' } } : {}),
+      ...(pair ? { pairedGymSessionId: pair.session_id } : {}),
       id: row.id, sourceId: link?.source_id ?? row.id, source: link ? [link.provider, link.upstream_source].filter(Boolean).join(':') : 'canonical',
       userId: db.owner, sport: row.sport, localDate: row.local_date,
       startedAt: row.started_at ? new Date(row.started_at).toISOString() : null, knownAt: new Date(row.known_at).toISOString(),
@@ -173,16 +176,14 @@ async function preparePlan(db: Supabase, timeZone: string, raw: unknown, strengt
   const localToday = `${part('year')}-${part('month')}-${part('day')}`;
   const inputs = getPlanInputs(raw);
   const watermark = await syncVersion(db);
-  const [activitySummaries, sourceCoverage, gym] = await Promise.all([history(db, localToday), coverage(db, localToday),
+  const [activityHistory, sourceCoverage, gym] = await Promise.all([history(db, localToday), coverage(db, localToday),
     strengthEnabled ? readWorkoutSessions(db) : Promise.resolve([])]);
   if (watermark !== await syncVersion(db)) throw new ApiError(409, 'HISTORY_CHANGED', 'History changed while preparing this plan. Try again.');
   const searchLimits = { beamWidth: 2, nodeBudget: 640 };
   const cutoff = new Date().toISOString();
-  const fixed = gymPlanningWorkload(gym, { today: localToday, cutoff, timeZone, exerciseMuscles,
-    importedStrength: activitySummaries.filter(item => item.sport === 'STRENGTH').map(item => {
-      const duration = item.elapsedS ?? item.movingS;
-      return { startedAt: item.startedAt, duration: typeof duration === 'number' ? duration : null };
-    }) });
+  const fixed = gymPlanningWorkload(gym, { today: localToday, cutoff, timeZone, exerciseMuscles, importedStrength: [] });
+  const gymIds = new Set(fixed.filter(workout => workout.dose.totalS != null).map(workout => workout.id));
+  const activitySummaries = activityHistory.filter(item => !item.pairedGymSessionId || !gymIds.has('gym/' + item.pairedGymSessionId));
   const result = evaluateEngine({ ...inputs, calendar: { ...inputs.calendar, fixed },
     userId: db.owner, localToday, cutoff, activitySummaries, sourceCoverage, searchLimits });
   const { sessions, startDate, endDate, planningReasons, fixedConflicts, status } = result.detailedPlan;

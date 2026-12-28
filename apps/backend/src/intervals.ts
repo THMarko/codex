@@ -56,7 +56,7 @@ export async function importIntervals(db: Supabase, client: IntervalsClient, { f
 export type ImportedWorkout = {
   id: string; sport: string; local_date: string; distance_m: number | null; moving_s: number | null;
   elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null; providerLoad?: number;
-  started_at?: string | null;
+  started_at?: string | null; pairedGymSessionId?: string;
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
 export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
@@ -68,21 +68,25 @@ export type TodayEvidence = {
 };
 type BodyComposition = { local_date: string; weight_kg: number | null; body_fat_percent: number | null };
 
-type HistoryRow = ImportedWorkout & { activity_sources?: { provider_training_load: number | null }[] };
+type HistoryRow = ImportedWorkout & {
+  activity_sources?: { provider_training_load: number | null }[];
+  gym_activity_pairs?: { active: boolean; session_id: string }[];
+};
 
 function importedWorkoutQuery(owner: string) {
   return new URLSearchParams({
     user_id: 'eq.' + owner,
-    select: 'id,sport,local_date,started_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load)',
+    select: 'id,sport,local_date,started_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load),gym_activity_pairs(active,session_id)',
     'activity_sources.provider': 'eq.intervals_icu',
     'activity_sources.provider_deleted_at': 'is.null',
     dedupe_status: 'eq.distinct',
   });
 }
 
-function importedWorkout({ activity_sources, ...row }: HistoryRow): ImportedWorkout {
+function importedWorkout({ activity_sources, gym_activity_pairs, ...row }: HistoryRow): ImportedWorkout {
   const providerLoad = activity_sources?.[0]?.provider_training_load;
-  return providerLoad == null ? row : { ...row, providerLoad };
+  const pair = gym_activity_pairs?.find(item => item.active);
+  return { ...row, ...(providerLoad == null ? {} : { providerLoad }), ...(pair ? { pairedGymSessionId: pair.session_id } : {}) };
 }
 
 export async function readIntervalsHistory(db: Supabase, through: string | null, includeToday = false) {
@@ -276,7 +280,7 @@ export async function refreshIntervals(db: Supabase, client: IntervalsClient, th
 }
 
 type DetailCache = { activity_version: number; fetched_at: string; payload: ActivityDetail };
-export async function readIntervalsDetail(db: Supabase, client: IntervalsClient, id: unknown) {
+export async function readIntervalsDetail(db: Supabase, client: IntervalsClient | null, id: unknown) {
   if (typeof id !== 'string' || !uuid.test(id)) throw new ApiError(400, 'INVALID_ACTIVITY', 'Choose an imported workout.');
   const query = new URLSearchParams({
     user_id: 'eq.' + db.owner, id: 'eq.' + id,
@@ -293,6 +297,7 @@ export async function readIntervalsDetail(db: Supabase, client: IntervalsClient,
     return { activityId: id, detail: cached.payload };
   }
   try {
+    if (!client) throw new ApiError(503, 'INTERVALS_NOT_CONFIGURED', 'Connect Intervals.icu to load additional workout data.');
     const detail = await client.getActivityDetail(activity.activity_sources[0].source_id);
     // Existing rows are updated conditionally so a slow response cannot overwrite a newer activity version.
     await db.rpc('forth_cache_intervals_detail', { p_activity_id: id, p_version: activity.version, p_payload: detail }).catch(() => {});

@@ -100,8 +100,8 @@ function WorkoutDetail({ workout, state, reload }: { workout: TrainingEntry; sta
   </>;
 }
 
-export default function LatestWorkout({ entries, today, owner, historyReady, notice }: {
-  entries: TrainingEntry[]; today: string; owner: string | null; historyReady: boolean; notice: string;
+export default function LatestWorkout({ entries, today, owner, historyReady, notice, openGym }: {
+  entries: TrainingEntry[]; today: string; owner: string | null; historyReady: boolean; notice: string; openGym: (id: string) => void;
 }) {
   const archive = useOlderWorkoutHistory(owner, today);
   const workouts = useMemo(() => {
@@ -272,6 +272,10 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
   const openState = id ? state?.id === id ? state : { id, detail: detailCache.current.get(id) } : undefined;
   return <>
     {latest ? <GlassTile ref={origin} className="latest-workout-tile" aria-haspopup="dialog" onClick={() => {
+      if (latest.gym) {
+        openGym(latest.id);
+        return;
+      }
       previousScroll.current = window.scrollY;
       if (navigator.maxTouchPoints > 0) {
         const key = crypto.randomUUID();

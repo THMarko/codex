@@ -248,6 +248,8 @@ function validCounts(value: ImportCounts | undefined): value is ImportCounts {
 
 export type IntervalsStatus = {
   lastSyncAt: string | null; enabled: boolean; exportEnabled: boolean;
+  mode: 'oauth' | 'legacy' | null; canExport: boolean; oauthAvailable: boolean; legacyAvailable: boolean;
+  calendarPermissionAvailable: boolean;
   calendar: { pending: number; failed: number } | null;
 };
 

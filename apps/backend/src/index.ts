@@ -1,9 +1,10 @@
-import { IntervalsClient } from '../../../packages/intervals/src/index';
+import { callbackPath, changeIntervalsConnection, finishIntervalsConnection, intervalsCallbackPage, intervalsConnection } from './intervalsConnection';
+import { changeGymPair, pairRecentGymWorkouts, readGymPairReview } from './gymActivityPairs';
 import { accountProtocol, isDataKey, isRevision, isStrengthDataKey, syncBatchSize, syncBodyLimit, type SyncRecord } from '../../../packages/user-sync/src/contract';
 import { timeZoneName, type AccountPreferences } from '../../../packages/user-sync/src/workoutSession';
 import { readAccountPreferences, saveAccountPreferences } from './accountPreferences';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
-import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readIntervalsStatus, readOlderIntervalsWorkouts, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
+import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readOlderIntervalsWorkouts, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
@@ -103,6 +104,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       if (!grant) throw new ApiError(400, 'INVALID_PASSWORD_LINK', 'This password link has expired or was already used.');
       return json(status(grant.userId, grant), 200, sessionCookies(grant.tokens));
     }
+    if (path === callbackPath && request.method === 'GET') return intervalsCallbackPage();
     const identity = await auth.identity(request);
     if (!identity) throw new ApiError(401, 'SESSION_REQUIRED', 'Sign in to continue.');
     if (!supportedClient(identity.userId)) throw new ApiError(409, 'UPDATE_REQUIRED', 'Reload FORTH to open this account.');
@@ -111,6 +113,26 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again.');
     }
     const db = auth.database(identity);
+    const legacyIntervals = legacyOwner(db.owner) && !!env.INTERVALS_API_KEY;
+    let connectionRequest: ReturnType<typeof intervalsConnection> | undefined;
+    const connection = () => connectionRequest ??= intervalsConnection(db, env, url.origin, legacyIntervals, fetcher);
+    const afterResponse = (task: () => Promise<unknown>) => {
+      if (waitUntil) waitUntil(task().catch(() => {}));
+    };
+    if (path === callbackPath && request.method === 'POST') {
+      const result = await finishIntervalsConnection(db, env, url.origin, legacyIntervals, fetcher, await body(request));
+      return json({ result });
+    }
+    if (path === '/api/intervals/connection' && request.method === 'POST') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      return json(await changeIntervalsConnection(db, env, url.origin, legacyIntervals, fetcher, await body(request)));
+    }
+    if (path === '/api/strength/pairing') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (env.FORTH_STRENGTH_SYNC_ENABLED !== 'true') throw new ApiError(404, 'NOT_FOUND', 'This feature is unavailable.');
+      if (request.method === 'GET') return json(await readGymPairReview(db, url.searchParams.get('session')));
+      if (request.method === 'POST') return json(await changeGymPair(db, await body(request)));
+    }
     if (path === '/api/strength/rotation-review') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (env.FORTH_STRENGTH_SYNC_ENABLED !== 'true') throw new ApiError(404, 'NOT_FOUND', 'This feature is unavailable.');
@@ -176,6 +198,11 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
         if (request.method === 'GET') return json({ sessions: await readWorkoutSessions(db) });
         if (request.method === 'POST') {
           const result = await syncWorkoutSession(db, await body(request, programLimits.bytes));
+          if (result.status === 'applied' && result.session.status === 'completed' && result.session.gymWorkout
+            && (legacyIntervals || env.INTERVALS_OAUTH_CLIENT_ID)) {
+            const { startedAt } = result.session;
+            afterResponse(() => pairRecentGymWorkouts(db, startedAt, startedAt));
+          }
           return json(result, result.status === 'applied' ? 200 : 409);
         }
       }
@@ -193,18 +220,12 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
 
     const today = async () => new Intl.DateTimeFormat('sv-SE', { timeZone: (await preferences()).timeZone,
       year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    const intervals = () => {
-      if (!intervalsConfigured(db.owner)) throw new ApiError(503, 'INTERVALS_NOT_CONFIGURED', 'Intervals.icu is unavailable for this account.');
-      return new IntervalsClient({ apiKey: env.INTERVALS_API_KEY, fetch: fetcher });
-    };
-    const afterResponse = (task: () => Promise<void>) => {
-      if (waitUntil) waitUntil(task().catch(() => {}));
-    };
+    const intervals = async () => (await connection()).client();
     const refreshCalendar = async () => {
       const localDay = await today();
       await matchImportedWorkouts(db, localDay);
-      if (exportConfigured(db.owner)) {
-        await syncPlannedWorkouts(db, intervals(), localDay);
+      if ((legacyIntervals || env.INTERVALS_OAUTH_CLIENT_ID) && (await connection()).canExport) {
+        await syncPlannedWorkouts(db, await intervals(), localDay);
       }
     };
     if (path === '/api/intervals/history' && request.method === 'GET') {
@@ -217,20 +238,18 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     }
 
     if (path === '/api/intervals/status' && request.method === 'GET') {
-      const account = await readIntervalsStatus(db);
-      return json({ lastSyncAt: account?.last_sync_at ?? null,
-        enabled: intervalsConfigured(db.owner) && account?.state !== 'disabled',
-        exportEnabled: exportConfigured(db.owner) && account?.export_enabled === true,
-        calendar: account?.export_enabled && exportConfigured(db.owner)
-          ? await calendarSyncStatus(db) : null });
+      const { account, mode, canExport, legacyAvailable, oauthAvailable } = await connection();
+      return json({ lastSyncAt: account?.last_sync_at ?? null, enabled: mode !== null, mode, canExport,
+        legacyAvailable, oauthAvailable, calendarPermissionAvailable: env.INTERVALS_EXPORT_ENABLED === 'true',
+        exportEnabled: canExport && account?.export_enabled === true,
+        calendar: account?.export_enabled && canExport ? await calendarSyncStatus(db) : null });
     }
     if (path === '/api/intervals/calendar' && request.method === 'POST') {
-      if (env.INTERVALS_EXPORT_ENABLED !== 'true') throw new ApiError(403, 'EXPORT_DISABLED', 'Calendar sync is paused on the server.');
-      intervals();
+      if (!(await connection()).canExport) throw new ApiError(403, 'EXPORT_DISABLED', 'Calendar permission is unavailable.');
       const { enabled } = await body(request);
       if (typeof enabled !== 'boolean') throw new ApiError(400, 'INVALID_EXPORT_SETTING', 'Choose whether to sync approved workouts.');
       const exportEnabled = await db.rpc<boolean>('forth_set_intervals_export', { p_enabled: enabled });
-      if (exportEnabled) afterResponse(async () => syncPlannedWorkouts(db, intervals(), await today()));
+      if (exportEnabled) afterResponse(async () => syncPlannedWorkouts(db, await intervals(), await today()));
       return json({ exportEnabled });
     }
     if (path === '/api/workouts/feedback' && request.method === 'GET') {
@@ -240,20 +259,25 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       return json(await saveWorkoutFeedback(db,await body(request)));
     }
     if (path === '/api/intervals/detail' && request.method === 'POST') {
-      return json(await readIntervalsDetail(db, intervals(), (await body(request)).id));
+      const { id } = await body(request);
+      const access = await connection();
+      return json(await readIntervalsDetail(db, access.mode ? await access.client() : null, id));
     }
     if (path === '/api/intervals/refresh' && request.method === 'POST') {
-      const client = intervals();
+      const access = await connection();
+      if (!access.mode && access.account?.state === 'disabled') return json({ state: 'disabled', lastSyncAt: access.account.last_sync_at });
+      const client = await access.client();
       const input = await body(request);
       const localDay = await today();
       const result = await refreshIntervals(db, client, localDay, input.force === true);
       if (result.state === 'refreshed') {
+        if (env.FORTH_STRENGTH_SYNC_ENABLED === 'true') await pairRecentGymWorkouts(db).catch(() => {});
         afterResponse(async () => {
           await matchImportedWorkouts(db, localDay);
           await warmRecentIntervalsDetail(db, client, localDay);
         });
       }
-      if (exportConfigured(db.owner)) afterResponse(() => syncPlannedWorkouts(db, client, localDay));
+      if ((await connection()).canExport) afterResponse(() => syncPlannedWorkouts(db, client, localDay));
       return json(result);
     }
     if (path === '/api/plans/session' && request.method === 'POST') {
@@ -323,13 +347,19 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       return json(approved);
     }
     if (request.method === 'POST' && (path === '/api/intervals/sync' || path === '/api/intervals/export')) {
-      const client = intervals();
+      if (path.endsWith('/export') && env.INTERVALS_EXPORT_ENABLED !== 'true') throw new ApiError(403, 'EXPORT_DISABLED', 'Intervals.icu export is disabled.');
+      const client = await intervals();
       if (path === '/api/intervals/sync') {
-        const result = await importIntervals(db, client, await body(request));
+        const input = await body(request);
+        const result = await importIntervals(db, client, input);
+        if (env.FORTH_STRENGTH_SYNC_ENABLED === 'true' && typeof input.from === 'string' && typeof input.toExclusive === 'string') {
+          const { from, toExclusive } = input;
+          afterResponse(() => pairRecentGymWorkouts(db, from, toExclusive));
+        }
         afterResponse(refreshCalendar);
         return json(result);
       }
-      if (env.INTERVALS_EXPORT_ENABLED !== 'true') throw new ApiError(403, 'EXPORT_DISABLED', 'Intervals.icu export is disabled.');
+      if (!(await connection()).canExport) throw new ApiError(403, 'EXPORT_DISABLED', 'Intervals.icu calendar permission is unavailable.');
       return json(await exportIntervals(db, client, (await body(request)).revisionId));
     }
     throw new ApiError(404, 'NOT_FOUND', 'This FORTH endpoint does not exist.');

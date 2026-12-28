@@ -17,7 +17,7 @@ import {
 } from './api';
 import './account.css';
 
-type Pending = 'sign-in' | 'sign-out' | 'sync' | 'calendar' | 'recovery' | 'password' | 'invite' | 'preferences';
+type Pending = 'sign-in' | 'sign-out' | 'sync' | 'calendar' | 'connection' | 'recovery' | 'password' | 'invite' | 'preferences';
 const offlineSessionKey = 'forth.sync.v1.account';
 const offlineSessionLifetime = 7 * 86_400_000;
 
@@ -105,7 +105,12 @@ export type AccountArea = {
 export default function AccountGate({ children }: { children: (account: AccountArea, session: Session) => ReactNode }) {
   const [session, setSession] = useState<Session | null>(readOfflineSession);
   const [validated, setValidated] = useState(false);
-  const [integrationStatus, setIntegrationStatus] = useState<IntervalsStatus | null>(null);
+  const [integration, setIntegration] = useState<{ owner: string; status: IntervalsStatus } | null>(null);
+  const integrationStatus = integration && integration.owner === session?.userId ? integration.status : null;
+  const intervalsEnabled = integrationStatus?.enabled ?? !!session?.intervalsConfigured;
+  const [permissionWellness, setPermissionWellness] = useState(false);
+  const [permissionCalendar, setPermissionCalendar] = useState(false);
+  const [connectionNotice, setConnectionNotice] = useState('');
   const personalSync = useSyncStatus();
   const [online, setOnline] = useState(navigator.onLine);
   const [checking, setChecking] = useState(true);
@@ -123,7 +128,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
   const operation = useRef<Pending | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const statusRequest = useRef<AbortController | null>(null);
-  const provider = useIntervalsRefresh(validated && !showSetup && !!session?.intervalsConfigured, session?.userId ?? null);
+  const provider = useIntervalsRefresh(validated && !showSetup && intervalsEnabled, session?.userId ?? null);
   const lastProviderSync = [provider.lastSyncAt, integrationStatus?.lastSyncAt].reduce<string | null>((latest, candidate) =>
     candidate && (!latest || Date.parse(candidate) > Date.parse(latest)) ? candidate : latest, null);
   usePullToRefresh(!!session?.authenticated);
@@ -175,7 +180,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
       sessionRequest.current?.abort();
       setSession(signedOutSession);
       setValidated(false);
-      setIntegrationStatus(null);
+      setIntegration(null);
       setSynced(null);
       setChecking(false);
       setNotice('');
@@ -312,7 +317,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
     rememberSession(next);
     setSession(next);
     setValidated(next.authenticated);
-    setIntegrationStatus(null);
+    setIntegration(null);
     setSynced(null);
     if (next.authenticated) channel.current?.postMessage('signed-in');
   }
@@ -424,7 +429,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
       rememberSession(null);
       setSession(signedOutSession);
       setValidated(false);
-      setIntegrationStatus(null);
+      setIntegration(null);
       setSynced(null);
       setError(warning);
       channel.current?.postMessage('signed-out');
@@ -435,20 +440,56 @@ export default function AccountGate({ children }: { children: (account: AccountA
     const enabled = !integrationStatus?.exportEnabled;
     void perform('calendar', async () => {
       await workoutRequest('intervals/calendar', { enabled });
-      setIntegrationStatus(current => current ? { ...current, exportEnabled: enabled } : current);
+      setIntegration(current => current ? { ...current, status: { ...current.status, exportEnabled: enabled } } : current);
       loadIntegrationStatus();
     });
   }
 
   const loadIntegrationStatus = useCallback(() => {
-    if (!navigator.onLine || !session?.intervalsConfigured) return;
+    const owner = session?.userId;
+    if (!navigator.onLine || !validated || !owner) return;
     statusRequest.current?.abort();
     const check = new AbortController();
     statusRequest.current = check;
     void fetchIntervalsStatus(check.signal).then(value => {
-      if (!check.signal.aborted) setIntegrationStatus(value);
+      if (!check.signal.aborted) setIntegration({ owner, status: value });
     }).catch(() => {});
-  }, [session?.intervalsConfigured]);
+  }, [session?.userId, validated]);
+  useEffect(() => {
+    if (online) loadIntegrationStatus();
+  }, [online, loadIntegrationStatus]);
+  useEffect(() => {
+    const current = new URL(location.href);
+    if (!current.searchParams.has('intervals')) return;
+    const result = current.searchParams.get('intervals');
+    setConnectionNotice(result === 'connected' ? 'Intervals.icu connected.'
+      : result === 'declined' ? 'Connection cancelled.' : 'Intervals.icu could not be connected. Try again from FORTH.');
+    current.searchParams.delete('intervals');
+    history.replaceState(history.state, '', current);
+  }, []);
+
+  function changeConnection(action: 'connect' | 'pause' | 'resume') {
+    setConnectionNotice('');
+    void perform('connection', async () => {
+      const result = await workoutRequest<{ authorizeUrl?: string; revoked?: boolean }>('intervals/connection', {
+        action, wellness: permissionWellness, calendar: permissionCalendar,
+      });
+      if (result.authorizeUrl) {
+        const authorize = new URL(result.authorizeUrl);
+        if (authorize.origin !== 'https://intervals.icu' || authorize.pathname !== '/oauth/authorize') {
+          throw new Error('Invalid Intervals.icu authorization address.');
+        }
+        location.assign(authorize);
+        return;
+      }
+      setIntegration(current => current ? { ...current, status: { ...current.status, enabled: action === 'resume',
+        mode: action === 'resume' ? 'legacy' : null, canExport: false, exportEnabled: false, calendar: null } } : current);
+      setConnectionNotice(result.revoked === false
+        ? 'FORTH stopped syncing. You can also revoke access under Apps in Intervals.icu.'
+        : action === 'resume' ? 'Intervals.icu sync resumed.' : 'Intervals.icu sync stopped. Imported records are still available.');
+      loadIntegrationStatus();
+    });
+  }
 
   if (showSetup) {
     return <main className="account-entry">
@@ -520,14 +561,14 @@ export default function AccountGate({ children }: { children: (account: AccountA
         {(session.strengthSync || strengthSync.pending > 0) && <p role="status">
           Workout sync · {strengthSync.status}{strengthSync.pending > 0 ? ' · ' + strengthSync.pending + ' pending' : ''}
         </p>}
-        {session.intervalsConfigured && <p>
+        {(intervalsEnabled || integrationStatus?.legacyAvailable) && <p>
           {provider.refreshing ? 'Refreshing Intervals.icu…' :
             integrationStatus?.enabled === false ? 'Intervals.icu is paused.' :
             lastProviderSync ? 'Intervals.icu updated ' + new Date(lastProviderSync).toLocaleString()
               : 'Intervals.icu has no confirmed refresh yet.'}
         </p>}
         {provider.failure && <p role="alert">{provider.failure}</p>}
-        {session.exportConfigured && integrationStatus && <label className="cloud-plan-check">
+        {integrationStatus?.canExport && <label className="cloud-plan-check">
           <input type="checkbox" checked={integrationStatus.exportEnabled} disabled={!online || !!pending}
             onChange={changeCalendarSync} /> Sync approved workouts to Intervals.icu
         </label>}
@@ -538,8 +579,25 @@ export default function AccountGate({ children }: { children: (account: AccountA
       </section>
       <section aria-labelledby="intervals-title">
         <h3 id="intervals-title">Intervals.icu</h3>
-        <p>Import workout history and wellness records.</p>
-        {session?.intervalsConfigured ? <>
+                <p>Optional. Connect an Intervals.icu account to import wearable workouts. You can use FORTH without a connection.</p>
+        {connectionNotice && <p role="status">{connectionNotice}</p>}
+        {(!intervalsEnabled || integrationStatus?.mode === 'oauth') && integrationStatus?.oauthAvailable &&
+          <details><summary>{intervalsEnabled ? 'Reconnect or change permissions' : 'Set up connection'}</summary><div className="account-form">
+          <label className="cloud-plan-check"><input type="checkbox" checked={permissionWellness}
+            disabled={!online || !!pending} onChange={event => setPermissionWellness(event.target.checked)} /> Import wellness records</label>
+          {integrationStatus.calendarPermissionAvailable && <label className="cloud-plan-check"><input type="checkbox" checked={permissionCalendar}
+            disabled={!online || !!pending} onChange={event => setPermissionCalendar(event.target.checked)} /> Allow planned workout export</label>}
+          <button type="button" className="account-action" disabled={!online || !!pending} onClick={() => changeConnection('connect')}>
+            {intervalsEnabled ? 'Reauthorize Intervals.icu' : 'Connect Intervals.icu'}
+          </button>
+        </div></details>}
+        {!intervalsEnabled && integrationStatus?.legacyAvailable && <button type="button" className="account-action"
+          disabled={!online || !!pending} onClick={() => changeConnection('resume')}>Resume Intervals.icu sync</button>}
+        {intervalsEnabled && integrationStatus?.mode && <button type="button" className="account-action"
+          disabled={!online || !!pending} onClick={() => changeConnection('pause')}>
+          {integrationStatus.mode === 'legacy' ? 'Pause Intervals.icu sync' : 'Disconnect Intervals.icu'}
+        </button>}
+        {intervalsEnabled && <>
           <button className="account-action" type="button" disabled={!online || provider.refreshing || !!pending}
             onClick={() => void provider.refresh(true).then(loadIntegrationStatus)}>Refresh now</button>
           <details>
@@ -552,7 +610,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
               onChange={event => setRange(current => ({ ...current, to: event.target.value }))} disabled={!!pending} /></label>
           </div>
           <button type="submit" disabled={!online || !!pending}>{pending === 'sync' ? 'Syncing…' : 'Sync now'}</button>
-        </form></details></> : <p>Connection pending server setup.</p>}
+        </form></details></>}
         {synced && <dl className="sync-result" aria-live="polite">
           <ImportSummary label="Workouts" counts={synced.activities} />
           <ImportSummary label="Wellness" counts={synced.wellness} />
@@ -582,5 +640,5 @@ export default function AccountGate({ children }: { children: (account: AccountA
       {session?.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}
         onClick={logOut}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</button>}
     </>,
-  }, { ...session, timeZone: prefs?.timeZone });
+  }, { ...session, intervalsConfigured: intervalsEnabled, exportConfigured: integrationStatus?.canExport ?? session.exportConfigured, timeZone: prefs?.timeZone });
 }

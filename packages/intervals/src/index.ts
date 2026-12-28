@@ -94,21 +94,25 @@ function eventPath(id: number) {
   return 'athlete/0/events/' + id;
 }
 
-type ClientOptions = { apiKey?: string; fetch?: typeof fetch; timeoutMs?: number };
+type ClientOptions = { apiKey?: string; accessToken?: string; wellness?: boolean; fetch?: typeof fetch; timeoutMs?: number };
 
 export class IntervalsClient {
   #authorization: string;
   #fetch: typeof fetch;
   #timeoutMs: number;
+  #wellness: boolean;
 
-  constructor({ apiKey, fetch: fetcher = globalThis.fetch?.bind(globalThis), timeoutMs = 12_000 }: ClientOptions = {}) {
-    if (typeof window !== 'undefined' || typeof apiKey !== 'string' || !/^[!-~]{1,512}$/.test(apiKey)
+  constructor({ apiKey, accessToken, wellness = true, fetch: fetcher = globalThis.fetch?.bind(globalThis), timeoutMs = 12_000 }: ClientOptions = {}) {
+    const credential = accessToken ?? apiKey;
+    if (typeof window !== 'undefined' || typeof credential !== 'string' || !/^[!-~]{1,512}$/.test(credential)
+        || (accessToken !== undefined && apiKey !== undefined)
         || typeof fetcher !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) {
       throw new IntervalsError('CONFIGURATION');
     }
-    this.#authorization = `Basic ${btoa(`API_KEY:${apiKey}`)}`;
+    this.#authorization = accessToken ? `Bearer ${credential}` : `Basic ${btoa(`API_KEY:${credential}`)}`;
     this.#fetch = fetcher;
     this.#timeoutMs = timeoutMs;
+    this.#wellness = wellness;
   }
 
   async #json(path: string, query: URLSearchParams, method = 'GET', body?: string) {
@@ -213,6 +217,11 @@ export class IntervalsClient {
     await this.#json(eventPath(id), new URLSearchParams(), 'DELETE');
   }
 
+  async ownAthleteId(): Promise<string | null> {
+    const { value } = await this.#json('athlete/0', new URLSearchParams());
+    return value && typeof value === 'object' && 'id' in value && typeof value.id === 'string' ? value.id : null;
+  }
+
   async getActivities(range: DateRange) {
     const query = rangeQuery(range);
     query.set('fields', activityFields);
@@ -222,6 +231,7 @@ export class IntervalsClient {
 
   async getWellness(range: DateRange) {
     const query = rangeQuery(range);
+    if (!this.#wellness) return { ...normalizeWellness([], range), rateLimit: { limit: null, remaining: null, retryAfterSeconds: null } };
     query.set('fields', wellnessFields);
     const { rows, rateLimit } = await this.#rows('athlete/0/wellness', query);
     return { ...normalizeWellness(rows, range), rateLimit };
