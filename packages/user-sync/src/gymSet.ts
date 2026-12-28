@@ -1,3 +1,5 @@
+import { gymReplacement, gymSetKey, sameGymReplacement, type GymReplacement, type GymSlot } from './gymAdjustment';
+export { gymSetKey } from './gymAdjustment';
 import type { PlannedExercise, PlannedSets, ProgramDay, ProgramMeasurement } from './strengthProgram';
 
 export type GymSet = {
@@ -8,33 +10,31 @@ export type GymSet = {
   loadKg?: number;
   recordedAt: string;
   extra?: true;
+  replacement?: GymReplacement;
 };
-export type GymSetTarget = { exercise: PlannedExercise; group: PlannedSets; number: number; extra?: true };
+export type GymSetTarget = { exercise: PlannedExercise; group: PlannedSets; number: number; extra?: true; replacement?: GymReplacement };
 export type GymExerciseCompletion = { exerciseId: string; completed: boolean };
 export const maxGymSets = 8640;
 const maxExtraSetsPerGroup = 30;
-
-export function gymSetKey(set: Pick<GymSet, 'exerciseId' | 'groupId' | 'number'>) {
-  return `${set.exerciseId}/${set.groupId}/${set.number}`;
-}
 
 export function updateGymSets(current: readonly GymSet[], actual: GymSet, correct = false): GymSet[] | null {
   const key = gymSetKey(actual);
   const previous = current.find(set => gymSetKey(set) === key);
   if (!correct) return previous ? null : [...current, actual];
-  if (!previous || previous.recordedAt !== actual.recordedAt || !!previous.extra !== !!actual.extra) return null;
+  if (!previous || previous.recordedAt !== actual.recordedAt || !!previous.extra !== !!actual.extra
+    || !sameGymReplacement(previous.replacement, actual.replacement)) return null;
   return current.map(set => gymSetKey(set) === key ? actual : set);
 }
 
-export function previousGymSet(actual: readonly GymSet[], exerciseId: string) {
+export function previousGymSet(actual: readonly GymSet[], exerciseId: string, replacement?: GymReplacement) {
   for (let index = actual.length - 1; index >= 0; index--) {
-    if (actual[index].exerciseId === exerciseId) return actual[index];
+    if (actual[index].exerciseId === exerciseId && sameGymReplacement(actual[index].replacement, replacement)) return actual[index];
   }
   return undefined;
 }
 
-export function nextGymSet(day: ProgramDay, actual: readonly GymSet[]): GymSetTarget | null {
-  const completed = new Set(actual.filter(set => !set.extra).map(gymSetKey));
+export function nextGymSet(day: ProgramDay, actual: readonly GymSet[], skipped: readonly GymSlot[] = []): GymSetTarget | null {
+  const completed = new Set([...actual.filter(set => !set.extra), ...skipped].map(gymSetKey));
   for (const exercise of day.exercises) {
     for (const group of exercise.sets) {
       for (let number = 1; number <= group.count; number++) {
@@ -81,16 +81,18 @@ export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymS
   const item = value as GymSet;
   const exercise = day.exercises.find(entry => entry.id === item.exerciseId);
   const group = exercise?.sets.find(entry => entry.id === item.groupId);
+  const replacement = gymReplacement(item.replacement);
+  const measurement = replacement?.measurement ?? exercise?.measurement;
   const time = typeof item.recordedAt === 'string' ? Date.parse(item.recordedAt) : NaN;
-  if (!exercise || !group || !Number.isInteger(item.number) ||
+  if (!exercise || !group || !measurement || (item.replacement !== undefined && (!replacement || replacement.exerciseId === exercise.exerciseId)) || !Number.isInteger(item.number) ||
     (item.extra === true ? item.number <= group.count || item.number > group.count + maxExtraSetsPerGroup
       : item.extra !== undefined || item.number < 1 || item.number > group.count) ||
-    !Number.isInteger(item.value) || item.value < 1 || item.value > gymSetMetric(exercise.measurement).max ||
+    !Number.isInteger(item.value) || item.value < 1 || item.value > gymSetMetric(measurement).max ||
     typeof item.recordedAt !== 'string' || !Number.isFinite(time) || new Date(time).toISOString() !== item.recordedAt ||
     item.recordedAt < startedAt ||
-    (item.loadKg !== undefined && (!gymSetLoad(exercise.measurement) || typeof item.loadKg !== 'number'
+    (item.loadKg !== undefined && (!gymSetLoad(measurement) || typeof item.loadKg !== 'number'
       || !Number.isFinite(item.loadKg) || item.loadKg < 0 || item.loadKg > 2000))) return null;
   return { exerciseId: item.exerciseId, groupId: item.groupId, number: item.number, value: item.value,
     ...(item.loadKg === undefined ? {} : { loadKg: item.loadKg }), recordedAt: item.recordedAt,
-    ...(item.extra ? { extra: true } : {}) };
+    ...(item.extra ? { extra: true } : {}), ...(replacement ? { replacement } : {}) };
 }

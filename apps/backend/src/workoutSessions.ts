@@ -11,6 +11,7 @@ type SessionRow = {
   gym_sets?: unknown;
   gym_completed?: unknown;
   gym_finish?: unknown;
+  gym_adjustments?: unknown;
 };
 type MutationResponse =
   | { status: 'applied'; session: SessionRow }
@@ -24,13 +25,14 @@ function sessionSnapshot(row: SessionRow, owner: string): WorkoutSession {
     finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
     timeZone: row.time_zone, title: row.title, notes: row.notes, gymWorkout: row.gym_workout ?? undefined,
     gymSets: row.gym_sets ?? undefined, gymCompleted: row.gym_completed ?? undefined, gymFinish: row.gym_finish ?? undefined,
+    gymAdjustments: row.gym_adjustments ?? undefined,
   });
   if (!draft) throw new ApiError(502, 'INVALID_WORKOUT_RESPONSE', 'FORTH received an invalid workout response.');
   return { ...draft, revision: row.revision, localDate: row.local_date };
 }
 
 export async function readWorkoutSessions(db: Supabase) {
-  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed,gym_finish';
+  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed,gym_finish,gym_adjustments';
   const [active, recent] = await Promise.all([
     db.data<SessionRow[]>(base + '&status=eq.active&limit=1'),
     db.data<SessionRow[]>(base + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
@@ -42,8 +44,8 @@ export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<
   const operation = workoutOperation(input);
   if (!operation) throw new ApiError(400, 'INVALID_WORKOUT_OPERATION', 'This workout edit is invalid.');
   const { draft } = operation;
-  const actualSet = operation.correctSet ? { ...operation.actualSet, correction: true } : operation.actualSet;
-  const rpc = operation.exerciseCompletion ? 'forth_apply_gym_exercise_completion' : operation.actualSet ? 'forth_apply_gym_set'
+  const actualSet = operation.adjustment ? { adjustment: operation.adjustment } : operation.correctSet ? { ...operation.actualSet, correction: true } : operation.actualSet;
+  const rpc = operation.exerciseCompletion ? 'forth_apply_gym_exercise_completion' : actualSet ? 'forth_apply_gym_set'
     : draft.gymWorkout ? 'forth_apply_gym_workout' : 'forth_apply_workout_session';
   const result = await db.rpc<MutationResponse>(rpc, {
     p_operation_id: operation.id, p_device_id: operation.deviceId, p_base_revision: operation.baseRevision,

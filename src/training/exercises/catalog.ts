@@ -1,3 +1,5 @@
+import { programMeasurement, type ProgramMeasurement } from '../../../packages/user-sync/src/strengthProgram';
+
 export type Exercise = {
   id: string;
   name: string;
@@ -10,6 +12,13 @@ export type Exercise = {
   effort: string;
   instructions: string[];
 };
+
+export function exerciseMeasurement(exercise: Exercise): ProgramMeasurement {
+  const stored = 'measurement' in exercise ? exercise.measurement : undefined;
+  if (programMeasurement(stored)) return stored;
+  if (exercise.type === 'Mobility') return 'Duration';
+  return ['Barbell', 'Dumbbell', 'Kettlebell', 'Cable', 'Machine', 'EZ Curl Bar'].includes(exercise.equipment) ? 'Weight + reps' : 'Reps';
+}
 
 export type ExerciseCatalog = {
   metadata: { version: string; source: string; license: string };

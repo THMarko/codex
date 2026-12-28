@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { completedGymExercises, extraGymSetTargets, gymSet, gymSetKey, gymSetLoad, gymSetMetric, nextGymSet, previousGymSet, updateGymSets,
   type GymExerciseCompletion, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
-import type { StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
+import { applyGymAdjustment, type GymAdjustment, type GymReplacement } from '../../../packages/user-sync/src/gymAdjustment';
+import { programMeasurements, type PlannedExercise, type ProgramMeasurement, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 import { timeZoneName, type GymWorkoutChange, type WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 import { WorkoutStore, workoutQueueChanged } from '../../sync/workoutStore';
-import { readStrengthWorkspace } from '../exercises/strengthWorkspace';
+import { exerciseMeasurement, indexExercises, searchExercises, type Exercise } from '../exercises/catalog';
+import ExerciseMuscleMap from '../exercises/ExerciseMuscleMap';
+import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
+import { readStrengthWorkspace, useStrengthWorkspace } from '../exercises/strengthWorkspace';
 import { GymRestTimer, useGymRestTimer } from './GymRestTimer';
 import './gym-workout.css';
 
@@ -123,7 +127,16 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     void save({ ...draft, gymCompleted }, revision, onSaved, { exerciseCompletion });
   }
 
-  return { active, lastFinished, finishReview, ready, saving, error, review, start, discard, finish, record, correct, completeExercise };
+  function adjust(workout: LocalWorkout, adjustment: GymAdjustment, onSaved?: () => void) {
+    const { draft, revision } = workout;
+    if (!draft.gymWorkout) return;
+    const gymAdjustments = applyGymAdjustment(draft.gymWorkout.day, draft.gymAdjustments, adjustment,
+      draft.gymSets ?? [], draft.gymCompleted ?? []);
+    if (!gymAdjustments) { setError('This workout changed. Reopen it before saving.'); return; }
+    void save({ ...draft, gymAdjustments }, revision, onSaved, { adjustment });
+  }
+
+  return { active, lastFinished, finishReview, ready, saving, error, review, start, discard, finish, record, correct, completeExercise, adjust };
 }
 
 export function gymFinishMessage(draft: WorkoutDraft, review: boolean) {
@@ -145,23 +158,25 @@ function SetInput({ target, session, saving, record, original, cancel }: {
   const [load, setLoad] = useState(() => original?.loadKg?.toString() ?? '');
   const [showAddedWeight, setShowAddedWeight] = useState(original?.loadKg !== undefined);
   const [invalid, setInvalid] = useState(false);
-  const { exercise, group, number } = target;
-  const metric = gymSetMetric(exercise.measurement);
-  const loadLabel = gymSetLoad(exercise.measurement);
-  const optionalAddedWeight = exercise.measurement === 'Reps';
-  const previous = original ? undefined : previousGymSet(session.draft.gymSets ?? [], exercise.id);
+  const { exercise, group, number, replacement } = target;
+  const measurement = replacement?.measurement ?? exercise.measurement;
+  const metric = gymSetMetric(measurement);
+  const loadLabel = gymSetLoad(measurement);
+  const optionalAddedWeight = measurement === 'Reps';
+  const previous = original ? undefined : previousGymSet(session.draft.gymSets ?? [], exercise.id, replacement);
   return <form className="card gym-set-input" aria-label={original ? 'Edit recorded set' : 'Record set'} onSubmit={event => {
     event.preventDefault();
     if (saving || !session.draft.gymWorkout) return;
-    const actual = gymSet(session.draft.gymWorkout.day, { exerciseId: exercise.id, groupId: group.id, number, extra: target.extra,
+    const actual = gymSet(session.draft.gymWorkout.day, { exerciseId: exercise.id, groupId: group.id, number, extra: target.extra, replacement,
       value: value.trim() ? Number(value) : NaN, loadKg: load.trim() ? Number(load) : undefined,
       recordedAt: original?.recordedAt ?? new Date(Math.max(Date.now(), Date.parse(session.draft.startedAt))).toISOString() }, session.draft.startedAt);
     if (actual) { setInvalid(false); record(session, actual); }
     else setInvalid(true);
   }}>
-    <h2>{exercise.name}</h2>
+    <h2>{replacement?.name ?? exercise.name}</h2>
+    {replacement && <p>In place of {exercise.name}</p>}
     <p>{group.type} · {target.extra ? `Extra set ${number - group.count}` : `Set ${number} of ${group.count}`}</p>
-    {!target.extra && <p>Target · {group.minimum}{group.maximum && group.maximum !== group.minimum ? `–${group.maximum}` : ''} {metric.unit}
+    {!target.extra && !replacement && <p>Target · {group.minimum}{group.maximum && group.maximum !== group.minimum ? `–${group.maximum}` : ''} {metric.unit}
       {group.loadKg === undefined ? '' : ` · ${group.loadKg} kg${exercise.measurement === 'Assistance + reps' ? ' assistance' : ''}`}</p>}
     <div className="gym-set-fields">
       <label>{metric.label}<input type="number" inputMode="numeric" required min="1" max={metric.max} value={value}
@@ -202,13 +217,59 @@ function ExtraSetInput({ choices, preferredExercise, planned, session, workout, 
     {choices.length > 1 && <label>Exercise and set group<select aria-label="Exercise and set group" value={targetKey(choice)}
       disabled={workout.saving} onChange={event => setSelected(event.target.value)}>
       {choices.map(item => <option value={targetKey(item)} key={targetKey(item)}>
-        {item.exercise.name} · {item.group.type}{item.exercise.sets.length > 1 ? ` · Group ${item.exercise.sets.indexOf(item.group) + 1}` : ''}
+        {item.replacement?.name ?? item.exercise.name} · {item.group.type}{item.exercise.sets.length > 1 ? ` · Group ${item.exercise.sets.indexOf(item.group) + 1}` : ''}
       </option>)}
     </select></label>}
-    <SetInput key={targetKey(choice)} target={choice} session={session} saving={workout.saving}
+    <SetInput key={targetKey(choice) + '/' + JSON.stringify(choice.replacement ?? null)} target={choice} session={session} saving={workout.saving}
       record={(item, actual) => workout.record(item, actual, () => { afterSet(choice.group.restSeconds ?? 0); close(); })} />
     <button type="button" className="goal-add" disabled={workout.saving} onClick={close}>Cancel extra set</button>
   </div>;
+}
+
+function ExerciseSwap({ exercise, replacement, saving, close, save }: {
+  exercise: PlannedExercise; replacement?: GymReplacement; saving: boolean;
+  close: () => void; save: (replacement: GymReplacement | null) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [chosen, setChosen] = useState<Exercise | null>(null);
+  const [measurement, setMeasurement] = useState<ProgramMeasurement>('Reps');
+  const [limit, setLimit] = useState(8);
+  const { catalog, failed, retry } = useExerciseCatalog(true);
+  const { exercises } = useStrengthWorkspace();
+  const index = useMemo(() => indexExercises([...(catalog?.exercises ?? []), ...exercises.filter(item => !item.archived)]),
+    [catalog, exercises]);
+  const hits = query.trim() ? searchExercises(index, { query, muscle: '', equipment: '', type: '' })
+    .filter(item => item.id !== exercise.exerciseId && item.id !== replacement?.exerciseId) : [];
+
+  return <section className="card gym-swap" aria-label="Swap exercise">
+    <h2>Swap exercise</h2>
+    <label>Find a replacement<input type="search" value={query} onChange={event => {
+      setQuery(event.currentTarget.value); setChosen(null); setLimit(8);
+    }} /></label>
+    {!catalog && !failed && <p role="status">Loading exercise library…</p>}
+    {failed && <p>Exercise library unavailable. <button className="goal-add" type="button" onClick={retry}>Retry</button></p>}
+    {query.trim() && !chosen && <>
+      {hits.length ? <ul>{hits.slice(0, limit).map(item => <li key={item.id}>
+        <button className="goal-add" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
+          {item.name} · {item.equipment}
+        </button>
+      </li>)}</ul> : (catalog || failed) && <p>No matching exercises.</p>}
+      {hits.length > limit && <button className="goal-add" type="button" onClick={() => setLimit(limit + 8)}>Show more</button>}
+    </>}
+    {chosen && <>
+      <p>{chosen.name} · {chosen.equipment}</p>
+      <ExerciseMuscleMap primary={chosen.primaryMuscles} secondary={chosen.secondaryMuscles} />
+      <label>Measurement<select value={measurement} onChange={event => setMeasurement(event.currentTarget.value as ProgramMeasurement)}>
+        {programMeasurements.map(option => <option key={option}>{option}</option>)}
+      </select></label>
+    </>}
+    <div className="strength-actions">
+      {chosen && <button className="goal-add" type="button" disabled={saving}
+        onClick={() => save({ exerciseId: chosen.id, name: chosen.name, equipment: chosen.equipment, measurement })}>Use this exercise</button>}
+      {replacement && <button className="goal-add" type="button" disabled={saving} onClick={() => save(null)}>Use original exercise</button>}
+      <button className="goal-add" type="button" disabled={saving} onClick={close}>Cancel swap</button>
+    </div>
+  </section>;
 }
 
 export function GymWorkoutView({ workout, owner, leave }: {
@@ -218,24 +279,35 @@ export function GymWorkoutView({ workout, owner, leave }: {
   const [confirm, setConfirm] = useState<'finish' | 'discard' | null>(null);
   const [extraSession, setExtraSession] = useState<string | null>(null);
   const [editingSet, setEditingSet] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState<string | null>(null);
   const session = workout.active.find(item => item.draft.id === chosen) ?? workout.active[0];
   const restTimer = useGymRestTimer(owner, session?.draft.id);
   const snapshot = session?.draft.gymWorkout;
   const actual = session?.draft.gymSets ?? [];
   const completed = new Set(session?.draft.gymCompleted ?? []);
   const current = snapshot?.day.exercises.find(exercise => !completed.has(exercise.id));
-  const target = snapshot && current && nextGymSet({ ...snapshot.day, exercises: [current] }, actual);
+  const adjustments = session?.draft.gymAdjustments;
+  const skipped = adjustments?.skipped ?? [];
+  const replacement = current ? adjustments?.swaps[current.id] : undefined;
+  const plannedTarget = snapshot && current && nextGymSet({ ...snapshot.day, exercises: [current] }, actual, skipped);
+  const target = plannedTarget && { ...plannedTarget, replacement };
+  const swapKey = session && current ? session.draft.id + '/' + current.id : null;
+  const showSwap = swapKey !== null && swapping === swapKey;
   const lastActual = actual[actual.length - 1];
   const previousGroup = snapshot?.day.exercises.find(exercise => exercise.id === lastActual?.exerciseId)
     ?.sets.find(group => group.id === lastActual?.groupId);
-  const extras = snapshot ? extraGymSetTargets(snapshot.day, actual).filter(item => !completed.has(item.exercise.id)) : [];
+  const extras = snapshot ? extraGymSetTargets(snapshot.day, actual).filter(item => !completed.has(item.exercise.id))
+    .map(item => ({ ...item, replacement: adjustments?.swaps[item.exercise.id] })) : [];
   const addingExtra = session !== undefined && extraSession === session.draft.id && extras.length > 0;
   function completionControl(exercise: { id: string; name: string }) {
     return <label className="gym-exercise-complete">
       <input type="checkbox" checked={completed.has(exercise.id)} disabled={workout.saving}
         aria-label={`Exercise complete · ${exercise.name}`}
         onChange={event => {
-          if (session) workout.completeExercise(session, { exerciseId: exercise.id, completed: event.currentTarget.checked }, () => setExtraSession(null));
+          if (session) workout.completeExercise(session, { exerciseId: exercise.id, completed: event.currentTarget.checked }, () => {
+            setExtraSession(null);
+            setSwapping(null);
+          });
         }} />
       Exercise complete
     </label>;
@@ -247,44 +319,67 @@ export function GymWorkoutView({ workout, owner, leave }: {
     {!workout.ready && !workout.error && <p role="status">Opening the workout on this device…</p>}
     {workout.ready && !session && <p>No active workout. Open a strength program in Training to start.</p>}
     {workout.active.length > 1 && <label>Active workout<select value={session?.draft.id} onChange={event => {
-      setChosen(event.target.value); setConfirm(null); setExtraSession(null); setEditingSet(null);
+      setChosen(event.target.value); setConfirm(null); setExtraSession(null); setEditingSet(null); setSwapping(null);
     }}>{workout.active.map(item => <option key={item.draft.id} value={item.draft.id}>
       {item.draft.title} · {new Date(item.draft.startedAt).toLocaleString()}
     </option>)}</select></label>}
     {workout.review && <p role="status">These workouts need sync review. The local workout is still available on this device.</p>}
     {snapshot && <>
       <p>{snapshot.programName} · Version {snapshot.programRevision}{snapshot.gym ? ` · ${snapshot.gym.name}` : ''}</p>
-      {session && target && <div hidden={addingExtra}>
-        <SetInput key={session.draft.id + '/' + targetKey(target)} target={target} session={session}
+      {session && target && <div hidden={addingExtra || showSwap}>
+        <SetInput key={session.draft.id + '/' + targetKey(target) + '/' + JSON.stringify(replacement ?? null)} target={target} session={session}
           saving={workout.saving} record={(item, set) => workout.record(item, set, () => restTimer.afterSet(target.group.restSeconds ?? 0))} />
       </div>}
-      {!target && current && <p role="status">Planned sets recorded for {current.name}.</p>}
+      {!target && current && <p role="status">No planned sets left for {replacement?.name ?? current.name}.</p>}
       {!current && <p role="status">All exercises marked complete.</p>}
       {session && current && <div className="gym-set-actions">
-        {completionControl(current)}
-        {extras.length > 0 && !addingExtra && <button className="goal-add" type="button" disabled={workout.saving}
+        {completionControl(replacement ? { id: current.id, name: replacement.name } : current)}
+        {target && !addingExtra && !showSwap && <button className="goal-add" type="button" disabled={workout.saving}
+          onClick={() => workout.adjust(session, { kind: 'skip', slot: { exerciseId: target.exercise.id,
+            groupId: target.group.id, number: target.number } })}>Skip set</button>}
+        {!addingExtra && !showSwap && <button className="goal-add" type="button" disabled={workout.saving}
+          onClick={() => { setSwapping(swapKey); setEditingSet(null); }}>Swap exercise</button>}
+        {extras.length > 0 && !addingExtra && !showSwap && <button className="goal-add" type="button" disabled={workout.saving}
           onClick={() => setExtraSession(session.draft.id)}>Add extra set</button>}
       </div>}
+      {session && current && showSwap && <ExerciseSwap key={swapKey} exercise={current} replacement={replacement}
+        saving={workout.saving} close={() => setSwapping(null)}
+        save={next => workout.adjust(session, { kind: 'swap', exerciseId: current.id, replacement: next }, () => setSwapping(null))} />}
       {session && addingExtra && <ExtraSetInput choices={extras} preferredExercise={current?.id}
         planned={target} session={session} workout={workout} close={() => setExtraSession(null)} afterSet={restTimer.afterSet} />}
       {session && <GymRestTimer key={session.draft.id} clock={restTimer}
         prescribedSeconds={previousGroup?.restSeconds ?? target?.group.restSeconds ?? 60} />}
+      {session && skipped.length > 0 && <details className="gym-recorded">
+        <summary>Skipped sets ({skipped.length})</summary>
+        <ol>{skipped.map(slot => {
+          const exercise = snapshot.day.exercises.find(item => item.id === slot.exerciseId)!;
+          const group = exercise.sets.find(item => item.id === slot.groupId)!;
+          const label = exercise.name + ' · ' + group.type + ' · Set ' + slot.number;
+          return <li key={gymSetKey(slot)} className="gym-recorded-row">
+            <span>{label}</span>
+            {!completed.has(exercise.id) && <button type="button" className="goal-add" disabled={workout.saving}
+              aria-label={'Restore ' + label} onClick={() => workout.adjust(session, { kind: 'restore', slot })}>Restore</button>}
+          </li>;
+        })}</ol>
+      </details>}
       {session && actual.length > 0 && <details className="gym-recorded">
         <summary>Recorded sets ({actual.length})</summary>
         <ol>{actual.map(set => {
           const exercise = snapshot.day.exercises.find(entry => entry.id === set.exerciseId)!;
           const group = exercise.sets.find(entry => entry.id === set.groupId)!;
           const key = session.draft.id + '/' + gymSetKey(set);
+          const name = set.replacement?.name ?? exercise.name;
+          const measurement = set.replacement?.measurement ?? exercise.measurement;
           const label = set.extra ? `Extra set ${set.number - group.count}` : `Set ${set.number}`;
           return <li key={key}>
             <div className="gym-recorded-row">
-              <span>{exercise.name} · {group.type} · {label}{' · '}{set.value} {gymSetMetric(exercise.measurement).unit}
-                {set.loadKg === undefined ? '' : ` · ${set.loadKg} kg${exercise.measurement === 'Assistance + reps' ? ' assistance'
-                  : exercise.measurement === 'Reps' ? ' added' : ''}`}</span>
+              <span>{name} · {group.type} · {label}{' · '}{set.value} {gymSetMetric(measurement).unit}
+                {set.loadKg === undefined ? '' : ` · ${set.loadKg} kg${measurement === 'Assistance + reps' ? ' assistance'
+                  : measurement === 'Reps' ? ' added' : ''}`}</span>
               {editingSet !== key && <button type="button" className="goal-add" disabled={workout.saving}
-                aria-label={`Edit ${exercise.name} · ${group.type} · ${label}`} onClick={() => { setExtraSession(null); setEditingSet(key); }}>Edit</button>}
+                aria-label={`Edit ${name} · ${group.type} · ${label}`} onClick={() => { setExtraSession(null); setEditingSet(key); }}>Edit</button>}
             </div>
-            {editingSet === key && <SetInput target={{ exercise, group, number: set.number, extra: set.extra }}
+            {editingSet === key && <SetInput target={{ exercise, group, number: set.number, extra: set.extra, replacement: set.replacement }}
               session={session} original={set} saving={workout.saving} cancel={() => setEditingSet(null)}
               record={(item, corrected) => workout.correct(item, corrected, () => setEditingSet(null))} />}
           </li>;
@@ -294,6 +389,7 @@ export function GymWorkoutView({ workout, owner, leave }: {
         {snapshot.day.exercises.map(exercise => <li className="card" key={exercise.id}>
           <h2>{exercise.name}</h2>
           <p>{exercise.equipment} · {exercise.priority}</p>
+          {adjustments?.swaps[exercise.id] && <p>Swapped for {adjustments.swaps[exercise.id].name}</p>}
           {exercise.id !== current?.id && completionControl(exercise)}
           <ul>{exercise.sets.map(group => <li key={group.id}>
             {group.type} · {group.count} × {group.minimum}{group.maximum && group.maximum !== group.minimum ? `–${group.maximum}` : ''}

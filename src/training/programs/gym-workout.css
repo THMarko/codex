@@ -32,3 +32,10 @@
 .gym-rest-timer .strength-actions label { display: grid; gap: 4px; max-inline-size: 110px; }
 .gym-rest-timer input[type=number] { inline-size: 100%; min-block-size: 44px; border: 1px solid var(--line);
   border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }
+
+.gym-swap { display: grid; gap: 10px; margin-block: 12px; }
+.gym-swap :is(h2, p, ul) { margin: 0; }
+.gym-swap ul { display: grid; gap: 6px; list-style: none; padding: 0; }
+.gym-swap label { display: grid; gap: 4px; }
+.gym-swap :is(input, select) { min-inline-size: 0; min-block-size: 44px; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }

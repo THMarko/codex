@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { programLimits, programMeasurement, programMeasurements, programPriorities, programSetTypes,
+import { programLimits, programMeasurements, programPriorities, programSetTypes,
   type PlannedExercise, type PlannedSets, type ProgramDay, type ProgramDraft, type ProgramMeasurement } from '../../../packages/user-sync/src/strengthProgram';
-import { indexExercises, searchExercises, type Exercise } from '../exercises/catalog';
+import { exerciseMeasurement, indexExercises, searchExercises, type Exercise } from '../exercises/catalog';
 import { useStrengthWorkspace } from '../exercises/strengthWorkspace';
 import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 
@@ -65,9 +65,7 @@ export function ProgramEditor({ draft, update, save, busy }: {
   }
   function addExercise(exercise: Exercise) {
     if (!day || day.exercises.length >= programLimits.exercises) return;
-    const stored = 'measurement' in exercise ? exercise.measurement : undefined;
-    const measurement = programMeasurement(stored) ? stored : exercise.type === 'Mobility' ? 'Duration'
-      : ['Barbell', 'Dumbbell', 'Kettlebell', 'Cable', 'Machine', 'EZ Curl Bar'].includes(exercise.equipment) ? 'Weight + reps' : 'Reps';
+    const measurement = exerciseMeasurement(exercise);
     updateDay({ ...day, exercises: [...day.exercises, { id: crypto.randomUUID(), exerciseId: exercise.id,
       name: exercise.name, equipment: exercise.equipment, priority: 'Primary', measurement, sets: [newSets(measurement)] }] });
     search('');

@@ -20,11 +20,11 @@ export async function syncWorkoutQueue(store: WorkoutStore, transport: WorkoutTr
       continue;
     }
 
-    const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion, correctSet } = operation;
+    const { id, deviceId, baseRevision, draft, actualSet, exerciseCompletion, correctSet, adjustment } = operation;
     attempted += 1;
     try {
       const result = await transport.push({ id, deviceId, baseRevision, draft, ...(actualSet ? { actualSet } : {}),
-        ...(correctSet ? { correctSet: true } : {}),
+        ...(correctSet ? { correctSet: true } : {}), ...(adjustment ? { adjustment } : {}),
         ...(exerciseCompletion ? { exerciseCompletion } : {}) }, signal);
       signal.throwIfAborted();
       if (result.status === 'review') {
