@@ -32,7 +32,7 @@ function simpleWorkingSets(workout: WorkoutDraft, target: GymSetTarget) {
   });
 }
 
-export function strengthWorkoutDay(workout: WorkoutDraft, timeZone = workout.timeZone) {
+export function strengthWorkoutDay(workout: Pick<WorkoutDraft, 'startedAt' | 'timeZone'>, timeZone = workout.timeZone) {
   return new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
     .format(new Date(workout.startedAt));
 }
@@ -56,12 +56,15 @@ export function comparableStrengthSets(current: WorkoutDraft, target: GymSetTarg
   return [...byDay.values()];
 }
 
-function recoveryForSet(workout: WorkoutDraft, cutoff: string) {
+export function gymReportedFatigue(workout: WorkoutDraft) {
   const checkIn = workout.gymWorkout?.checkIn;
-  const tired = !!checkIn && ((checkIn.energy ?? 5) <= 2 || (checkIn.soreness ?? 0) >= 4 || (checkIn.fatigue ?? 0) >= 4);
+  return !!checkIn && ((checkIn.energy ?? 5) <= 2 || (checkIn.soreness ?? 0) >= 4 || (checkIn.fatigue ?? 0) >= 4);
+}
+
+function recoveryForSet(workout: WorkoutDraft, cutoff: string) {
   const day = strengthWorkoutDay(workout);
   return evaluateRecovery({ localToday: day, cutoff, coverageComplete: false,
-    observations: tired ? [{ day, knownAt: workout.startedAt, measuredAt: workout.startedAt, selfReport: 'TIRED' }] : [] });
+    observations: gymReportedFatigue(workout) ? [{ day, knownAt: workout.startedAt, measuredAt: workout.startedAt, selfReport: 'TIRED' }] : [] });
 }
 
 type StrengthAdvice = {

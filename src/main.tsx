@@ -29,6 +29,7 @@ import { GymStart } from './training/programs/GymStart';
 import { GymTemplateManager } from './training/programs/GymTemplateManager';
 import { ShareGymWorkout } from './training/programs/GymWorkoutSharing';
 import { GymWorkoutHistory } from './training/programs/GymWorkoutHistory';
+import { StrengthTrendReviews } from './training/programs/StrengthTrendReviews';
 import { GymWorkoutView, gymFinishMessage, useGymWorkout } from './training/programs/GymWorkout';
 import { readEntries, readEntry, removeEntry, writeEntry } from './trainingJournal';
 import DailyHabits from './DailyHabits';
@@ -517,6 +518,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       }} />}
       {view === 'Progress' && <TrainingVolume week={week} day={day} entries={weekly}
         onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
+      {view === 'Progress' && <StrengthTrendReviews workout={gymWorkout} timeZone={session.timeZone ?? 'UTC'}
+        onInspect={id => setDetailsId('gym/' + id)} />}
       {view === 'Progress' && <section id="habit-consistency" tabIndex={-1} className="card habit-progress-card">
         <h2>Habit consistency</h2>
         <HabitProgress week={week} day={day} today={today} onChoose={choose} />

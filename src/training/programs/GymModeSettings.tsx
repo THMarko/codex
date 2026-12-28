@@ -11,6 +11,8 @@ export type GymModeSettings = {
   previousPerformance: boolean;
   smartSets: boolean;
   liveAdjustments: boolean;
+  progressiveOverload: boolean;
+  deload: boolean;
   sound: boolean;
   haptics: boolean;
   keepAwake: boolean;
@@ -19,6 +21,7 @@ export type GymModeSettings = {
 const defaults: GymModeSettings = {
   checkIn: false, questions: [...checkInFields], restTimer: true, smartRest: false,
   previousPerformance: true, smartSets: false, liveAdjustments: false,
+  progressiveOverload: false, deload: false,
   sound: false, haptics: false, keepAwake: false,
 };
 
@@ -31,6 +34,7 @@ export function readGymModeSettings(): GymModeSettings {
       restTimer: saved?.restTimer !== false, smartRest: saved?.smartRest === true,
       previousPerformance: saved?.previousPerformance !== false,
       smartSets: saved?.smartSets === true, liveAdjustments: saved?.liveAdjustments === true,
+      progressiveOverload: saved?.progressiveOverload === true, deload: saved?.deload === true,
       sound: saved?.sound === true, haptics: saved?.haptics === true, keepAwake: saved?.keepAwake === true,
     };
   } catch { return defaults; }
@@ -53,6 +57,8 @@ const toggles = [
   ['previousPerformance', 'Previous performance'],
   ['smartSets', 'Smart weight and rep recommendations'],
   ['liveAdjustments', 'Live workout adjustments'],
+  ['progressiveOverload', 'Progressive overload recommendations'],
+  ['deload', 'Deload recommendations'],
   ['smartRest', 'Smart rest recommendations'],
   ['sound', 'Rest completion sound'],
   ['haptics', 'Haptic feedback'],
@@ -75,6 +81,7 @@ export function GymModeSettingsForm() {
       {label}
     </label>)}
     <p id="gym-live-dependency">Live adjustments use smart weight and rep recommendations. Turn both on to get suggestions for the next set.</p>
+    {(settings.progressiveOverload || settings.deload) && <p>Review suggestions from your logged workouts in Progress.</p>}
     {settings.smartRest && !settings.restTimer && <p>Turn on the rest timer to use smart rest recommendations.</p>}
     {settings.checkIn && <fieldset>
       <legend>Check-in questions</legend>
