@@ -47,9 +47,10 @@ export function useGymRestTimer(owner: string | null, workoutId?: string) {
     afterSet(seconds: number) { if (preferences.restTimer && automatic && seconds > 0) update(startRest(seconds, Date.now())); } };
 }
 
-export function GymRestTimer({ clock, prescribedSeconds }: {
+export function GymRestTimer({ clock, prescribedSeconds, suggestedSeconds }: {
   clock: ReturnType<typeof useGymRestTimer>;
   prescribedSeconds: number;
+  suggestedSeconds?: number;
 }) {
   const [customSeconds, setCustomSeconds] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -104,7 +105,7 @@ export function GymRestTimer({ clock, prescribedSeconds }: {
     };
   }, [endsAt, clock.enabled, clock.haptics, clock.sound]);
 
-  const duration = customSeconds ?? String(prescribedSeconds || 60);
+  const duration = customSeconds ?? String(suggestedSeconds ?? (prescribedSeconds || 60));
   const remaining = clock.timer ? Math.ceil(remainingRestMs(clock.timer, now) / 1000) : null;
   const display = remaining === null ? null : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
   const canStart = duration.trim() !== '' && !!startRest(Number(duration), now);
@@ -115,6 +116,7 @@ export function GymRestTimer({ clock, prescribedSeconds }: {
       {display && <span role="timer" aria-label="Rest remaining">{display}</span>}
     </div>
     {remaining === 0 && <p role="status">Rest complete.</p>}
+    {suggestedSeconds !== undefined && <p>Recommended rest · {suggestedSeconds} sec</p>}
     {clock.timer?.pausedMs !== undefined && <p role="status">Paused</p>}
     <div className="strength-actions">
       {(!clock.timer || remaining === 0) && <>

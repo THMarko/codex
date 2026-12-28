@@ -1057,3 +1057,36 @@ test('keeps multi-part actuals and plan recommendations distinct when correcting
   assert.deepEqual(session.gymSets, [corrected]);
   assert.equal(session.gymFinish, 'advanced');
 });
+
+test('validates and round-trips a strength recommendation independently of the recorded set', async () => {
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const recordedAt = '2026-12-26T18:03:00.000Z';
+  const group = { id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 60, restSeconds: 90 };
+  const exercise = { id: owner, exerciseId: 'press', name: 'Press', equipment: 'Barbell', measurement: 'Weight + reps',
+    priority: 'Primary', sets: [group] };
+  const gymWorkout = { programId: revision, programRevision: 1, programName: 'Strength', gym: null,
+    day: { id: revision, name: 'Upper', exercises: [exercise] } };
+  const draft = { id: revision, status: 'active', startedAt, finishedAt: null, timeZone: 'UTC', title: 'Upper', notes: '', gymWorkout };
+  const recommendation = { policy: 'strength-assist-v1', reason: 'recent-set', value: 8, loadKg: 55, capturedAt: recordedAt };
+  const actualSet = { exerciseId: owner, groupId: revision, number: 2, value: 7, loadKg: 50, recordedAt, recommendation };
+  let writes = 0;
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      writes++;
+      assert.deepEqual(args.p_actual_set, actualSet);
+      return Response.json({ status: 'applied', session: {
+        user_id: owner, id: revision, revision: 4, title: draft.title, notes: '', status: 'active',
+        time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26',
+        gym_workout: gymWorkout, gym_sets: [actualSet],
+      } });
+    },
+  });
+  const submit = set => handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision: 3, draft, actualSet: set,
+  } }), { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' }, fetcher);
+  const response = await submit(actualSet);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).session.gymSets, [actualSet]);
+  assert.equal((await submit({ ...actualSet, recommendation: { ...recommendation, loadKg: 80 } })).status, 400);
+  assert.equal(writes, 1);
+});

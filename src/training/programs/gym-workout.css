@@ -9,6 +9,7 @@
 .gym-set-input { display: grid; gap: 8px; }
 .gym-set-input :is(h2,p) { margin: 0; }
 .gym-set-input button { justify-self: start; }
+.gym-set-advice { display: grid; gap: 6px; border-inline-start: 2px solid var(--line); padding-inline-start: 12px; }
 .gym-set-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-block: 4px; }
 .gym-set-fields label { display: grid; gap: 4px; }
 .gym-set-fields input { min-inline-size: 0; min-block-size: 44px; padding: 6px 8px; border: 1px solid var(--line);

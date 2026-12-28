@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { comparableStrengthSets, nextStrengthSetAdvice } from '../../../packages/engine-core/src/strengthWorkout';
 import { gymRecordedSetTypes, gymSet, gymSetKey, gymSetLoad, gymSetMetric, gymSetType, gymTargetRecommendation, maxGymSetParts,
   previousGymSet, type GymRecordedSetType, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
 import { gymSessionDay } from '../../../packages/user-sync/src/gymAdjustment';
 import type { LocalWorkout } from './GymWorkout';
+import type { GymModeSettings } from './GymModeSettings';
 import './gym-workout.css';
 
-export function SetInput({ target, session, saving, record, original, cancel, historical }: {
+export function SetInput({ target, session, saving, record, original, cancel, history, preferences }: {
   target: GymSetTarget; session: LocalWorkout; saving: boolean; record: (workout: LocalWorkout, actual: GymSet) => void;
-  original?: GymSet; cancel?: () => void; historical?: GymSet;
+  original?: GymSet; cancel?: () => void; history?: readonly LocalWorkout[]; preferences?: GymModeSettings;
 }) {
   const [value, setValue] = useState(() => original ? String(original.value) : '');
   const [load, setLoad] = useState(() => original?.loadKg?.toString() ?? '');
@@ -19,19 +21,25 @@ export function SetInput({ target, session, saving, record, original, cancel, hi
     id: String(index), value: String(part.value), load: part.loadKg?.toString() ?? '', pause: part.pauseSeconds?.toString() ?? '',
   })));
   const [partner, setPartner] = useState(() => original?.supersetWith ? gymSetKey(original.supersetWith) : '');
-  const [showRecommendation, setShowRecommendation] = useState(true);
-  const [showPrevious, setShowPrevious] = useState(true);
   const [suggestedAt] = useState(() => new Date(Math.max(Date.now(), Date.parse(session.draft.startedAt))).toISOString());
   const measurement = replacement?.measurement ?? exercise.measurement;
   const metric = gymSetMetric(measurement);
   const loadLabel = gymSetLoad(measurement);
   const optionalAddedWeight = measurement === 'Reps';
   const actualSets = session.draft.gymSets ?? [];
-  const latest = original ? undefined : previousGymSet(actualSets, exercise.id, replacement);
-  const previous = original ? undefined : latest ?? historical;
+  const wantsHistory = !original && !!history && !!(preferences?.previousPerformance || preferences?.smartSets);
+  const evidence = useMemo(() => wantsHistory && history ? comparableStrengthSets(session.draft,
+    { exercise, group, number, extra: target.extra, replacement }, history.map(item => item.draft)) : [],
+  [wantsHistory, history, session.draft, exercise, group, number, target.extra, replacement]);
+  const latest = original || session.draft.status !== 'active' ? undefined : previousGymSet(actualSets, exercise.id, replacement);
+  const historical = preferences?.previousPerformance ? evidence[0] : undefined;
+  const previous = latest ?? historical?.set;
   const usedPartners = new Set(actualSets.filter(set => set !== original && set.supersetWith).map(set => gymSetKey(set.supersetWith!)));
   const partners = actualSets.filter(set => set.exerciseId !== exercise.id && !set.supersetWith && !usedPartners.has(gymSetKey(set)));
-  const suggestion = original ? original.recommendation : showRecommendation ? gymTargetRecommendation(target, suggestedAt) : undefined;
+  const advice = !original && preferences?.smartSets && type === 'Working'
+    ? nextStrengthSetAdvice(session.draft, target, evidence, suggestedAt, preferences.liveAdjustments) : undefined;
+  const suggestion = original ? original.recommendation
+    : advice ? advice.recommendation : gymTargetRecommendation(target, suggestedAt);
   const multistage = type === 'Drop' || type === 'Rest-pause';
   const plan = session.draft.gymWorkout;
   const sessionDay = plan && gymSessionDay(plan.day, session.draft.gymAdjustments?.added);
@@ -105,23 +113,34 @@ export function SetInput({ target, session, saving, record, original, cancel, hi
           onClick={() => setParts([...parts, { id: crypto.randomUUID(), value: '', load: '', pause: '' }])}>Add part</button>}
       </>}
     </details>
-    {!original && !target.extra && !replacement && <label className="gym-exercise-complete">
-      <input type="checkbox" checked={showRecommendation} onChange={event => setShowRecommendation(event.currentTarget.checked)} />
-      Show recommendation from plan
-    </label>}
-    {!original && previous && <label className="gym-exercise-complete"><input type="checkbox" checked={showPrevious}
-      onChange={event => setShowPrevious(event.currentTarget.checked)} />Show previous set</label>}
-    {showPrevious && previous && <p>{latest ? 'Previous set' : 'Last comparable workout'} · {previous.value} {metric.unit}{previous.loadKg === undefined ? '' : ' · ' + previous.loadKg + ' kg'}</p>}
+    {latest && <p>Previous set · {latest.value} {metric.unit}{latest.loadKg === undefined ? '' : ' · ' + latest.loadKg + ' kg'}</p>}
+    {historical && <p>Last comparable workout · {historical.date} · {historical.set.value} {metric.unit}
+      {historical.set.loadKg === undefined ? '' : ' · ' + historical.set.loadKg + ' kg'}</p>}
+    {advice && <div className="gym-set-advice" aria-label="Engine recommendation">
+      {advice.recommendation && <strong>Recommended · {advice.recommendation.value} {metric.unit}
+        {advice.recommendation.loadKg === undefined ? '' : ' · ' + advice.recommendation.loadKg + ' kg'}</strong>}
+      <p>{advice.message}</p>
+    </div>}
     {invalid && <p role="alert">Check the recorded values before saving this set.</p>}
     <div className="strength-actions">
       {optionalAddedWeight && !showAddedWeight && <button className="goal-add" type="button" disabled={saving}
         onClick={() => setShowAddedWeight(true)}>Add weight</button>}
-      {showPrevious && previous && <button className="goal-add" type="button" disabled={saving} onClick={() => {
+      {previous && <button className="goal-add" type="button" disabled={saving} onClick={() => {
         setValue(String(previous.value)); setLoad(previous.loadKg?.toString() ?? ''); setInvalid(false);
         if (previous.loadKg !== undefined) setShowAddedWeight(true);
       }}>Copy previous set</button>}
-      {!original && suggestion && !multistage && type !== 'Superset' && type !== 'Failure' && <button className="goal-add" type="button" disabled={saving}
-        onClick={() => saveValues(suggestion.value, suggestion.loadKg)}>Completed as recommended</button>}
+      {!original && suggestion?.policy === 'strength-assist-v1' && <button className="goal-add" type="button" disabled={saving} onClick={() => {
+        setValue(String(suggestion.value));
+        if (suggestion.loadKg !== undefined) setLoad(String(suggestion.loadKg));
+        setInvalid(false);
+      }}>{suggestion.loadKg === undefined ? 'Use recommended reps' : 'Use recommendation'}</button>}
+      {!original && suggestion && !multistage && type !== 'Superset' && type !== 'Failure'
+        && (suggestion.policy === 'program-target-v1' || suggestion.loadKg !== undefined || !loadLabel || optionalAddedWeight)
+        && <button className="goal-add" type="button" disabled={saving} onClick={() =>
+          saveValues(suggestion.value, suggestion.policy === 'strength-assist-v1' && optionalAddedWeight && showAddedWeight
+            ? load.trim() ? Number(load) : undefined : suggestion.loadKg)}>
+          {suggestion.policy === 'program-target-v1' ? 'Completed as planned' : 'Completed as recommended'}
+        </button>}
       <button className="goal-add" type="submit" disabled={saving}>
         {saving ? 'Saving…' : original ? 'Save correction' : session.draft.status === 'completed' ? 'Save set' : target.extra && group.count > 0 ? 'Save extra set' : 'Done / Next'}
       </button>

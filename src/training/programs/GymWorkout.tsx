@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { completedGymExercises, extraGymSetTargets, gymRestAfterSet, gymSetKey, gymSetMetric, nextGymSet, updateGymSets,
+import { completedGymExercises, extraGymSetTargets, gymSetKey, gymSetMetric, nextGymSet, updateGymSets,
   type GymExerciseCompletion, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
 import { applyGymAdjustment, gymSessionDay, maxAddedGymExercises, orderedGymExercises, type GymAdjustment, type GymReplacement } from '../../../packages/user-sync/src/gymAdjustment';
 import { programMeasurements, type PlannedExercise, type ProgramMeasurement, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
@@ -11,7 +11,7 @@ import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { readStrengthWorkspace, useStrengthWorkspace } from '../exercises/strengthWorkspace';
 import { useGymModeSettings } from './GymModeSettings';
 import { SetInput, targetKey } from './GymSetForm';
-import { previousComparableSet } from './gymPerformance';
+import { comparableStrengthSets, strengthRestSeconds } from '../../../packages/engine-core/src/strengthWorkout';
 import type { GymStartSelection } from './GymStart';
 import { GymRestTimer, useGymRestTimer } from './GymRestTimer';
 import './gym-workout.css';
@@ -189,9 +189,9 @@ export function gymFinishMessage(draft: WorkoutDraft, review: boolean) {
   }
 }
 
-function ExtraSetInput({ choices, preferredExercise, planned, session, workout, close, afterSet }: {
+function ExtraSetInput({ choices, preferredExercise, planned, session, workout, close, onLogged }: {
   choices: GymSetTarget[]; preferredExercise?: string; planned: GymSetTarget | null | undefined; session: LocalWorkout;
-  workout: ReturnType<typeof useGymWorkout>; close: () => void; afterSet: (seconds: number) => void;
+  workout: ReturnType<typeof useGymWorkout>; close: () => void; onLogged: (target: GymSetTarget, set: GymSet) => void;
 }) {
   const [selected, setSelected] = useState(() => {
     const current = choices.find(item => item.exercise.id === planned?.exercise.id && item.group.id === planned.group.id);
@@ -206,7 +206,7 @@ function ExtraSetInput({ choices, preferredExercise, planned, session, workout, 
       </option>)}
     </select></label>}
     <SetInput key={targetKey(choice) + '/' + JSON.stringify(choice.replacement ?? null)} target={choice} session={session} saving={workout.saving}
-      record={(item, actual) => workout.record(item, actual, () => { afterSet(gymRestAfterSet(choice.group, actual)); close(); })} />
+      record={(item, actual) => workout.record(item, actual, () => { onLogged(choice, actual); close(); })} />
     <button type="button" className="goal-add" disabled={workout.saving} onClick={close}>Cancel extra set</button>
   </div>;
 }
@@ -328,14 +328,26 @@ export function GymWorkoutView({ workout, owner, leave, syncStatus }: {
   const showAdd = session !== undefined && adding === session.draft.id;
   const canAdd = (adjustments?.added?.length ?? 0) < maxAddedGymExercises;
   const lastActual = actual[actual.length - 1];
+  const confirmedHistory = useMemo(() => workout.history.filter(item => !workout.pendingByWorkout[item.draft.id]),
+    [workout.history, workout.pendingByWorkout]);
   const elapsedSeconds = session ? Math.max(0, Math.floor((now - Date.parse(session.draft.startedAt)) / 1000)) : 0;
   const elapsed = Math.floor(elapsedSeconds / 60) + ':' + String(elapsedSeconds % 60).padStart(2, '0');
-  const onLogged = (group: GymSetTarget['group'], set: GymSet) => {
+  function restForSet(draft: WorkoutDraft, target: GymSetTarget, set: GymSet) {
+    const smart = restTimer.enabled && restTimer.smart;
+    const evidence = smart ? comparableStrengthSets(draft, target, confirmedHistory.map(item => item.draft)) : [];
+    return strengthRestSeconds(draft, target, set, smart, evidence, set.recordedAt);
+  }
+  const onLogged = (target: GymSetTarget, set: GymSet) => {
     if (preferences.haptics) navigator.vibrate?.(25);
-    restTimer.afterSet(gymRestAfterSet(group, set, restTimer.smart));
+    if (session && restTimer.enabled && restTimer.automatic) restTimer.afterSet(restForSet(session.draft, target, set));
   };
-  const previousGroup = sessionDay?.exercises.find(exercise => exercise.id === lastActual?.exerciseId)
-    ?.sets.find(group => group.id === lastActual?.groupId);
+  const previousExercise = sessionDay?.exercises.find(exercise => exercise.id === lastActual?.exerciseId);
+  const previousGroup = previousExercise?.sets.find(group => group.id === lastActual?.groupId);
+  const smartSeconds = useMemo(() => {
+    if (!restTimer.enabled || !restTimer.smart || !session || !lastActual || !previousExercise || !previousGroup) return undefined;
+    return restForSet(session.draft, { exercise: previousExercise, group: previousGroup, number: lastActual.number,
+      replacement: lastActual.replacement, extra: lastActual.extra }, lastActual) || undefined;
+  }, [restTimer.enabled, restTimer.smart, session, lastActual, previousExercise, previousGroup, confirmedHistory]);
   const extras = sessionDay ? extraGymSetTargets({ ...sessionDay, exercises }, actual).filter(item => !completed.has(item.exercise.id) && !excluded.has(item.exercise.id))
     .map(item => ({ ...item, replacement: adjustments?.swaps[item.exercise.id] })) : [];
   const target = plannedTarget ? { ...plannedTarget, replacement }
@@ -396,9 +408,8 @@ export function GymWorkoutView({ workout, owner, leave, syncStatus }: {
         : <p>{snapshot.programName} · Version {snapshot.programRevision}{snapshot.gym ? ` · ${snapshot.gym.name}` : ''}</p>}
       {session && target && <div hidden={addingExtra || showSwap || showAdd}>
         <SetInput key={session.draft.id + '/' + targetKey(target) + '/' + JSON.stringify(replacement ?? null)} target={target} session={session}
-          saving={workout.saving} historical={previousComparableSet(workout.history.map(item => item.draft),
-            target.exercise, target.replacement, session.draft.startedAt)}
-          record={(item, set) => workout.record(item, set, () => onLogged(target.group, set))} />
+          saving={workout.saving} history={confirmedHistory} preferences={preferences}
+          record={(item, set) => workout.record(item, set, () => onLogged(target, set))} />
       </div>}
       {!target && current && <p role="status">No {current.sets[0].count > 0 ? 'planned ' : ''}sets left for {replacement?.name ?? current.name}.</p>}
       {!current && <p role="status">{exercises.length ? 'No exercises left to log.' : 'Add an exercise to start logging sets.'}</p>}
@@ -424,7 +435,7 @@ export function GymWorkoutView({ workout, owner, leave, syncStatus }: {
         saving={workout.saving} close={() => setSwapping(null)}
         save={next => workout.adjust(session, { kind: 'swap', exerciseId: current.id, replacement: next }, () => setSwapping(null))} />}
       {session && addingExtra && <ExtraSetInput choices={extras} preferredExercise={current?.id}
-        planned={target} session={session} workout={workout} close={() => setExtraSession(null)} afterSet={restTimer.afterSet} />}
+        planned={target} session={session} workout={workout} close={() => setExtraSession(null)} onLogged={onLogged} />}
       {session && exercises.length > 1 && !addingExtra && !showSwap && !showAdd && <details className="gym-recorded gym-order" key={'order/' + session.draft.id}>
         <summary>Workout order</summary>
         <ol>
@@ -452,7 +463,7 @@ export function GymWorkoutView({ workout, owner, leave, syncStatus }: {
         </button>}
       </details>}
       {session && <GymRestTimer key={session.draft.id} clock={restTimer}
-        prescribedSeconds={previousGroup?.restSeconds ?? target?.group.restSeconds ?? 60} />}
+        prescribedSeconds={previousGroup?.restSeconds ?? target?.group.restSeconds ?? 60} suggestedSeconds={smartSeconds} />}
       {session && skipped.length > 0 && <details className="gym-recorded">
         <summary>Skipped sets ({skipped.length})</summary>
         <ol>{skipped.map(slot => {

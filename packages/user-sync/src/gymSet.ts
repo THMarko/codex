@@ -5,7 +5,11 @@ import { programSetTypes, type PlannedExercise, type PlannedSets, type ProgramDa
 export const gymRecordedSetTypes = [...programSetTypes, 'Failure'] as const;
 export type GymRecordedSetType = typeof gymRecordedSetTypes[number];
 export type GymSetPart = { value: number; loadKg?: number; pauseSeconds?: number };
-export type GymSetRecommendation = { value: number; loadKg?: number; capturedAt: string; policy: 'program-target-v1' };
+export const strengthRecommendationReasons = ['comparable-history', 'recent-set', 'check-in'] as const;
+export type GymSetRecommendation = { value: number; loadKg?: number; capturedAt: string } & (
+  { policy: 'program-target-v1' } |
+  { policy: 'strength-assist-v1'; reason: typeof strengthRecommendationReasons[number] }
+);
 
 export type GymSet = {
   exerciseId: string;
@@ -177,10 +181,25 @@ export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymS
     const date = typeof recommendation?.capturedAt === 'string' ? Date.parse(recommendation.capturedAt) : NaN;
     if (!Number.isFinite(date) || new Date(date).toISOString() !== recommendation.capturedAt
       || recommendation.capturedAt < startedAt || recommendation.capturedAt > item.recordedAt) return null;
-    canonicalRecommendation = gymTargetRecommendation({ exercise, group, number: item.number, extra: item.extra,
-      replacement: replacement ?? undefined }, recommendation.capturedAt);
-    if (!canonicalRecommendation || recommendation.policy !== canonicalRecommendation.policy || recommendation.value !== canonicalRecommendation.value
-      || recommendation.loadKg !== canonicalRecommendation.loadKg) return null;
+    if (recommendation.policy === 'strength-assist-v1') {
+      const ceiling = group.maximum ?? group.minimum;
+      if (item.extra || replacement || group.type !== 'Working' || ceiling === undefined
+        || (measurement !== 'Reps' && measurement !== 'Weight + reps')
+        || !validGymValue(recommendation.value, measurement) || recommendation.value > ceiling
+        || recommendation.value < Math.max(1, group.minimum! - 2)
+        || !validGymLoad(recommendation.loadKg, measurement)
+        || (recommendation.loadKg !== undefined && (measurement !== 'Weight + reps' || exercise.equipment !== 'Barbell'
+          || recommendation.loadKg <= 0 || (group.loadKg !== undefined && recommendation.loadKg > group.loadKg)))
+        || !strengthRecommendationReasons.includes(recommendation.reason)) return null;
+      canonicalRecommendation = { policy: recommendation.policy, reason: recommendation.reason,
+        value: recommendation.value, ...(recommendation.loadKg === undefined ? {} : { loadKg: recommendation.loadKg }),
+        capturedAt: recommendation.capturedAt };
+    } else {
+      canonicalRecommendation = gymTargetRecommendation({ exercise, group, number: item.number, extra: item.extra,
+        replacement: replacement ?? undefined }, recommendation.capturedAt);
+      if (!canonicalRecommendation || recommendation.policy !== canonicalRecommendation.policy || recommendation.value !== canonicalRecommendation.value
+        || recommendation.loadKg !== canonicalRecommendation.loadKg) return null;
+    }
   }
   return { exerciseId: item.exerciseId, groupId: item.groupId, number: item.number, value: item.value,
     ...(item.loadKg === undefined ? {} : { loadKg: item.loadKg }), recordedAt: item.recordedAt,

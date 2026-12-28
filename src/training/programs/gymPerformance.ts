@@ -1,5 +1,5 @@
-import { gymSessionDay, type GymReplacement } from '../../../packages/user-sync/src/gymAdjustment';
-import { gymLoggedVolume, type GymSet } from '../../../packages/user-sync/src/gymSet';
+import { gymSessionDay } from '../../../packages/user-sync/src/gymAdjustment';
+import { gymLoggedVolume } from '../../../packages/user-sync/src/gymSet';
 import type { PlannedExercise } from '../../../packages/user-sync/src/strengthProgram';
 import type { WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 
@@ -18,15 +18,6 @@ function performed(draft: WorkoutDraft) {
 function earlierWorkouts(drafts: readonly WorkoutDraft[], before: string) {
   return drafts.filter(draft => draft.gymFinish && (draft.finishedAt ?? '') < before)
     .sort((left, right) => (right.finishedAt ?? '').localeCompare(left.finishedAt ?? ''));
-}
-
-export function previousComparableSet(drafts: readonly WorkoutDraft[], exercise: PlannedExercise,
-  replacement: GymReplacement | undefined, before: string): GymSet | undefined {
-  const key = signature(replacement ?? exercise);
-  for (const draft of earlierWorkouts(drafts, before)) {
-    const previous = performed(draft).filter(entry => entry.key === key).at(-1);
-    if (previous) return previous.set;
-  }
 }
 
 export function gymHistoryComparison(current: WorkoutDraft, drafts: readonly WorkoutDraft[]) {

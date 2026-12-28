@@ -80,6 +80,12 @@ export function GymWorkoutHistory({ session, workout, pending }: {
               aria-label={'Edit ' + name + ' · Set ' + set.number}
               onClick={() => { setAdding(false); setEditing(key); }}>Edit</button>}
           </div>
+          {set.recommendation?.policy === 'strength-assist-v1' && <p>
+            Target · {group.minimum}{group.maximum !== undefined && group.maximum !== group.minimum ? '–' + group.maximum : ''} {gymSetMetric(measurement).unit}
+            {group.loadKg === undefined ? '' : ' · ' + group.loadKg + ' kg'}
+            <br />Recommended · {set.recommendation.value} {gymSetMetric(measurement).unit}
+            {set.recommendation.loadKg === undefined ? '' : ' · ' + set.recommendation.loadKg + ' kg'}
+          </p>}
           {set.parts && <ul>{set.parts.map((part, index) => <li key={index}>Part {index + 2} · {part.value} {gymSetMetric(measurement).unit}
             {part.loadKg === undefined ? '' : ' · ' + part.loadKg + ' kg'}
             {part.pauseSeconds === undefined ? '' : ' · ' + part.pauseSeconds + ' sec pause'}</li>)}</ul>}
