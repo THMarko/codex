@@ -540,7 +540,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact}
         plannerContext={{ today, preferences: account.trainingPreferences, history: gymWorkout.history.map(item => item.draft),
           imported: imported.workouts, wellness: imported.today, approved: activePlan.plan?.sessions ?? [], journal: journalEntries }} starting={gymWorkout.saving}
-        recentRotationAdvance={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
+        recentRotationAdvance={gymWorkout.lastFinished ? gymWorkout.lastFinished.draft.id + '/' + gymWorkout.lastFinished.revision : undefined}
         startWorkout={gymWorkout.ready && !gymWorkout.active.length ? rotation => gymWorkout.start(rotation, () => navigate('Gym')) : undefined} />}
       {view === 'Training' && <ExerciseLibrary />}
       {view === 'Training' && <TrainingGoals readOnly={compact} counts={entries.reduce<Record<string, number>>((counts, entry) => {

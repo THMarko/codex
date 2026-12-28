@@ -42,7 +42,8 @@ function fixture(routes, id = owner) {
       return Response.json({ id });
     }
     if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync',
-      '/rest/v1/rpc/forth_read_strength_programs', '/rest/v1/rpc/forth_read_strength_rotation'].includes(pathname)) {
+      '/rest/v1/rpc/forth_read_strength_programs', '/rest/v1/rpc/forth_read_strength_rotation',
+      '/rest/v1/rpc/forth_read_rotation_review'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
@@ -145,6 +146,51 @@ test('rotation adopts an owned immutable version and reports the same next day o
   const stale = await send({ account: owner, data: { ...selection, baseSelection: 1 } });
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).error.code, 'ROTATION_CONFLICT');
+});
+
+test('the rotation API revalidates owned evidence and explicit Adaptive permission before applying', async () => {
+  const nextDay = 'ed360520-aacc-479a-a74b-a3a24919607c';
+  const workoutId = '4558ad4a-0176-41a2-923d-1002b0be866b';
+  const now = Date.now();
+  const ago = hours => new Date(now - hours * 3600_000).toISOString();
+  const row = { id: owner, exerciseId: 'row', name: 'Row', equipment: 'Bodyweight', measurement: 'Reps', priority: 'Primary',
+    sets: [{ id: owner, type: 'Working', count: 1, minimum: 8, restSeconds: 90 }] };
+  const press = { ...row, id: revision, exerciseId: 'press', name: 'Press' };
+  const upper = { id: revision, name: 'Upper', exercises: [row, press] };
+  const draft = { name: 'Rotation', days: [upper, { id: nextDay, name: 'Lower',
+    exercises: [{ ...press, exerciseId: 'squat', name: 'Squat' }] }] };
+  let authority = 'Assisted';
+  let writes = 0;
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_read_strength_rotation': () => Response.json([{ program_id: revision, revision: 1, saved_at: ago(5), draft,
+      selection_revision: 1 + writes, next_day_id: writes ? nextDay : revision }]),
+    '/rest/v1/rpc/forth_read_rotation_review': () => Response.json([{ changed_at: ago(4), settings_revision: 3,
+      settings: JSON.stringify({ enginePreset: authority, policyVersion: 1, flexibleRotation: true, autoRotation: true }) }]),
+    '/rest/v1/workout_sessions': (_, params) => Response.json(params.get('status') === 'eq.active' ? [] : [{
+      user_id: owner, id: workoutId, revision: 6, status: 'completed', title: 'Alternative', notes: '',
+      started_at: ago(2), finished_at: ago(1), time_zone: 'UTC', local_date: ago(2).slice(0, 10), gym_finish: 'unlinked',
+      gym_workout: { mode: 'alternative', programId: revision, programRevision: 1, programName: 'Rotation', gym: null, day: upper },
+      gym_sets: upper.exercises.map(item => ({ exerciseId: item.id, groupId: owner, number: 1, value: 8, recordedAt: ago(1.5) })),
+    }]),
+    '/rest/v1/active_restrictions': [],
+    '/rest/v1/rpc/forth_apply_rotation_review': args => {
+      assert.deepEqual(args, { p_user_id: owner, p_base: 1, p_next: nextDay, p_authority: 'auto',
+        p_workout: workoutId, p_workout_revision: 6, p_settings_revision: 3 });
+      writes++;
+      return Response.json('applied');
+    },
+  });
+  const send = options => handleApi(request('strength/rotation-review', options), { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' }, fetcher);
+  assert.equal((await send({ method: 'GET', account: revision })).status, 409);
+  assert.equal((await (await send({ method: 'GET', account: owner })).json()).review.decision, 'REVIEW');
+  const data = { action: 'auto', baseSelection: 1, nextDayId: nextDay, workoutId, workoutRevision: 6 };
+  assert.equal((await send({ account: owner, data })).status, 409);
+  authority = 'Adaptive';
+  assert.equal((await send({ account: owner, data: { ...data, workoutRevision: 5 } })).status, 409);
+  assert.equal((await (await send({ method: 'GET', account: owner })).json()).review.decision, 'AUTO');
+  assert.equal((await (await send({ account: owner, data })).json()).rotation.nextDayId, nextDay);
+  assert.equal((await send({ account: owner, data })).status, 409);
+  assert.equal(writes, 1);
 });
 
 test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {

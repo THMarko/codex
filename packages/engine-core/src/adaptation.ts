@@ -32,6 +32,15 @@ type RevisionDecision = {
   requiresApproval: boolean;
 };
 
+export function classifyEngineChange(input: {
+  enabled: boolean; valid: boolean; guarded: boolean; minor: boolean; explicitAuto: boolean;
+  authority: 'Manual' | 'Assisted' | 'Adaptive';
+}) {
+  if (!input.enabled || !input.valid) return 'BLOCK' as const;
+  if (!input.guarded && input.minor && input.explicitAuto && input.authority === 'Adaptive') return 'AUTO' as const;
+  return 'REVIEW' as const;
+}
+
 function snapshot(sessions: readonly SessionRevision[]) {
   const index = new Map<string, SessionRevision>();
   for (const session of sessions) {
@@ -69,14 +78,15 @@ export function classifyRevision(input: RevisionInput): RevisionDecision {
       || after?.completed || (after && dayNumber(after.date) <= today)) return result('BLOCK', 'IMMUTABLE_SESSION');
   }
   if (input.actualBaseId === null) return result('REVIEW', 'FIRST_PLAN');
-  if (!input.policy?.allowSingleNonKeyMove || input.mode === 'MANUAL' || input.guard !== 'NO_EXTRA_CAUTION'
-    || changedSessionIds.length !== 1) return result('REVIEW', 'APPROVAL_REQUIRED');
+  if (classifyEngineChange({ enabled: true, valid: true, guarded: input.guard !== 'NO_EXTRA_CAUTION',
+    minor: changedSessionIds.length === 1, explicitAuto: input.policy?.allowSingleNonKeyMove === true,
+    authority: input.mode === 'MANUAL' ? 'Manual' : 'Adaptive' }) !== 'AUTO') return result('REVIEW', 'APPROVAL_REQUIRED');
 
   const id = changedSessionIds[0];
   const approved = snapshot(input.approved).get(id);
   const before = current.get(id);
   const after = proposed.get(id);
-  const lastMove = input.policy.lastAutoMoveAt === undefined ? -Infinity : utcTime(input.policy.lastAutoMoveAt);
+  const lastMove = input.policy?.lastAutoMoveAt === undefined ? -Infinity : utcTime(input.policy.lastAutoMoveAt);
   if (!before || !after || !approved || approved.pinned || approved.completed || approved.keySession
     || before.keySession || after.keySession || after.pinned || before.programKey !== after.programKey
     || approved.programKey !== after.programKey || before.date === after.date

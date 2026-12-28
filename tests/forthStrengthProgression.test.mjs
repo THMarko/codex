@@ -61,3 +61,15 @@ test('deload is independently gated and requires repeated declines and corrobora
   assert.deepEqual(strengthTrendReviews([...history.slice(0, 3), workout(25, 9, { fatigue: true })], options), []);
   assert.equal(history[3].gymWorkout.day.exercises[0].sets[0].count, 3);
 });
+
+test('exercise optimization reports repeated stable performance only when enabled', () => {
+  const history = [10, 16, 22, 26].map(day => workout(day, 9));
+  const settings = { ...options, progression: false, deload: false, optimization: true };
+  const [review] = strengthTrendReviews(history, settings);
+  assert.equal(review.kind, 'optimization');
+  assert.equal(review.exerciseId, barbell.exerciseId);
+  assert.equal(review.decision, 'REVIEW');
+  assert.deepEqual(strengthTrendReviews(history.slice(1), settings), []);
+  assert.deepEqual(strengthTrendReviews([...history.slice(0, 3), workout(26, 10)], settings), []);
+  assert.deepEqual(strengthTrendReviews(history, { ...settings, optimization: false }), []);
+});

@@ -8,7 +8,7 @@ import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './in
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
 import { readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
-import { readStrengthPrograms, readStrengthRotation, saveStrengthProgram, selectStrengthRotation } from './strengthPrograms';
+import { changeStrengthRotation, getStrengthRotationReview, readStrengthPrograms, readStrengthRotation, saveStrengthProgram, selectStrengthRotation } from './strengthPrograms';
 import { programLimits } from '../../../packages/user-sync/src/strengthProgram';
 import { changeTogether, changeWorkoutShare, readTogether, readWorkoutShares } from './together';
 import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
@@ -110,6 +110,12 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again.');
     }
     const db = auth.database(identity);
+    if (path === '/api/strength/rotation-review') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (env.FORTH_STRENGTH_SYNC_ENABLED !== 'true') throw new ApiError(404, 'NOT_FOUND', 'This feature is unavailable.');
+      if (request.method === 'GET') return json({ review: await getStrengthRotationReview(db) });
+      if (request.method === 'POST') return json({ rotation: await changeStrengthRotation(db, await body(request)) });
+    }
     if (path === '/api/strength/rotation') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (request.method === 'GET') return json({ rotation: await readStrengthRotation(db) });
@@ -291,10 +297,10 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     }
     if (path === '/api/plans/active' && request.method === 'GET') return json({ ...await readPublishedPlan(db), userId: db.owner });
     if (path === '/api/plans/preview' && request.method === 'POST') {
-      return json(await buildPlan(db, (await preferences()).timeZone, (await body(request)).inputs));
+      return json(await buildPlan(db, (await preferences()).timeZone, (await body(request)).inputs, env.FORTH_STRENGTH_SYNC_ENABLED === 'true'));
     }
     if (path === '/api/plans/approve' && request.method === 'POST') {
-      const approved = await publishPlan(db, (await preferences()).timeZone, await body(request));
+      const approved = await publishPlan(db, (await preferences()).timeZone, await body(request), env.FORTH_STRENGTH_SYNC_ENABLED === 'true');
       afterResponse(refreshCalendar);
       return json(approved);
     }

@@ -5,6 +5,7 @@ import { destinationHref, type Destination } from './navigation/routes';
 import { TodayLayoutEditor } from './ui/TodayDashboard';
 import GymProfiles from './training/exercises/GymProfiles';
 import { GymModeSettingsForm } from './training/programs/GymModeSettings';
+import { engineFeatureLabels } from '../packages/user-sync/src/strengthEnginePreferences';
 
 type Section = {
   id: string;
@@ -34,11 +35,13 @@ export default function Settings({ compact, account, navigate, query, setQuery }
       id: 'appearance', name: 'Appearance & layout', terms: 'today tiles order reset visibility home dashboard customize',
       content: <TodayLayoutEditor />,
     }] : []),
-    { id: 'training', name: 'Training & gym', terms: 'profile setup sports goals equipment calendar programme plan endurance training focus experience engine manual assisted adaptive preset',
+    { id: 'training', name: 'Training & gym', terms: 'profile setup sports goals equipment calendar programme plan endurance training focus experience engine manual assisted adaptive preset previous performance ' +
+      Object.values(engineFeatureLabels).join(' ').toLowerCase(),
       content: <>
         <div className="settings-links">
           {shortcut('Training setup', { view: 'Training', section: 'training-profile' })}
           {shortcut('Sport goals', { view: 'Training', section: 'training-goals' })}
+          {!compact && shortcut('Strength goals', { view: 'Training', section: 'strength-goals' })}
           {shortcut('Calendar', { view: 'Calendar' })}
         </div>
         {account.trainingPreferences !== undefined && <TrainingPreferencesForm account={account}

@@ -7,6 +7,8 @@ import { ProgramSummary } from './ProgramSummary';
 import type { StrengthPlannerContext } from './StrengthPlanGenerator';
 import { newProgramDay, ProgramEditor } from './ProgramEditor';
 import { readPrograms, readRotation, saveProgram } from './programApi';
+import { RotationReview } from './RotationReview';
+import { StrengthGoals } from './StrengthGoals';
 import './program-builder.css';
 
 const StrengthPlanGenerator = lazy(() => import('./StrengthPlanGenerator').then(module => ({ default: module.StrengthPlanGenerator })));
@@ -254,7 +256,10 @@ export default function StrengthPrograms({ owner, readOnly, startWorkout, starti
       {startWorkout && <button type="button" className="goal-add" disabled={starting} onClick={() => startWorkout(rotation)}>
         {starting ? 'Saving workout…' : 'Start workout'}
       </button>}
+      {owner && <RotationReview owner={owner} rotation={rotation} mobile={readOnly} live={rotationReady}
+        today={plannerContext.today} evidenceVersion={recentRotationAdvance} onRotation={setRotation} />}
     </div>}
+    {!readOnly && owner && <StrengthGoals />}
     {rotationFeedback && <p role="status">{rotationFeedback} {!rotationReady && <button type="button" className="goal-add"
       onClick={() => { setRotationFeedback(''); setRotationAttempt(value => value + 1); }}>Refresh rotation</button>}</p>}
     <details onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>

@@ -2,42 +2,47 @@ import { useEffect, useState } from 'react';
 import { gymCheckInFields as checkInFields } from '../../../packages/user-sync/src/workoutSession';
 import { gymModeSettingsKey } from '../../../packages/user-sync/src/contract';
 import { userStorage, userStorageChanged } from '../../sync/storage';
+import { engineFeatureLabels, engineFeatures, featuresForPreset, parseStrengthGoalProfile, readStrengthEnginePreferences,
+  strengthEnginePresets, type StrengthEnginePreferences, type StrengthEnginePreset, type StrengthGoalProfile } from '../../../packages/user-sync/src/strengthEnginePreferences';
 
-export type GymModeSettings = {
+export type GymModeSettings = StrengthEnginePreferences & {
   checkIn: boolean;
   questions: typeof checkInFields[number][];
   restTimer: boolean;
-  smartRest: boolean;
   previousPerformance: boolean;
-  smartSets: boolean;
-  liveAdjustments: boolean;
-  progressiveOverload: boolean;
-  deload: boolean;
+  strengthGoals: StrengthGoalProfile;
+  skippedRotation?: string;
   sound: boolean;
   haptics: boolean;
   keepAwake: boolean;
 };
 
 const defaults: GymModeSettings = {
-  checkIn: false, questions: [...checkInFields], restTimer: true, smartRest: false,
-  previousPerformance: true, smartSets: false, liveAdjustments: false,
-  progressiveOverload: false, deload: false,
+  ...readStrengthEnginePreferences(null),
+  checkIn: false, questions: [...checkInFields], restTimer: true,
+  previousPerformance: true, strengthGoals: { general: [], exercises: [] },
   sound: false, haptics: false, keepAwake: false,
 };
 
 export function readGymModeSettings(): GymModeSettings {
   try {
     const saved = JSON.parse(userStorage.getItem(gymModeSettingsKey) ?? 'null') as Partial<GymModeSettings> | null;
+    let strengthGoals = defaults.strengthGoals;
+    try { strengthGoals = parseStrengthGoalProfile(saved?.strengthGoals); } catch { /* Keep reading timer and Engine preferences. */ }
     return {
+      ...readStrengthEnginePreferences(saved), strengthGoals,
+      ...(typeof saved?.skippedRotation === 'string' ? { skippedRotation: saved.skippedRotation } : {}),
       checkIn: saved?.checkIn === true,
       questions: checkInFields.filter(question => (Array.isArray(saved?.questions) ? saved.questions : checkInFields).includes(question)),
-      restTimer: saved?.restTimer !== false, smartRest: saved?.smartRest === true,
+      restTimer: saved?.restTimer !== false,
       previousPerformance: saved?.previousPerformance !== false,
-      smartSets: saved?.smartSets === true, liveAdjustments: saved?.liveAdjustments === true,
-      progressiveOverload: saved?.progressiveOverload === true, deload: saved?.deload === true,
       sound: saved?.sound === true, haptics: saved?.haptics === true, keepAwake: saved?.keepAwake === true,
     };
   } catch { return defaults; }
+}
+
+export function saveGymModeSettings(next: Partial<GymModeSettings>) {
+  userStorage.setItem(gymModeSettingsKey, JSON.stringify({ ...readGymModeSettings(), ...next }));
 }
 
 export function useGymModeSettings() {
@@ -55,11 +60,6 @@ const toggles = [
   ['checkIn', 'Pre-workout check-in'],
   ['restTimer', 'Rest timer'],
   ['previousPerformance', 'Previous performance'],
-  ['smartSets', 'Smart weight and rep recommendations'],
-  ['liveAdjustments', 'Live workout adjustments'],
-  ['progressiveOverload', 'Progressive overload recommendations'],
-  ['deload', 'Deload recommendations'],
-  ['smartRest', 'Smart rest recommendations'],
   ['sound', 'Rest completion sound'],
   ['haptics', 'Haptic feedback'],
   ['keepAwake', 'Keep screen awake during a workout'],
@@ -68,16 +68,50 @@ const toggles = [
 export function GymModeSettingsForm() {
   const settings = useGymModeSettings();
   const [error, setError] = useState(false);
-  function save(next: GymModeSettings) {
-    try { userStorage.setItem(gymModeSettingsKey, JSON.stringify(next)); setError(false); }
+  const [preset, setPreset] = useState<StrengthEnginePreset | null>(null);
+  const [autoConsent, setAutoConsent] = useState(false);
+  function save(next: Partial<GymModeSettings>) {
+    try { saveGymModeSettings(next); setError(false); }
     catch { setError(true); }
   }
+  const presetFeatures = preset && featuresForPreset(preset);
   return <details className="gym-settings">
     <summary>Gym Mode</summary>
+    <fieldset>
+      <legend>Engine preferences</legend>
+      <p>Current preset · {settings.enginePreset}{engineFeatures.some(key => settings[key] !== featuresForPreset(settings.enginePreset)[key]) ? ' · Customized' : ''}</p>
+      <label>Review a preset<select value={preset ?? ''} onChange={event => {
+        setPreset(strengthEnginePresets.find(item => item === event.currentTarget.value) ?? null);
+        setAutoConsent(false);
+      }}><option value="">Choose preset</option>{strengthEnginePresets.map(item => <option key={item}>{item}</option>)}</select></label>
+      <button type="button" className="goal-add" onClick={() => { setPreset(settings.enginePreset); setAutoConsent(false); }}>Reset to preset</button>
+      {preset && presetFeatures && <div aria-label="Preset review">
+        <p>{preset === 'Manual' ? 'You control changes to your program and rotation.'
+          : preset === 'Assisted' ? 'The Engine proposes changes for your approval.'
+          : 'You can allow an automatic rotation advance after a confirmed match to the next workout.'}</p>
+        <ul>{engineFeatures.filter(key => settings[key] !== presetFeatures[key]).map(key => <li key={key}>
+          {engineFeatureLabels[key]} · {presetFeatures[key] ? 'On' : 'Off'}
+        </li>)}</ul>
+        {preset === 'Adaptive' && <label className="gym-exercise-complete"><input type="checkbox" checked={autoConsent}
+          onChange={event => setAutoConsent(event.currentTarget.checked)} />Allow automatic advance after a verified match</label>}
+        <button type="button" className="goal-add" onClick={() => {
+          save({ ...presetFeatures, enginePreset: preset, policyVersion: 1, autoRotation: preset === 'Adaptive' && autoConsent });
+          setPreset(null);
+        }}>Apply preset</button>
+        <button type="button" className="goal-add" onClick={() => setPreset(null)}>Cancel preset review</button>
+      </div>}
+      {engineFeatures.map(key => <label className="gym-exercise-complete" key={key}>
+        <input type="checkbox" checked={settings[key]} aria-describedby={key === 'liveAdjustments' ? 'gym-live-dependency' : undefined}
+          onChange={event => save({ [key]: event.currentTarget.checked })} />{engineFeatureLabels[key]}
+      </label>)}
+      {settings.enginePreset === 'Adaptive' && <label className="gym-exercise-complete">
+        <input type="checkbox" checked={settings.autoRotation} onChange={event => save({ autoRotation: event.currentTarget.checked })} />
+        Allow automatic advance after a verified match
+      </label>}
+    </fieldset>
     {toggles.map(([key, label]) => <label className="gym-exercise-complete" key={key}>
       <input type="checkbox" checked={settings[key]}
-        aria-describedby={key === 'liveAdjustments' ? 'gym-live-dependency' : undefined}
-        onChange={event => save({ ...settings, [key]: event.currentTarget.checked })} />
+        onChange={event => save({ [key]: event.currentTarget.checked })} />
       {label}
     </label>)}
     <p id="gym-live-dependency">Live adjustments use smart weight and rep recommendations. Turn both on to get suggestions for the next set.</p>

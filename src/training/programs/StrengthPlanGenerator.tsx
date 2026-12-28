@@ -14,6 +14,8 @@ import { exerciseMeasurement } from '../exercises/catalog';
 import { useStrengthWorkspace } from '../exercises/strengthWorkspace';
 import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { ProgramSummary } from './ProgramSummary';
+import { useGymModeSettings } from './GymModeSettings';
+import { gymPlanningWorkload } from '../../../packages/engine-core/src/strengthWorkload';
 
 export type StrengthPlannerContext = {
   today: string;
@@ -79,11 +81,13 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
   context: StrengthPlannerContext; close: () => void; reviewDraft: (draft: ProgramDraft) => void;
 }) {
   const { catalog, failed, retry } = useExerciseCatalog(true);
-  const { settings, currentGym } = useStrengthWorkspace();
+  const { settings, currentGym, exercises: custom } = useStrengthWorkspace();
+  const engine = useGymModeSettings();
   const [name, setName] = useState('FORTH Strength');
   const [split, setSplit] = useState<StrengthSplit>('Full body');
-  const [primary, setPrimary] = useState<StrengthGoal>(() => context.preferences?.focus ? initialGoals[context.preferences.focus] : 'Build strength');
-  const [secondary, setSecondary] = useState<StrengthGoal[]>([]);
+  const [primary, setPrimary] = useState<StrengthGoal>(() => engine.strengthGoals.general[0]
+    ?? (context.preferences?.focus ? initialGoals[context.preferences.focus] : 'Build strength'));
+  const [secondary, setSecondary] = useState<StrengthGoal[]>(() => engine.strengthGoals.general.slice(1));
   const [scope, setScope] = useState<'saved' | 'bodyweight'>(() => settings.enabled && currentGym || readSavedProfile()?.equipment.length ? 'saved' : 'bodyweight');
   const [review, setReview] = useState<StrengthPlanReview | null>(null);
   const [error, setError] = useState('');
@@ -109,8 +113,10 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
       const result = generateStrengthPlan({
         name, split, primaryGoal: primary, secondaryGoals: secondary.filter(goal => goal !== primary),
         experience: context.preferences?.experience ?? null,
-        catalog: catalog.exercises.map(item => ({
+        exerciseGoals: engine.strengthGoals.exercises, recoveryPlanning: engine.recoveryPlanning,
+        catalog: [...catalog.exercises, ...custom].map(item => ({
           exerciseId: item.id, name: item.name, equipment: item.equipment,
+          primaryMuscles: item.primaryMuscles,
           measurement: item.id === 'free-exercise-db:Plank' ? 'Duration' : exerciseMeasurement(item),
         })),
         equipment, gymId: scope === 'saved' && settings.enabled ? currentGym?.id : undefined,
@@ -121,7 +127,12 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
           const key = localDate(day);
           return hasScheduledDance(key, context.today, weekdays[isoWeekday(day) - 1], dance) ? [key] : [];
         }),
-        fixed: workload(context),
+        fixed: [...workload(context), ...gymPlanningWorkload(context.history, { today: context.today, cutoff,
+          importedStrength: context.imported.filter(item => item.sport === 'STRENGTH').map(item => ({
+            startedAt: item.started_at, duration: item.elapsed_s ?? item.moving_s,
+          })),
+          exerciseMuscles: new Map([...catalog.exercises, ...custom].map(item => [item.id, item.primaryMuscles])),
+        })],
       }, () => crypto.randomUUID());
       setReview(result);
     } catch (problem) {
@@ -167,9 +178,9 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
         ? 'Review your current recovery information before generating a program.'
         : 'This split needs equipment for an entire workout day. Try Full body or update your gym profile.'}</p> : <>
         <p>{review.draft.days.length} workout days · {review.estimatedWorkSets} working sets in the rotation</p>
-        {review.readiness.state === 'CAUTION' || review.reducedForRecentLoad
+        {engine.recoveryPlanning && (review.readiness.state === 'CAUTION' || review.reducedForRecentLoad)
           ? <p>Lower volume based on recent recovery or training load.</p>
-          : <p>Recovery data is limited. The draft starts conservatively.</p>}
+          : engine.recoveryPlanning && <p>Recovery data is limited. The draft starts conservatively.</p>}
         <p>{review.evidenceCount ? review.evidenceCount + ' completed FORTH workout(s) available from the past 45 days.' : 'No recent verified FORTH workouts for a starting weight.'}</p>
         {review.weightSources.length ? <ul>{review.weightSources.map(item => <li key={item.exercise}>
           {item.exercise} · {item.kg} kg from comparable sets on {item.dates.join(' and ')}
@@ -179,6 +190,15 @@ export function StrengthPlanGenerator({ context, close, reviewDraft }: {
         {review.missingMovements.length > 0 && <ul>{review.missingMovements.map(item =>
           <li key={item.day + item.movement}>{item.day} · No eligible {movementLabels[item.movement]} for the selected equipment.</li>
         )}</ul>}
+        {engine.strengthGoals.exercises.length > 0 && <ul aria-label="Saved exercise goals">
+          {engine.strengthGoals.exercises.map(goal => {
+            const scheduled = review.draft?.days.some(day => day.exercises.some(exercise => exercise.exerciseId === goal.exerciseId));
+            const name = [...(catalog?.exercises ?? []), ...custom].find(item => item.id === goal.exerciseId)?.name ?? 'Saved exercise';
+            return <li key={goal.exerciseId}>{name} · {goal.kind === 'continuous' ? 'Continuous improvement'
+              : `${goal.reps} reps${goal.loadKg === undefined ? '' : ' at ' + goal.loadKg + ' kg'}${goal.due ? ' by ' + goal.due : ''}`}
+              {' · '}{scheduled ? 'Included in this draft' : 'Review equipment and exercise choices'}</li>;
+          })}
+        </ul>}
         <ProgramSummary draft={review.draft} />
         <button className="goal-add" type="button" onClick={() => { if (review.draft) reviewDraft(review.draft); }}>Review and edit draft</button>
       </>}

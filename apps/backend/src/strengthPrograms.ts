@@ -1,6 +1,10 @@
 import { parseProgramChange, parseProgramDraft, parseRotationSelection, type ProgramVersion } from '../../../packages/user-sync/src/strengthProgram';
 import { ApiError } from './http';
 import type { Supabase } from './supabase';
+import { readStrengthEnginePreferences } from '../../../packages/user-sync/src/strengthEnginePreferences';
+import { uuid, isRevision } from '../../../packages/user-sync/src/contract';
+import { reviewStrengthRotation } from '../../../packages/engine-core/src/strengthRotation';
+import { readWorkoutSessions } from './workoutSessions';
 
 type Row = { program_id: string; revision: number; saved_at: string; draft: unknown };
 type RotationRow = Row & { selection_revision: number; next_day_id: string };
@@ -47,4 +51,50 @@ export async function saveStrengthProgram(db: Supabase, input: unknown) {
   if (saved.status === 'limit') throw new ApiError(409, 'PROGRAM_LIMIT', 'This account has reached 50 programs.');
   if (saved.status !== 'saved') throw new ApiError(502, 'INVALID_PROGRAM_RESPONSE', 'FORTH could not confirm the program version.');
   return version(saved.version);
+}
+
+async function rotationReviewState(db: Supabase) {
+  const rotation = await readStrengthRotation(db);
+  if (!rotation) return { rotation, review: null, settingsRevision: null };
+  const [state] = await db.userRpc<{ changed_at: string; settings: string | null; settings_revision: number | null }[]>('forth_read_rotation_review', {});
+  let settings = null;
+  try { settings = state?.settings ? JSON.parse(state.settings) : null; } catch { /* Legacy invalid preferences cannot authorize a change. */ }
+  const preferences = readStrengthEnginePreferences(settings);
+  if (!state || !preferences.flexibleRotation) return { rotation, review: null, settingsRevision: state?.settings_revision ?? null };
+  const cutoff = new Date().toISOString();
+  const [workouts, restrictions] = await Promise.all([readWorkoutSessions(db),
+    db.data<{id: string}[]>('active_restrictions?' + new URLSearchParams({ user_id: 'eq.' + db.owner, select: 'id',
+      released_at: 'is.null', effective_at: 'lte.' + cutoff, limit: '1' }))]);
+  const review = restrictions.length ? null
+    : reviewStrengthRotation(rotation, new Date(state.changed_at).toISOString(), workouts, preferences, cutoff);
+  return { rotation, review, settingsRevision: state?.settings_revision ?? null };
+}
+
+export async function getStrengthRotationReview(db: Supabase) {
+  return (await rotationReviewState(db)).review;
+}
+
+export async function changeStrengthRotation(db: Supabase, input: unknown) {
+  const change = input as Record<string, unknown> | null;
+  if (!change || !isRevision(change.baseSelection) || change.baseSelection < 1 || change.baseSelection >= 2147483647
+    || typeof change.nextDayId !== 'string' || !uuid.test(change.nextDayId)
+    || (change.action !== 'manual' && change.action !== 'review' && change.action !== 'auto')) {
+    throw new ApiError(400, 'INVALID_ROTATION', 'Choose a valid rotation day.');
+  }
+  const nextDay = change.nextDayId.toLowerCase();
+  const manual = change.action === 'manual';
+  const state = manual ? null : await rotationReviewState(db);
+  const review = state?.review;
+  if (!manual && (!review || review.baseSelection !== change.baseSelection || review.nextDayId !== nextDay
+    || review.workoutId !== change.workoutId || review.workoutRevision !== change.workoutRevision
+    || (change.action === 'auto' && review.decision !== 'AUTO'))) {
+    throw new ApiError(409, 'ROTATION_CONFLICT', 'The evidence or preferences changed. Refresh the rotation before confirming.');
+  }
+  const status = await db.rpc<string>('forth_apply_rotation_review', { p_base: change.baseSelection,
+    p_next: nextDay, p_authority: change.action, p_workout: review?.workoutId ?? null, p_workout_revision: review?.workoutRevision ?? null,
+    p_settings_revision: state?.settingsRevision ?? null });
+  if (status === 'active') throw new ApiError(409, 'ACTIVE_WORKOUT', 'Finish or discard the active workout before changing the rotation.');
+  if (status === 'conflict') throw new ApiError(409, 'ROTATION_CONFLICT', 'The rotation changed. Refresh it before choosing again.');
+  if (status !== 'applied') throw new ApiError(400, 'INVALID_ROTATION', 'That day is unavailable in this rotation.');
+  return readStrengthRotation(db);
 }

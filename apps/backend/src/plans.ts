@@ -2,6 +2,11 @@ import { configVersion, evaluateEngine, type EngineInput, type PlanningGoal, typ
 import type { ActivitySummaryInput, DayCoverageInput, Sport } from '../../../packages/engine-core/src/history';
 import { ApiError, calendarDay, record, uuid } from './http';
 import type { Supabase } from './supabase';
+import { readWorkoutSessions } from './workoutSessions';
+import { gymPlanningWorkload } from '../../../packages/engine-core/src/strengthWorkload';
+import exerciseCatalog from '../../../src/training/exercises/exercise-catalog.json';
+
+const exerciseMuscles = new Map(exerciseCatalog.exercises.map(item => [item.id, item.primaryMuscles]));
 
 export const planSports = ['RUN_OUTDOOR', 'WALK', 'HIKE', 'BIKE_INDOOR', 'POOL_SWIM', 'MOBILITY', 'STRENGTH'] as const;
 type PlanSport = typeof planSports[number];
@@ -160,7 +165,7 @@ async function digest(value: unknown): Promise<string> {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function preparePlan(db: Supabase, timeZone: string, raw: unknown) {
+async function preparePlan(db: Supabase, timeZone: string, raw: unknown, strengthEnabled: boolean) {
   const now = new Date();
   const date = new Intl.DateTimeFormat('en-CA', { timeZone,
     year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
@@ -168,20 +173,29 @@ async function preparePlan(db: Supabase, timeZone: string, raw: unknown) {
   const localToday = `${part('year')}-${part('month')}-${part('day')}`;
   const inputs = getPlanInputs(raw);
   const watermark = await syncVersion(db);
-  const [activitySummaries, sourceCoverage] = await Promise.all([history(db, localToday), coverage(db, localToday)]);
+  const [activitySummaries, sourceCoverage, gym] = await Promise.all([history(db, localToday), coverage(db, localToday),
+    strengthEnabled ? readWorkoutSessions(db) : Promise.resolve([])]);
   if (watermark !== await syncVersion(db)) throw new ApiError(409, 'HISTORY_CHANGED', 'History changed while preparing this plan. Try again.');
   const searchLimits = { beamWidth: 2, nodeBudget: 640 };
-  const result = evaluateEngine({ ...inputs, userId: db.owner, localToday, cutoff: new Date().toISOString(), activitySummaries, sourceCoverage, searchLimits });
+  const cutoff = new Date().toISOString();
+  const fixed = gymPlanningWorkload(gym, { today: localToday, cutoff, timeZone, exerciseMuscles,
+    importedStrength: activitySummaries.filter(item => item.sport === 'STRENGTH').map(item => {
+      const duration = item.elapsedS ?? item.movingS;
+      return { startedAt: item.startedAt, duration: typeof duration === 'number' ? duration : null };
+    }) });
+  const result = evaluateEngine({ ...inputs, calendar: { ...inputs.calendar, fixed },
+    userId: db.owner, localToday, cutoff, activitySummaries, sourceCoverage, searchLimits });
   const { sessions, startDate, endDate, planningReasons, fixedConflicts, status } = result.detailedPlan;
   const canApprove = result.decision.requiresApproval && sessions.length > 0 && fixedConflicts.length === 0;
   const output = { startDate, endDate, sessions, planningReasons, status, canApprove, engineVersion: result.engineVersion,
     profileState: result.profileState, recoveryGuard: result.recoveryGuard };
   return { watermark, plan: { ...output,
-    fingerprint: await digest({ owner: db.owner, configVersion, searchLimits, inputs, watermark, activitySummaries, sourceCoverage, output }) } };
+    fingerprint: await digest({ owner: db.owner, configVersion, searchLimits, inputs, watermark, activitySummaries, sourceCoverage,
+      ...(fixed.length ? { fixed } : {}), output }) } };
 }
 
-export async function buildPlan(db: Supabase, timeZone: string, raw: unknown) {
-  return (await preparePlan(db, timeZone, raw)).plan;
+export async function buildPlan(db: Supabase, timeZone: string, raw: unknown, strengthEnabled = false) {
+  return (await preparePlan(db, timeZone, raw, strengthEnabled)).plan;
 }
 
 type RevisionRow = { id: string; input_fingerprint: string; starts_on: string; ends_before: string };
@@ -209,13 +223,13 @@ export async function readPublishedPlan(db: Supabase) {
     sport: row.sport, title: row.title, workout: row.workout, status: row.status, linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }
 
-export async function publishPlan(db: Supabase, timeZone: string, { revisionId, fingerprint, inputs }: Record<string, unknown>) {
+export async function publishPlan(db: Supabase, timeZone: string, { revisionId, fingerprint, inputs }: Record<string, unknown>, strengthEnabled = false) {
   if (typeof revisionId !== 'string' || !uuid.test(revisionId) || typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) {
     throw new ApiError(400, 'INVALID_REVISION', 'Review a plan before approving it.');
   }
   const existing = await getRevision(db, revisionId);
   if (existing?.input_fingerprint === fingerprint) return { status: 'replayed', revisionId };
-  const { plan, watermark } = await preparePlan(db, timeZone, inputs);
+  const { plan, watermark } = await preparePlan(db, timeZone, inputs, strengthEnabled);
   if (plan.fingerprint !== fingerprint || !plan.canApprove) {
     throw new ApiError(409, 'STALE_PLAN', 'Your planning data changed. Generate a new preview.');
   }

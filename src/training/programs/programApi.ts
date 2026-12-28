@@ -1,13 +1,25 @@
 import { AccountError, request } from '../../account/api';
 import { parseProgramDraft, type ProgramChange, type ProgramVersion, type RotationSelection, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
+import type { RotationReview } from '../../../packages/engine-core/src/strengthRotation';
 
-async function fetchPrograms(owner: string, path: string, signal: AbortSignal, change?: ProgramChange | RotationSelection) {
+type RotationAction = { action: 'manual' | 'auto' | 'review'; baseSelection: number; nextDayId: string;
+  workoutId?: string; workoutRevision?: number };
+
+async function fetchPrograms(owner: string, path: string, signal: AbortSignal, change?: ProgramChange | RotationSelection | RotationAction) {
   const response = await request(path, { method: change ? 'POST' : 'GET', signal,
     headers: { 'X-Forth-User': owner }, body: change ? JSON.stringify(change) : undefined });
   const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
   if (!response.ok || !data) throw new AccountError(data?.error?.message || 'FORTH could not reach your programs.',
     response.status, null, data?.error?.code ?? null);
   return data;
+}
+
+export async function fetchRotationReview(owner: string, signal: AbortSignal): Promise<RotationReview | null> {
+  return (await fetchPrograms(owner, '/api/strength/rotation-review', signal)).review;
+}
+
+export async function applyRotationReview(owner: string, action: RotationAction, signal: AbortSignal): Promise<StrengthRotation> {
+  return (await fetchPrograms(owner, '/api/strength/rotation-review', signal, action)).rotation;
 }
 
 export async function readRotation(owner: string, signal: AbortSignal, change?: RotationSelection): Promise<StrengthRotation | null> {

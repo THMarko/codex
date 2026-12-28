@@ -12,6 +12,7 @@ type Observation = {
   date: string;
   workoutId: string;
   name: string;
+  exerciseId: string;
   gymName?: string;
   restSeconds?: number;
   sets: number;
@@ -32,7 +33,8 @@ export type StrengthTrendReview = {
 } & (
   { kind: 'progress-load'; maxIncreaseKg: number } |
   { kind: 'progress-reps'; nextMaximum: number } |
-  { kind: 'deload'; nextSets: number }
+  { kind: 'deload'; nextSets: number } |
+  { kind: 'optimization'; exerciseId: string }
 );
 
 function observedWork(workout: WorkoutDraft, date: string): { key: string; entry: Observation | null }[] {
@@ -61,7 +63,7 @@ function observedWork(workout: WorkoutDraft, date: string): { key: string; entry
       // An interrupted or incomparable exposure breaks the sequence for this exercise.
       return [{ key, entry: null }];
     }
-    const entry: Observation = { date, workoutId: workout.id, name: exercise.name,
+    const entry: Observation = { date, workoutId: workout.id, name: exercise.name, exerciseId: exercise.exerciseId,
       gymName: weighted ? gym.name : undefined, restSeconds: group.restSeconds,
       sets: group.count, minimum: group.minimum, maximum: group.maximum ?? group.minimum,
       observedMinimum: Math.min(...working.map(set => set.value)), loadKg: weighted ? weightedLoad : undefined,
@@ -76,9 +78,9 @@ function samePrescription(a: Observation, b: Observation) {
 }
 
 export function strengthTrendReviews(history: readonly WorkoutDraft[], options: {
-  cutoff: string; timeZone: string; progression: boolean; deload: boolean;
+  cutoff: string; timeZone: string; progression: boolean; deload: boolean; optimization?: boolean;
 }): StrengthTrendReview[] {
-  if (!options.progression && !options.deload) return [];
+  if (!options.progression && !options.deload && !options.optimization) return [];
   const cutoff = Date.parse(options.cutoff);
   const recent = history.filter(workout => workout.status === 'completed' && workout.gymFinish
     && workout.finishedAt && workout.finishedAt <= options.cutoff && Date.parse(workout.startedAt) >= cutoff - historyDays * dayMs)
@@ -121,6 +123,12 @@ export function strengthTrendReviews(history: readonly WorkoutDraft[], options: 
       continue;
     }
     const successes = sequence.slice(0, 3);
+    if (options.optimization && recovery.state !== 'CAUTION' && latest.minimum < latest.maximum && sequence.length === 4
+      && span(sequence) >= 14 && sequence.every(entry => !entry.fatigue && entry.observedMinimum === latest.observedMinimum)
+      && latest.observedMinimum >= latest.minimum && latest.observedMinimum < latest.maximum) {
+      results.push({ ...review(sequence), kind: 'optimization', exerciseId: latest.exerciseId });
+      continue;
+    }
     if (!options.progression || recovery.state === 'CAUTION' || successes.length < 3 || span(successes) < 7
       || !successes.every(entry => !entry.fatigue && entry.observedMinimum >= latest.maximum)) continue;
     if (latest.loadKg === undefined && latest.maximum < 500) {

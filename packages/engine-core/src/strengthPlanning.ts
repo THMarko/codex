@@ -9,7 +9,7 @@ import type { WorkoutDraft } from '../../user-sync/src/workoutSession';
 import { gymSessionDay } from '../../user-sync/src/gymAdjustment';
 
 export const strengthPlannerVersion = 'strength-plan-1';
-export type StrengthCourseExercise = Pick<PlannedExercise, 'exerciseId' | 'name' | 'equipment' | 'measurement'>;
+export type StrengthCourseExercise = Pick<PlannedExercise, 'exerciseId' | 'name' | 'equipment' | 'measurement'> & { primaryMuscles?: readonly string[] };
 type Movement = 'squat' | 'hinge' | 'push' | 'pull' | 'press' | 'pulldown' | 'core';
 
 const families: Record<Movement, readonly string[]> = {
@@ -51,6 +51,8 @@ export type StrengthPlanningInput = {
   experience: 'New to the gym' | 'Some experience' | 'Experienced' | null;
   catalog: readonly StrengthCourseExercise[]; equipment: readonly string[]; gymId?: string;
   workouts: readonly WorkoutDraft[]; recovery: GuardInput;
+  exerciseGoals?: readonly { exerciseId: string; accessories: readonly string[] }[];
+  recoveryPlanning?: boolean;
   availability: readonly { weekday: number; minutes?: number }[];
   danceDates: readonly string[]; blockedDates?: readonly string[]; fixed: readonly FixedSession[];
 };
@@ -133,12 +135,22 @@ export function generateStrengthPlan(input: StrengthPlanningInput, newId: () => 
   const weights = new Map<string, StrengthPlanReview['weightSources'][number]>();
   const missing: StrengthPlanReview['missingMovements'] = [];
   const seen = new Set<string>();
-  const busyTrainingWeek = new Set(input.fixed.filter(item => item.actual && item.demanding &&
+  const busyTrainingWeek = input.recoveryPlanning !== false && new Set(input.fixed.filter(item => item.actual && item.demanding &&
     dayNumber(item.date) >= dayNumber(input.recovery.localToday) - 6 && item.date <= input.recovery.localToday).map(item => item.date)).size >= 2;
-  const totalSets = readiness.state === 'CAUTION' || busyTrainingWeek ? 1 : input.experience === 'Experienced' && evidenceCount >= 4
+  const cautious = input.recoveryPlanning !== false && readiness.state === 'CAUTION';
+  const totalSets = cautious || busyTrainingWeek ? 1 : input.experience === 'Experienced' && evidenceCount >= 4
     && readiness.state === 'NO_EXTRA_CAUTION' ? 3 : 2;
   const preset = targetByGoal[input.primaryGoal];
   const supportingGoals = [...new Set(input.secondaryGoals)].filter(goal => goal !== input.primaryGoal);
+  const aim = new Set(input.exerciseGoals?.map(goal => goal.exerciseId));
+  const accessories = [...new Set(input.exerciseGoals?.flatMap(goal => goal.accessories) ?? [])];
+  const equipped = (exercise: StrengthCourseExercise) => exercise.equipment === 'Bodyweight' || equipment.has(exercise.equipment);
+  const reviewCandidates = (ids: Iterable<string>, baseExercise: StrengthCourseExercise) => [...ids].flatMap(id => {
+    const exercise = known.get(id);
+    return exercise && equipped(exercise) && exercise.measurement === baseExercise.measurement
+      && exercise.primaryMuscles?.[0] && exercise.primaryMuscles[0] === baseExercise.primaryMuscles?.[0]
+      ? [exercise] : [];
+  });
   let accessoryIndex = 0;
   const days = splits[input.split].map(({ name, movements }) => {
     const exercises: PlannedExercise[] = [];
@@ -147,20 +159,24 @@ export function generateStrengthPlan(input: StrengthPlanningInput, newId: () => 
         const candidate = known.get('free-exercise-db:' + id);
         return candidate && (candidate.equipment === 'Bodyweight' || equipment.has(candidate.equipment)) ? [candidate] : [];
       });
-      const ranked = candidates.sort((left, right) => Number(seen.has(left.exerciseId)) - Number(seen.has(right.exerciseId)) ||
+      const ranked = candidates.sort((left, right) => Number(aim.has(right.exerciseId)) - Number(aim.has(left.exerciseId))
+        || Number(seen.has(left.exerciseId)) - Number(seen.has(right.exerciseId)) ||
         (Number(left.equipment === 'Bodyweight') - Number(right.equipment === 'Bodyweight')) * (prefersKnownEquipment ? 1 : -1));
       // Keep a horizontal press when a vertical press cannot be equipped.
-      const exercise = ranked[0] ?? (movement === 'press' && !movements.includes('push') ? known.get('free-exercise-db:Pushups') : undefined);
-      if (!exercise) { missing.push({ day: name, movement }); continue; }
-      seen.add(exercise.exerciseId);
+      const baseExercise = ranked[0] ?? (movement === 'press' && !movements.includes('push') ? known.get('free-exercise-db:Pushups') : undefined);
+      if (!baseExercise) { missing.push({ day: name, movement }); continue; }
       const primary = exercises.length < 2;
+      const exercise = [...reviewCandidates(aim, baseExercise), ...(!primary ? reviewCandidates(accessories, baseExercise) : [])]
+        .find(item => !exercises.some(entry => entry.exerciseId === item.exerciseId)) ?? baseExercise;
+      seen.add(exercise.exerciseId);
       const target = primary || !supportingGoals.length ? preset : targetByGoal[supportingGoals[accessoryIndex++ % supportingGoals.length]];
       const timed = exercise.measurement === 'Duration' || exercise.measurement === 'Distance';
       const minimum = timed ? 20 : target.min;
-      const evidence = readiness.state === 'CAUTION' || busyTrainingWeek ? undefined : observedWeight(input, exercise, minimum, history);
+      const evidence = cautious || busyTrainingWeek ? undefined : observedWeight(input, exercise, minimum, history);
       if (evidence) weights.set(exercise.exerciseId, evidence);
       exercises.push({
-        ...exercise, id: newId(), priority: primary ? 'Primary' : 'Accessory',
+        exerciseId: exercise.exerciseId, name: exercise.name, equipment: exercise.equipment, measurement: exercise.measurement,
+        id: newId(), priority: primary ? 'Primary' : 'Accessory',
         sets: [{ id: newId(), type: 'Working', count: totalSets, minimum, ...(!timed ? { maximum: target.max } : {}),
           ...(evidence ? { loadKg: evidence.kg } : {}), restSeconds: timed ? 60 : target.rest }],
       });

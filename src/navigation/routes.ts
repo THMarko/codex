@@ -10,7 +10,7 @@ const paths: Record<View, string> = {
 
 const sections: Partial<Record<View, readonly string[]>> = {
   Today: ['habits', 'supplements'],
-  Training: ['training-profile', 'training-goals'],
+  Training: ['training-profile', 'training-goals', 'strength-goals'],
   Progress: ['habit-consistency'],
   Settings: ['appearance', 'training', 'notifications', 'integrations', 'together-privacy', 'account'],
 };
