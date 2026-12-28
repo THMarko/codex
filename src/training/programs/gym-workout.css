@@ -39,3 +39,9 @@
 .gym-swap label { display: grid; gap: 4px; }
 .gym-swap :is(input, select) { min-inline-size: 0; min-block-size: 44px; padding: 6px 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }
+
+.gym-order { margin-block: 8px; }
+.gym-order > ol { display: grid; gap: 8px; padding-inline-start: 24px; margin-block: 0 8px; }
+.gym-order-item { padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.gym-order-item small { display: block; margin-block-start: 3px; }
+.gym-order-item .strength-actions { margin-block-start: 4px; }

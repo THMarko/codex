@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { completedGymExercises, extraGymSetTargets, gymSet, gymSetKey, gymSetLoad, gymSetMetric, nextGymSet, previousGymSet, updateGymSets,
   type GymExerciseCompletion, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
-import { applyGymAdjustment, type GymAdjustment, type GymReplacement } from '../../../packages/user-sync/src/gymAdjustment';
+import { applyGymAdjustment, orderedGymExercises, type GymAdjustment, type GymReplacement } from '../../../packages/user-sync/src/gymAdjustment';
 import { programMeasurements, type PlannedExercise, type ProgramMeasurement, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 import { timeZoneName, type GymWorkoutChange, type WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 import { WorkoutStore, workoutQueueChanged } from '../../sync/workoutStore';
@@ -285,8 +285,10 @@ export function GymWorkoutView({ workout, owner, leave }: {
   const snapshot = session?.draft.gymWorkout;
   const actual = session?.draft.gymSets ?? [];
   const completed = new Set(session?.draft.gymCompleted ?? []);
-  const current = snapshot?.day.exercises.find(exercise => !completed.has(exercise.id));
   const adjustments = session?.draft.gymAdjustments;
+  const exercises = snapshot ? orderedGymExercises(snapshot.day, adjustments?.order) : [];
+  const currentPosition = exercises.findIndex(exercise => !completed.has(exercise.id));
+  const current = exercises[currentPosition];
   const skipped = adjustments?.skipped ?? [];
   const replacement = current ? adjustments?.swaps[current.id] : undefined;
   const plannedTarget = snapshot && current && nextGymSet({ ...snapshot.day, exercises: [current] }, actual, skipped);
@@ -296,9 +298,17 @@ export function GymWorkoutView({ workout, owner, leave }: {
   const lastActual = actual[actual.length - 1];
   const previousGroup = snapshot?.day.exercises.find(exercise => exercise.id === lastActual?.exerciseId)
     ?.sets.find(group => group.id === lastActual?.groupId);
-  const extras = snapshot ? extraGymSetTargets(snapshot.day, actual).filter(item => !completed.has(item.exercise.id))
+  const extras = snapshot ? extraGymSetTargets({ ...snapshot.day, exercises }, actual).filter(item => !completed.has(item.exercise.id))
     .map(item => ({ ...item, replacement: adjustments?.swaps[item.exercise.id] })) : [];
   const addingExtra = session !== undefined && extraSession === session.draft.id && extras.length > 0;
+  function reorder(from: number, to: number) {
+    if (!session || from === to || to < 0 || to >= exercises.length) return;
+    const order = exercises.map(exercise => exercise.id);
+    const [moved] = order.splice(from, 1);
+    order.splice(to, 0, moved);
+    workout.adjust(session, { kind: 'reorder', order });
+  }
+
   function completionControl(exercise: { id: string; name: string }) {
     return <label className="gym-exercise-complete">
       <input type="checkbox" checked={completed.has(exercise.id)} disabled={workout.saving}
@@ -347,6 +357,31 @@ export function GymWorkoutView({ workout, owner, leave }: {
         save={next => workout.adjust(session, { kind: 'swap', exerciseId: current.id, replacement: next }, () => setSwapping(null))} />}
       {session && addingExtra && <ExtraSetInput choices={extras} preferredExercise={current?.id}
         planned={target} session={session} workout={workout} close={() => setExtraSession(null)} afterSet={restTimer.afterSet} />}
+      {session && exercises.length > 1 && !addingExtra && !showSwap && <details className="gym-recorded gym-order" key={'order/' + session.draft.id}>
+        <summary>Workout order</summary>
+        <ol>
+          {exercises.map((exercise, index) => {
+            const name = adjustments?.swaps[exercise.id]?.name ?? exercise.name;
+            const active = index === currentPosition;
+            const done = completed.has(exercise.id);
+            return <li className="gym-order-item" key={exercise.id} aria-current={active ? 'step' : undefined}>
+              <div><strong>{name}</strong>{active && <small>Current exercise</small>}{done && <small>Complete</small>}</div>
+              <div className="strength-actions">
+                {!active && !done && <button className="goal-add" type="button" disabled={workout.saving}
+                  aria-label={'Train now · ' + name} onClick={() => reorder(index, currentPosition)}>Train now</button>}
+                <button className="goal-add" type="button" disabled={workout.saving || index === 0}
+                  aria-label={'Move up · ' + name} onClick={() => reorder(index, index - 1)}>Move up</button>
+                <button className="goal-add" type="button" disabled={workout.saving || index === exercises.length - 1}
+                  aria-label={'Move down · ' + name} onClick={() => reorder(index, index + 1)}>Move down</button>
+              </div>
+            </li>;
+          })}
+        </ol>
+        {adjustments?.order && <button className="goal-add" type="button" disabled={workout.saving}
+          onClick={() => workout.adjust(session, { kind: 'reorder', order: snapshot.day.exercises.map(exercise => exercise.id) })}>
+          Restore program order
+        </button>}
+      </details>}
       {session && <GymRestTimer key={session.draft.id} clock={restTimer}
         prescribedSeconds={previousGroup?.restSeconds ?? target?.group.restSeconds ?? 60} />}
       {session && skipped.length > 0 && <details className="gym-recorded">
@@ -386,7 +421,7 @@ export function GymWorkoutView({ workout, owner, leave }: {
         })}</ol>
       </details>}
       <ol className="gym-prescriptions">
-        {snapshot.day.exercises.map(exercise => <li className="card" key={exercise.id}>
+        {exercises.map(exercise => <li className="card" key={exercise.id}>
           <h2>{exercise.name}</h2>
           <p>{exercise.equipment} · {exercise.priority}</p>
           {adjustments?.swaps[exercise.id] && <p>Swapped for {adjustments.swaps[exercise.id].name}</p>}

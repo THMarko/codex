@@ -88,7 +88,7 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
       ...(gymWorkout.rotationRevision === undefined ? {} : { rotationRevision: gymWorkout.rotationRevision }),
       gym: gymWorkout.gym ? { id: gymWorkout.gym.id.toLowerCase(), name: gymWorkout.gym.name.trim() } : null },
       ...(actual.length ? { gymSets: actual } : {}), ...(completed.length ? { gymCompleted: completed } : {}),
-      ...(edited && (edited.skipped.length || Object.keys(edited.swaps).length) ? { gymAdjustments: edited } : {}),
+      ...(edited && (edited.skipped.length || Object.keys(edited.swaps).length || edited.order) ? { gymAdjustments: edited } : {}),
       ...(gymFinish ? { gymFinish } : {}) };
   } catch { return null; }
 }

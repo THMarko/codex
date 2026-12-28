@@ -2,10 +2,11 @@ import { programMeasurement, type ProgramDay, type ProgramMeasurement } from './
 
 export type GymSlot = { exerciseId: string; groupId: string; number: number };
 export type GymReplacement = { exerciseId: string; name: string; equipment: string; measurement: ProgramMeasurement };
-export type GymAdjustments = { skipped: GymSlot[]; swaps: Record<string, GymReplacement> };
+export type GymAdjustments = { skipped: GymSlot[]; swaps: Record<string, GymReplacement>; order?: string[] };
 export type GymAdjustment =
   | { kind: 'skip' | 'restore'; slot: GymSlot }
-  | { kind: 'swap'; exerciseId: string; replacement: GymReplacement | null };
+  | { kind: 'swap'; exerciseId: string; replacement: GymReplacement | null }
+  | { kind: 'reorder'; order: string[] };
 
 export function gymSlot(value: unknown): GymSlot | null {
   if (!value || typeof value !== 'object') return null;
@@ -32,12 +33,22 @@ function plannedSlot(day: ProgramDay, slot: GymSlot) {
   return !!group && slot.number >= 1 && slot.number <= group.count;
 }
 
+function exerciseOrder(day: ProgramDay, value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length !== day.exercises.length) return null;
+  const ids = new Set(day.exercises.map(exercise => exercise.id));
+  return Array.from(value).every(id => ids.delete(id)) ? [...value] : null;
+}
+
 export function gymAdjustment(day: ProgramDay, value: unknown): GymAdjustment | null {
   if (!value || typeof value !== 'object') return null;
   const event = value as GymAdjustment;
   if (event.kind === 'skip' || event.kind === 'restore') {
     const slot = gymSlot(event.slot);
     return slot && plannedSlot(day, slot) ? { kind: event.kind, slot } : null;
+  }
+  if (event.kind === 'reorder') {
+    const order = exerciseOrder(day, event.order);
+    return order ? { kind: 'reorder', order } : null;
   }
   if (event.kind !== 'swap') return null;
   const exercise = day.exercises.find(item => item.id === event.exerciseId);
@@ -48,7 +59,7 @@ export function gymAdjustment(day: ProgramDay, value: unknown): GymAdjustment | 
 
 export function gymAdjustments(day: ProgramDay, value: unknown, actual: readonly GymSlot[]): GymAdjustments | null {
   if (!value || typeof value !== 'object') return null;
-  const { skipped, swaps } = value as GymAdjustments;
+  const { skipped, swaps, order: requestedOrder } = value as GymAdjustments;
   if (!Array.isArray(skipped) || skipped.length > 8640 || !swaps || typeof swaps !== 'object' || Array.isArray(swaps)) return null;
   const occupied = new Set(actual.map(gymSetKey));
   const slots: GymSlot[] = [];
@@ -65,24 +76,38 @@ export function gymAdjustments(day: ProgramDay, value: unknown, actual: readonly
     if (event?.kind !== 'swap' || !event.replacement) return null;
     replacements[exercise.id] = event.replacement;
   }
-  return Object.keys(swaps).length === Object.keys(replacements).length ? { skipped: slots, swaps: replacements } : null;
+  if (Object.keys(swaps).length !== Object.keys(replacements).length) return null;
+  const order = requestedOrder === undefined ? undefined : exerciseOrder(day, requestedOrder);
+  if (order === null) return null;
+  const changed = order?.some((id, index) => id !== day.exercises[index].id);
+  return { skipped: slots, swaps: replacements, ...(changed ? { order } : {}) };
 }
 
 export function applyGymAdjustment(day: ProgramDay, current: GymAdjustments | undefined, change: GymAdjustment,
   actual: readonly GymSlot[], completed: readonly string[]): GymAdjustments | null {
   const event = gymAdjustment(day, change);
-  if (!event || completed.includes(event.kind === 'swap' ? event.exerciseId : event.slot.exerciseId)) return null;
+  if (!event) return null;
+  if (event.kind === 'reorder') {
+    return gymAdjustments(day, { skipped: current?.skipped ?? [], swaps: current?.swaps ?? {}, order: event.order }, actual);
+  }
+  if (completed.includes(event.kind === 'swap' ? event.exerciseId : event.slot.exerciseId)) return null;
   const skipped = current?.skipped ?? [];
   const swaps = { ...current?.swaps };
   if (event.kind === 'swap') {
     if (event.replacement) swaps[event.exerciseId] = event.replacement;
     else delete swaps[event.exerciseId];
-    return gymAdjustments(day, { skipped, swaps }, actual);
+    return gymAdjustments(day, { skipped, swaps, order: current?.order }, actual);
   }
   const key = gymSetKey(event.slot);
   const next = skipped.filter(slot => gymSetKey(slot) !== key);
   if (event.kind === 'skip') next.push(event.slot);
-  return gymAdjustments(day, { skipped: next, swaps }, actual);
+  return gymAdjustments(day, { skipped: next, swaps, order: current?.order }, actual);
+}
+
+export function orderedGymExercises(day: ProgramDay, order?: readonly string[]) {
+  if (!order) return day.exercises;
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...day.exercises].sort((first, second) => (positions.get(first.id) ?? order.length) - (positions.get(second.id) ?? order.length));
 }
 
 export function sameGymReplacement(first?: GymReplacement, second?: GymReplacement) {
