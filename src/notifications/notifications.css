@@ -1,0 +1,72 @@
+.notification-trigger { position: relative; }
+.notification-dot {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.notification-settings, .notification-device { display: grid; gap: 14px; justify-items: start; }
+.notification-device { padding-top: 20px; margin-top: 20px; border-top: 1px solid var(--line, #555); }
+.notification-settings fieldset { width: 100%; margin: 0; min-width: 0; padding: 10px 0 0; border: 0; }
+.notification-settings legend { font-weight: 650; }
+.notification-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.notification-option input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: currentColor; }
+.notification-option small, .notification-time, .notification-item time { display: block; }
+.notification-option small, .notification-muted, .notification-settings small, .notification-item time { color: var(--muted); }
+.notification-option small { margin-top: 3px; }
+.notification-hours, .notification-inbox-actions, .notification-inbox-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.notification-hours { margin-bottom: 6px; }
+.notification-time input {
+  display: block;
+  margin: 5px 0 0;
+  min-height: 44px;
+  font: inherit;
+}
+.notification-inbox-heading { justify-content: space-between; }
+.notification-inbox-heading h2 { margin: 0; }
+.notification-inbox-actions { margin-top: 15px; }
+.notification-items { margin: 12px 0; padding: 0; list-style: none; }
+.notification-items li + li { border-top: 1px solid var(--line, #555); }
+.notification-item {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 13px 0;
+  text-align: start;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.notification-item-category { font-weight: 650; }
+.notification-item-new { margin-inline-start: 8px; font-size: .75rem; color: var(--muted); font-weight: 400; }
+.notification-toast {
+  position: fixed;
+  z-index: 30;
+  inset: max(12px, env(safe-area-inset-top)) 14px auto auto;
+  width: min(360px, calc(100% - 28px));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 8px 12px;
+  padding: 14px;
+  background: var(--surface, #1b1b1b);
+}
+.notification-toast p { margin: 0; padding-top: 6px; }
+.notification-toast button.goal-add { grid-row: 2; justify-self: start; }
+.notification-dismiss { grid-column: 2; grid-row: 1; width: 44px; height: 44px; font-size: 1.25rem; }

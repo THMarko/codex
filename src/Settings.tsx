@@ -5,6 +5,8 @@ import { destinationHref, type Destination } from './navigation/routes';
 import { TodayLayoutEditor } from './ui/TodayDashboard';
 import GymProfiles from './training/exercises/GymProfiles';
 import { GymModeSettingsForm } from './training/programs/GymModeSettings';
+import { NotificationSettingsPanel } from './notifications/Notifications';
+import type { NotificationsState } from './notifications/useNotifications';
 import { engineFeatureLabels } from '../packages/user-sync/src/strengthEnginePreferences';
 
 type Section = {
@@ -14,10 +16,11 @@ type Section = {
   content: ReactNode;
 };
 
-export default function Settings({ compact, account, navigate, query, setQuery }: {
+export default function Settings({ compact, account, navigate, notifications, query, setQuery }: {
   compact: boolean;
   account: AccountArea;
   navigate: (destination: Destination) => void;
+  notifications: NotificationsState;
   query: string;
   setQuery: (value: string) => void;
 }) {
@@ -49,8 +52,9 @@ export default function Settings({ compact, account, navigate, query, setQuery }
         <GymProfiles />
         <GymModeSettingsForm />
       </> },
-    { id: 'notifications', name: 'Notifications', terms: 'reminders vitamins supplements dose time alerts taken',
-      content: shortcut('Supplement reminders', { view: 'Today', section: 'supplements' }) },
+    { id: 'notifications', name: 'Notifications', terms: 'reminders vitamins supplements dose time alerts taken quiet hours sound device recovery workout together program',
+      content: <NotificationSettingsPanel state={notifications}
+        scheduleLink={shortcut('Manage supplement schedule', { view: 'Today', section: 'supplements' })} /> },
     { id: 'integrations', name: 'Integrations', terms: 'intervals icu provider sync export import wearable offline refresh status',
       content: account.integrations },
     { id: 'together-privacy', name: 'Together & privacy', terms: 'friends group invitations share membership',

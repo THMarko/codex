@@ -1312,3 +1312,38 @@ test('pairs clear wearable strength overlaps and leaves competing recordings in 
   assert.ok(competition.every(item => !item.automatic));
   assert.ok(gymPairCandidates([session, { ...session, id: 'nearby' }], [activity]).every(item => !item.automatic));
 });
+
+test('notification preferences and inbox use the verified FORTH owner and saved time zone', async () => {
+  const multi = { ...env, FORTH_MULTI_USER_ENABLED: 'true' };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/user_preferences': [{ time_zone: 'Europe/Budapest', revision: 1 }],
+    '/rest/v1/rpc/forth_notification_settings': args => {
+      assert.equal(args.p_user_id, revision);
+      assert.deepEqual(args.p_enabled, ['workout', 'supplements']);
+      assert.equal(args.p_quiet_start, '22:17');
+      assert.equal(args.p_quiet_end, '06:53');
+      assert.equal(args.p_reminder_time, '18:08');
+      return Response.json(args.p_revision === 0);
+    },
+    '/rest/v1/rpc/forth_notification_inbox': args => {
+      assert.equal(args.p_user_id, revision);
+      assert.equal(args.p_zone, 'Europe/Budapest');
+      return Response.json({ settings: { revision: 1 }, quiet: false, items: [], alertId: null });
+    },
+  }, revision);
+  const send = options => handleApi(request('notifications', { account: revision, ...options }), multi, fetcher);
+  assert.equal((await send({ account: owner, method: 'GET' })).status, 409);
+  assert.equal((await send({ authenticated: false, method: 'GET' })).status, 401);
+  assert.equal((await send({ data: { action: 'poll' }, from: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await send({ data: { action: 'read', ids: [null] } })).status, 400);
+  const data = { action: 'settings', revision: 0, enabled: ['workout', 'supplements'],
+    quietStart: '22:17', quietEnd: '06:53', reminderTime: '18:08' };
+  assert.equal((await send({ data: { ...data, enabled: ['unknown'] } })).status, 400);
+  assert.equal((await send({ data: { ...data, quietStart: '24:00' } })).status, 400);
+  assert.equal((await send({ data: { ...data, revision: 3 } })).status, 409);
+  assert.equal((await send({ data })).status, 200);
+  assert.equal((await send({ data: { action: 'poll', p_user_id: owner } })).status, 200);
+  assert.equal((await send({ data: { action: 'read', ids: [owner] } })).status, 200);
+  assert.deepEqual(calls.filter(call => call.pathname.endsWith('/forth_notification_inbox')).map(call => call.payload.p_action),
+    ['get', 'poll', 'read']);
+});

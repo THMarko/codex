@@ -11,6 +11,8 @@ import { useCompactLayout } from './navigation/useDeviceMode';
 import type { ProgramDraft } from '../packages/user-sync/src/strengthProgram';
 import { readStrengthWorkspace } from './training/exercises/strengthWorkspace';
 import Settings from './Settings';
+import { NotificationCenter } from './notifications/Notifications';
+import { useNotifications } from './notifications/useNotifications';
 import MonthCalendar from './MonthCalendar';
 import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './PersonalEvents';
 import WorkoutCommitments, { workoutCommitments } from './WorkoutCommitments';
@@ -87,6 +89,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const routes = useForthNavigation(session.userId ?? 'local');
   const compact = useCompactLayout();
   const view = routes.destination.view;
+  const notifications = useNotifications(session.userId, account.online && view !== 'Gym');
   const gymWorkout = useGymWorkout(session.userId, session.timeZone);
   const canStartFreestyle = compact && gymWorkout.ready && gymWorkout.active.length === 0;
   const completedGymSets = gymWorkout.lastFinished?.draft.gymSets?.length ?? 0;
@@ -432,6 +435,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       </div>
       <div className="masthead-controls">
         {!account.online && <span className="account-offline" role="status">Offline</span>}
+        <NotificationCenter state={notifications} navigate={routes.navigate} />
         <button className="profile-trigger" type="button" aria-label="Profile and settings"
           aria-current={view === 'Settings' ? 'page' : undefined} onClick={() => navigate('Settings')}>
           <ProfileIcon />
@@ -566,7 +570,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       }, {})} />}
       {view === 'Training' && session.authenticated && <EngineReview revision={activePlan.plan?.revisionId} changed={activePlan.refresh} readOnly={compact} />}
       {view === 'Training' && <TrainingProfile readOnly={compact} />}
-      {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate}
+      {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate} notifications={notifications}
         query={settingsQuery} setQuery={setSettingsQuery} />}
       {view === 'Together' && <Suspense fallback={<section className="card" role="status">Loading Together…</section>}>
       <Together authenticated={session.authenticated} owner={session.userId} compact={compact}

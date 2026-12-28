@@ -4,6 +4,7 @@ import { accountProtocol, isDataKey, isRevision, isStrengthDataKey, syncBatchSiz
 import { timeZoneName, type AccountPreferences } from '../../../packages/user-sync/src/workoutSession';
 import { readAccountPreferences, saveAccountPreferences } from './accountPreferences';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
+import { notifications } from './notifications';
 import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readOlderIntervalsWorkouts, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
@@ -178,6 +179,10 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     const defaultTimeZone = legacyOwner(db.owner) ? timeZoneName(env.FORTH_TIME_ZONE) ?? 'Europe/Belgrade' : 'UTC';
     let preferencesRequest: Promise<AccountPreferences> | undefined;
     const preferences = () => preferencesRequest ??= readAccountPreferences(db, defaultTimeZone);
+    if (path === '/api/notifications' && (request.method === 'GET' || request.method === 'POST')) {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      return json(await notifications(db, (await preferences()).timeZone, request.method === 'POST' ? await body(request) : undefined));
+    }
     if (path === '/api/strength/history' && request.method === 'GET') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (env.FORTH_STRENGTH_SYNC_ENABLED !== 'true') throw new ApiError(404, 'NOT_FOUND', 'This feature is unavailable.');

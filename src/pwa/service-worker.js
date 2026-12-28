@@ -42,6 +42,22 @@ self.addEventListener('activate', event => {
   })());
 });
 
+self.addEventListener('notificationclick', event => {
+  if (event.notification.data?.source !== 'forth-inbox') return;
+  event.notification.close();
+  event.waitUntil((async () => {
+    const target = '/settings?section=notifications';
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = windows.find(client => workspacePaths.has(new URL(client.url).pathname));
+    if (app) {
+      await app.focus();
+      if (new URL(app.url).pathname !== '/gym') app.postMessage({ type: 'forth:open-notifications' });
+      return;
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
