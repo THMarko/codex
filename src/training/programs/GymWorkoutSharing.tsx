@@ -63,15 +63,19 @@ export function SharedGymWorkouts({ owner, groupId }: { owner: string; groupId: 
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<SharedGymSummary[] | null>(null);
   const [error, setError] = useState('');
+  const [working, setWorking] = useState(false);
   useEffect(() => {
     if (!open) return;
     const lifetime = new AbortController();
-    setError('');
-    void shares(owner, groupId, AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])).then(result => {
-      if (!lifetime.signal.aborted) setItems(result);
-    }).catch(problem => {
-      if (!lifetime.signal.aborted) setError(problem instanceof Error ? problem.message : 'Workout summaries are unavailable.');
-    });
+    function refresh() {
+      void shares(owner, groupId, AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])).then(result => {
+        if (!lifetime.signal.aborted) { setItems(result); setError(''); }
+      }).catch(problem => {
+        if (!lifetime.signal.aborted) setError(problem instanceof Error ? problem.message : 'Workout summaries are unavailable.');
+      });
+    }
+    refresh();
+    window.addEventListener('focus', refresh, { signal: lifetime.signal });
     return () => lifetime.abort();
   }, [open, owner, groupId]);
   return <details onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
@@ -79,6 +83,13 @@ export function SharedGymWorkouts({ owner, groupId }: { owner: string; groupId: 
     {open && (error ? <p role="alert">{error}</p> : !items ? <p role="status">Loading shared workouts…</p> :
       items.length ? <ul>{items.map((item, index) => <li key={index}>
         {item.mine ? 'Your workout' : 'Member workout'} · {item.day} · {item.minutes} min · {item.sets} sets
+        {item.mine && item.sessionId && <button type="button" className="goal-add" disabled={working} onClick={() => {
+          if (!item.sessionId || working) return;
+          setWorking(true);
+          void shares(owner, groupId, AbortSignal.timeout(15000), { sessionId: item.sessionId, share: false })
+            .then(setItems).catch(problem => setError(problem instanceof Error ? problem.message : 'Could not unshare the workout.'))
+            .finally(() => setWorking(false));
+        }}>Unshare workout</button>}
       </li>)}</ul> : <p>No workout summaries have been shared.</p>)}
   </details>;
 }

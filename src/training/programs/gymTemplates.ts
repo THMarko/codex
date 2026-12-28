@@ -5,29 +5,40 @@ import { parseProgramDraft, type PlannedSets, type ProgramDraft } from '../../..
 import type { WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 import { userStorage, userStorageChanged } from '../../sync/storage';
 
-export type GymTemplate = { id: string; revision: string; savedAt: string; draft: ProgramDraft };
+export type GymTemplate = { id: string; revision: string; savedAt: string; draft: ProgramDraft; archived?: true };
 
-export function readGymTemplates(): GymTemplate[] {
+export function readGymTemplates(includeArchived = false): GymTemplate[] {
   return userStorage.keys().filter(key => key.startsWith(gymTemplatePrefix)).flatMap(key => {
     try {
       const raw = JSON.parse(userStorage.getItem(key) ?? 'null') as GymTemplate | null;
       if (!raw || key !== gymTemplatePrefix + raw.id || !uuid.test(raw.id) || !uuid.test(raw.revision)
         || typeof raw.savedAt !== 'string' || !Number.isFinite(Date.parse(raw.savedAt))) return [];
       const draft = parseProgramDraft(raw.draft);
-      return draft.days.length === 1 ? [{ ...raw, draft }] : [];
+      return draft.days.length === 1 && (includeArchived || raw.archived !== true) ? [{ ...raw, draft }] : [];
     } catch { return []; }
   }).sort((left, right) => right.savedAt.localeCompare(left.savedAt));
 }
 
-export function useGymTemplates() {
-  const [templates, setTemplates] = useState(readGymTemplates);
+export function useGymTemplates(includeArchived = false) {
+  const [templates, setTemplates] = useState(() => readGymTemplates(includeArchived));
   useEffect(() => {
-    const update = () => setTemplates(readGymTemplates());
+    const update = () => setTemplates(readGymTemplates(includeArchived));
     window.addEventListener(userStorageChanged, update);
     update();
     return () => window.removeEventListener(userStorageChanged, update);
-  }, []);
+  }, [includeArchived]);
   return templates;
+}
+
+export function archiveGymTemplate(id: string, archive: boolean) {
+  const template = readGymTemplates(true).find(item => item.id === id);
+  if (!template) throw new Error('This template is unavailable.');
+  userStorage.setItem(gymTemplatePrefix + id, JSON.stringify({ ...template, archived: archive ? true : undefined }));
+}
+
+export function removeGymTemplate(id: string) {
+  if (!uuid.test(id)) throw new Error('This template is unavailable.');
+  userStorage.removeItem(gymTemplatePrefix + id);
 }
 
 export function saveGymTemplate(draft: ProgramDraft, id: string = crypto.randomUUID()) {

@@ -66,6 +66,46 @@ function fixture(routes, id = owner) {
   return { calls, fetcher };
 }
 
+test('Together writes sanitize a shared draft and keep private league evidence behind the verified API', async () => {
+  const id='18edc22c-80bd-4af2-93ec-5894e728ca76';
+  const group='24bc9657-8eed-4761-9224-a797a5737147';
+  const draft={name:'Shared',days:[{id:revision,name:'Day',exercises:[{
+    id:revision,exerciseId:'custom:private',name:'Member exercise',equipment:'Barbell',measurement:'Weight + reps',
+    priority:'Primary',sets:[{id:revision,type:'Working',count:3,minimum:8,restSeconds:120,loadKg:60}],
+  }]}]};
+  let saved;
+  const {fetcher,calls}=fixture({
+    '/rest/v1/rpc/forth_change_group_asset': args => {
+      assert.equal(args.p_group_id,group);
+      assert.equal(args.p_asset,id);
+      assert.equal(args.p_action,'publish');
+      saved=args.p_draft;
+      return Response.json({status:'saved'});
+    },
+    '/rest/v1/rpc/forth_read_group_assets': () => Response.json([{id,kind:'program',revision:1,draft:saved,mine:true}]),
+    '/rest/v1/rpc/forth_read_league_evidence': {asOf:'2026-12-23T10:00:00.000Z',members:[{
+      userId:owner,epoch:id,name:'Member',preferences:{name:'Member',weekly:3,goal:5},commitment:null,
+      baseline:[{id:revision,revision:1,notes:'sensitive private notes'}],work:[],
+    }]},
+    '/rest/v1/rpc/forth_publish_league_board': args => {
+      assert.equal(args.p_scores[0].result.status,'Calibrating');
+      assert.equal(args.p_scores[0].fingerprint.length,64);
+      assert.ok(!JSON.stringify(args).includes('sensitive private notes'));
+      return Response.json([{id,name:'Member',mine:true,status:'Calibrating'}]);
+    },
+  });
+  const enabled={...env,FORTH_STRENGTH_SYNC_ENABLED:'true'};
+  const publish={action:'publish',groupId:group,asset:id,revision:0,kind:'program',draft};
+  assert.equal((await handleApi(request('together/assets',{data:publish,account:revision}),enabled,fetcher)).status,409);
+  assert.equal(calls.some(call=>call.pathname.startsWith('/rest/')),false);
+  const data=await (await handleApi(request('together/assets',{data:publish,account:owner}),enabled,fetcher)).json();
+  assert.equal(data.assets[0].draft.days[0].exercises[0].exerciseId,'shared:'+id+':'+revision);
+  assert.equal(data.assets[0].draft.days[0].exercises[0].sets[0].loadKg,undefined);
+  const board=await (await handleApi(request('together/league?group='+group+'&period=week',{method:'GET',account:owner}),enabled,fetcher)).json();
+  assert.deepEqual(board.entries,[{id,name:'Member',mine:true,status:'Calibrating',rank:null}]);
+  assert.ok(!JSON.stringify(board).includes(owner));
+});
+
 test('keeps private data away from unauthorized owners and rejects cross-origin mutations before any network request', async () => {
   const { calls, fetcher } = fixture({}, revision);
   let response = await handleApi(request('intervals/sync', { from: 'https://other.example', data: {} }), env, fetcher);

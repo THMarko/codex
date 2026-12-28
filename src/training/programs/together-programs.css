@@ -1,0 +1,14 @@
+.together-panel { min-width: 0; padding-block: 6px; border-top: 1px solid var(--line); }
+.together-panel > summary, .together-resource > summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; }
+.together-panel h4 { margin: 12px 0 4px; }
+.together-resource { padding-inline-start: 10px; border-inline-start: 1px solid var(--line); }
+.together-resource .strength-actions { padding-block: 6px; }
+.together-form { display: grid; gap: 10px; margin-block: 10px; }
+.together-form label:not(.gym-exercise-complete) { display: grid; gap: 5px; }
+.together-form :is(select,input) { min-width: 0; }
+.league-entries { list-style: none; display: grid; gap: 10px; padding: 0; }
+.league-entries > li { border-bottom: 1px solid var(--line); padding-block-end: 8px; margin-inline: 0; }
+.league-entry { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
+.league-entry strong { overflow-wrap: anywhere; }
+.league-components { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin: 7px 0 0; font-size: .9em; }
+.league-components dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }

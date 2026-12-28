@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { GroupChange, GroupDashboard } from '../packages/user-sync/src/together';
 import { SharedGymWorkouts } from './training/programs/GymWorkoutSharing';
 import { workoutRequest } from './account/api';
+import type { ProgramDraft } from '../packages/user-sync/src/strengthProgram';
+import { GroupPrograms } from './training/programs/GroupPrograms';
+import { GrowthLeague } from './training/programs/GrowthLeague';
 
 const dateLabel = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 const inviteFormat = /^[a-f0-9]{48}$/;
@@ -22,7 +25,10 @@ function readInvitation() {
   return inviteFormat.test(token) ? token : '';
 }
 
-export default function Together({ authenticated, owner }: { authenticated: boolean; owner: string | null }) {
+export default function Together({ authenticated, owner, compact, strengthEnabled, useTemplate, canStart }: {
+  authenticated: boolean; owner: string | null; compact: boolean; strengthEnabled: boolean;
+  useTemplate: (draft: ProgramDraft) => void; canStart: boolean;
+}) {
   const [groups, setGroups] = useState<GroupDashboard['groups'] | null>(null);
   const [error, setError] = useState('');
   const [invitation, setInvitation] = useState(readInvitation);
@@ -128,7 +134,12 @@ export default function Together({ authenticated, owner }: { authenticated: bool
                 if (window.confirm('Leave “' + group.name + '”?')) void update({ action: 'leave', groupId: group.id });
               }}>Leave group</button>}
           </div>
-          {owner && <SharedGymWorkouts owner={owner} groupId={group.id} />}
+          {owner && online && <SharedGymWorkouts owner={owner} groupId={group.id} />}
+          {owner && strengthEnabled && <>
+            <GroupPrograms owner={owner} groupId={group.id} groupOwner={group.role === 'owner'} online={online} compact={compact}
+              useTemplate={useTemplate} canStart={canStart} />
+            <GrowthLeague owner={owner} groupId={group.id} online={online} />
+          </>}
           {group.invitations.length > 0 && <ul className="together-invitations">
             {group.invitations.map(invite => <li key={invite.id}>
               <span>Invite expires {dateLabel.format(new Date(invite.expiresAt))}</span>

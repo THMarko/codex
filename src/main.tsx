@@ -8,8 +8,9 @@ import Navigation from './Navigation';
 import { primaryViews, type PrimaryView, type View } from './navigation/routes';
 import { useForthNavigation } from './navigation/useForthNavigation';
 import { useCompactLayout } from './navigation/useDeviceMode';
+import type { ProgramDraft } from '../packages/user-sync/src/strengthProgram';
+import { readStrengthWorkspace } from './training/exercises/strengthWorkspace';
 import Settings from './Settings';
-import Together from './Together';
 import MonthCalendar from './MonthCalendar';
 import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './PersonalEvents';
 import WorkoutCommitments, { workoutCommitments } from './WorkoutCommitments';
@@ -56,6 +57,7 @@ import './ui/workspace.css';
 
 const workoutDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
 const StrengthAnalytics = lazy(() => import('./training/programs/StrengthAnalytics'));
+const Together = lazy(() => import('./Together'));
 
 const importedSports: Readonly<Record<string, string>> = {
   ...planSportLabels, RUN_INDOOR: 'Run', FOLK_DANCE: 'Folk dance', OTHER: 'Other',
@@ -88,6 +90,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const canStartFreestyle = compact && gymWorkout.ready && gymWorkout.active.length === 0;
   const completedGymSets = gymWorkout.lastFinished?.draft.gymSets?.length ?? 0;
   const [settingsQuery, setSettingsQuery] = useState('');
+  const [offeredTemplate, setOfferedTemplate] = useState<ProgramDraft>();
   const primary = primaryViews.includes(view as PrimaryView);
   const personalEvents = usePersonalEvents(view === 'Calendar' || view === 'Training' || view === 'Today');
   const day = routes.destination.day ?? today;
@@ -543,6 +546,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {view === 'Training' && <button className="feature-shortcut training-calendar" type="button" onClick={() => showCalendar(today)}>Open Calendar</button>}
       {view === 'Training' && !compact && <GymTemplateManager />}
       {view === 'Training' && <StrengthPrograms owner={session.userId} readOnly={compact}
+        offeredTemplate={offeredTemplate} dismissTemplate={() => setOfferedTemplate(undefined)}
         plannerContext={{ today, preferences: account.trainingPreferences, history: gymWorkout.history.map(item => item.draft),
           imported: imported.workouts, wellness: imported.today, approved: activePlan.plan?.sessions ?? [], journal: journalEntries }} starting={gymWorkout.saving}
         recentRotationAdvance={gymWorkout.lastFinished ? gymWorkout.lastFinished.draft.id + '/' + gymWorkout.lastFinished.revision : undefined}
@@ -557,7 +561,21 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {view === 'Training' && <TrainingProfile readOnly={compact} />}
       {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate}
         query={settingsQuery} setQuery={setSettingsQuery} />}
-      {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId} />}
+      {view === 'Together' && <Suspense fallback={<section className="card" role="status">Loading Together…</section>}>
+      <Together authenticated={session.authenticated} owner={session.userId} compact={compact}
+        strengthEnabled={session.strengthSync} canStart={canStartFreestyle && !gymWorkout.saving} useTemplate={draft => {
+          if (!compact) {
+            setOfferedTemplate(draft);
+            navigate('Training');
+          } else if (canStartFreestyle) {
+            const { settings, currentGym } = readStrengthWorkspace();
+            const gym = settings.enabled && currentGym ? { id: currentGym.id, name: currentGym.name,
+              equipment: [...new Set(currentGym.equipment.map(item => item.type))], complete: currentGym.complete } : null;
+            gymWorkout.startSelected({ source: { mode: 'template', day: draft.days[0], templateName: draft.name,
+              templateId: crypto.randomUUID(), templateRevision: crypto.randomUUID() }, options: { gym } }, () => navigate('Gym'));
+          }
+        }} />
+      </Suspense>}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
         <div className="tile-heading">
           <h2 id="training-title" ref={dayHeading} tabIndex={-1}>

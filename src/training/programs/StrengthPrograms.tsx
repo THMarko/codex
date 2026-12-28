@@ -87,9 +87,10 @@ function SavedProgram({ version, owner, edit, activate, active, selecting }: {
   </details>;
 }
 
-export default function StrengthPrograms({ owner, readOnly, startWorkout, starting, recentRotationAdvance, plannerContext }: {
+export default function StrengthPrograms({ owner, readOnly, startWorkout, starting, recentRotationAdvance, plannerContext, offeredTemplate, dismissTemplate }: {
   plannerContext: StrengthPlannerContext; owner: string | null; readOnly: boolean; startWorkout?: (rotation: StrengthRotation) => void; starting: boolean;
   recentRotationAdvance?: string;
+  offeredTemplate?: ProgramDraft; dismissTemplate?: () => void;
 }) {
   const prefix = 'forth.program-builder.v1.' + (owner ?? 'development');
   const draftKey = prefix + '.draft';
@@ -262,7 +263,17 @@ export default function StrengthPrograms({ owner, readOnly, startWorkout, starti
     {!readOnly && owner && <StrengthGoals />}
     {rotationFeedback && <p role="status">{rotationFeedback} {!rotationReady && <button type="button" className="goal-add"
       onClick={() => { setRotationFeedback(''); setRotationAttempt(value => value + 1); }}>Refresh rotation</button>}</p>}
-    <details onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
+    {offeredTemplate && !readOnly && <div className="program-panel">
+      <p>Shared template · {offeredTemplate.name}</p>
+      {draft ? <p>Save or remove your current draft before opening the shared template.</p>
+        : <button type="button" className="goal-add" onClick={() => {
+          reviewGenerated(offeredTemplate);
+          setExpanded(true);
+          dismissTemplate?.();
+        }}>Open template in builder</button>}
+      <button type="button" className="goal-add" onClick={dismissTemplate}>Dismiss template</button>
+    </div>}
+    <details open={expanded} onToggle={event => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open); }}>
       <summary>Strength programs</summary>
       {expanded && <div className="program-panel">
         {!owner && <p>Drafts stay in this browser. Sign in to save programs to your account.</p>}
