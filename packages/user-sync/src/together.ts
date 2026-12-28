@@ -6,4 +6,6 @@ export type GroupChange =
   | { action: 'revoke'; groupId: string; invitationId: string }
   | { action: 'accept' | 'decline'; token: string };
 
+export type SharedGymSummary = { day: string; sets: number; minutes: number; mine: boolean; sessionId: string | null };
+
 export type GroupDashboard = { groups: TogetherGroup[]; invitationLink?: string };

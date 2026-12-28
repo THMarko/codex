@@ -12,8 +12,10 @@ export const syncBodyLimit = 12 * 1024 * 1024;
 export const customExercisePrefix = 'forth.custom-exercise.';
 export const gymProfilePrefix = 'forth.gym-profile.';
 export const gymSettingsKey = 'forth.gym-settings';
+export const gymModeSettingsKey = 'forth.gym-mode-settings';
+export const gymTemplatePrefix = 'forth.gym-template.';
 export function isStrengthDataKey(key: unknown): boolean {
-  return typeof key === 'string' && (key === gymSettingsKey || [customExercisePrefix, gymProfilePrefix]
+  return typeof key === 'string' && (key === gymSettingsKey || key === gymModeSettingsKey || [customExercisePrefix, gymProfilePrefix, gymTemplatePrefix]
     .some(prefix => key.startsWith(prefix) && uuid.test(key.slice(prefix.length))));
 }
 

@@ -47,8 +47,8 @@ function SetEditor({ exercise, set, update, remove }: {
   </fieldset>;
 }
 
-export function ProgramEditor({ draft, update, save, busy }: {
-  draft: ProgramDraft; update: (draft: ProgramDraft) => void; save: () => void; busy: boolean;
+export function ProgramEditor({ draft, update, save, busy, template = false }: {
+  draft: ProgramDraft; update: (draft: ProgramDraft) => void; save: () => void; busy: boolean; template?: boolean;
 }) {
   const [selectedDay, setSelectedDay] = useState<string | undefined>(draft.days[0]?.id);
   const [query, setQuery] = useState('');
@@ -72,25 +72,26 @@ export function ProgramEditor({ draft, update, save, busy }: {
   }
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); save(); }
 
-  return <form className="program-editor" aria-label="Manual builder" onSubmit={submit} noValidate>
+  return <form className="program-editor" aria-label={template ? 'Template editor' : 'Manual builder'} onSubmit={submit} noValidate>
     <fieldset disabled={busy} className="program-fields">
-      <label>Program name<input required maxLength={100} value={draft.name} onChange={e => update({ ...draft, name: e.target.value })} /></label>
-      <div className="strength-actions">
+      <label>{template ? 'Template name' : 'Program name'}<input required maxLength={100} value={draft.name} onChange={e => update({ ...draft, name: e.target.value })} /></label>
+      {!template && <div className="strength-actions">
         <label>Workout day<select value={day?.id ?? ''} onChange={e => { setSelectedDay(e.target.value); search(''); }}>
           {draft.days.map((item, index) => <option key={item.id} value={item.id}>{item.name || `Workout ${index + 1}`}</option>)}
         </select></label>
         <button type="button" className="goal-add" disabled={draft.days.length >= programLimits.days} onClick={() => {
           const added = newProgramDay(); update({ ...draft, days: [...draft.days, added] }); setSelectedDay(added.id); search('');
         }}>Add workout day</button>
-      </div>
+      </div>}
       {day && <div className="program-day">
         <div className="strength-actions">
           <label>Workout day name<input required maxLength={80} value={day.name} onChange={e => updateDay({ ...day, name: e.target.value })} /></label>
+          {!template && <>
           <button type="button" className="goal-add" disabled={position === 0} onClick={() => update({ ...draft, days: reorder(draft.days, position, -1) })}>Move day earlier</button>
           <button type="button" className="goal-add" disabled={position === draft.days.length - 1}
             onClick={() => update({ ...draft, days: reorder(draft.days, position, 1) })}>Move day later</button>
           <button type="button" className="goal-add" disabled={draft.days.length === 1}
-            onClick={() => { update({ ...draft, days: draft.days.filter(item => item.id !== day.id) }); setSelectedDay(undefined); }}>Remove day from draft</button>
+            onClick={() => { update({ ...draft, days: draft.days.filter(item => item.id !== day.id) }); setSelectedDay(undefined); }}>Remove day from draft</button></>}
         </div>
         <div className="program-picker">
           <label>Find an exercise<input type="search" value={query} onChange={e => search(e.target.value)} /></label>
@@ -130,7 +131,7 @@ export function ProgramEditor({ draft, update, save, busy }: {
           </details>;
         })}
       </div>}
-      <button type="submit" className="goal-add">{busy ? 'Saving…' : 'Save program version'}</button>
+      <button type="submit" className="goal-add">{busy ? 'Saving…' : template ? 'Save template' : 'Save program version'}</button>
     </fieldset>
   </form>;
 }

@@ -92,6 +92,7 @@ function ImportSummary({ label, counts }: { label: string; counts: ImportCounts 
 
 export type AccountArea = {
   online: boolean;
+  workoutSyncStatus: ReturnType<typeof useWorkoutSync>['status'];
   status: ReactNode;
   integrations: ReactNode;
   profile: ReactNode;
@@ -501,7 +502,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
   if (!session || readyWorkspace !== workspace) return null;
 
   return children({
-    online,
+    online, workoutSyncStatus: strengthSync.status,
     refreshIntegrations: loadIntegrationStatus,
     trainingPreferences: prefs?.training,
     updateTrainingPreferences,

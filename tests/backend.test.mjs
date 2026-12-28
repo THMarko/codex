@@ -7,7 +7,7 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
 after(() => vite.close());
 const { handleApi } = await vite.ssrLoadModule('/apps/backend/src/index.ts');
 const { buildFamiliarWorkout } = await vite.ssrLoadModule('/packages/engine-core/src/workouts.ts');
-const { extraGymSetTargets, gymSet, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
+const { extraGymSetTargets, gymLoggedVolume, gymRestAfterSet, gymSet, gymTargetRecommendation, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
 
 const { applyGymAdjustment, gymSessionDay, orderedGymExercises } = await vite.ssrLoadModule('/packages/user-sync/src/gymAdjustment.ts');
 
@@ -957,4 +957,103 @@ test('adds and records a workout-only exercise using the owner-scoped session sn
   const completed = await submit({ baseRevision: 3, exerciseCompletion: { exerciseId: added.id, completed: true } });
   assert.equal(completed.status, 200);
   assert.deepEqual((await completed.json()).session.gymCompleted, [added.id]);
+});
+
+test('starts an empty freestyle session without a rotation and logs an exercise through the normal workout APIs', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const added = { id: owner, exerciseId: 'plank', name: 'Plank', equipment: 'Bodyweight', measurement: 'Duration' };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const gymWorkout = { mode: 'freestyle', day: { id: revision, name: 'Freestyle workout', exercises: [] }, gym: null };
+  const draft = { id: revision, status: 'active', title: 'Freestyle workout', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const baseRow = { user_id: owner, id: revision, revision: 1, title: draft.title, notes: '', status: 'active',
+    time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26', gym_workout: gymWorkout };
+  const actual = { exerciseId: owner, groupId: owner, number: 1, extra: true, value: 60, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const adjustment = { kind: 'add', exercise: added };
+  const saved = { ...baseRow, revision: 2, gym_adjustments: { skipped: [], swaps: {}, added: [added] } };
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_apply_gym_workout': args => {
+      assert.equal(args.p_user_id, owner);
+      assert.deepEqual(args.p_gym_workout, gymWorkout);
+      return Response.json({ status: 'applied', session: args.p_base_revision === 0 ? baseRow : {
+        ...saved, revision: 4, status: 'completed', finished_at: finishedAt, gym_sets: [actual], gym_finish: 'unlinked',
+      } });
+    },
+    '/rest/v1/workout_sessions': () => Response.json([saved]),
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      assert.deepEqual(args.p_actual_set, args.p_base_revision === 1 ? { adjustment } : actual);
+      return Response.json({ status: 'applied', session: args.p_base_revision === 1 ? saved : { ...saved, revision: 3, gym_sets: [actual] } });
+    },
+  });
+  const submit = (change, baseRevision = 0) => handleApi(request('strength/sessions', { account: owner,
+    data: { id: owner, deviceId: owner, baseRevision, draft, ...change } }), enabled, fetcher);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, programId: owner } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, day: { ...gymWorkout.day, id: owner } } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, day: { ...gymWorkout.day, exercises: [added] } } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, status: 'completed', finishedAt } })).status, 400);
+  const started = await submit({});
+  assert.equal(started.status, 200);
+  assert.deepEqual((await started.json()).session.gymWorkout, gymWorkout);
+  const withExercise = await submit({ adjustment }, 1);
+  assert.equal(withExercise.status, 200);
+  assert.deepEqual((await withExercise.json()).session.gymAdjustments.added, [added]);
+  const recorded = await submit({ actualSet: actual }, 2);
+  assert.equal(recorded.status, 200);
+  assert.deepEqual((await recorded.json()).session.gymSets, [actual]);
+  const done = await submit({ draft: { ...draft, status: 'completed', finishedAt } }, 3);
+  assert.equal(done.status, 200);
+  assert.equal((await done.json()).session.gymFinish, 'unlinked');
+});
+
+test('keeps multi-part actuals and plan recommendations distinct when correcting a completed workout', async () => {
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const recordedAt = '2026-12-26T18:02:00.000Z';
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const second = '21d4c728-aa82-4d13-913f-111111111111';
+  const group = { id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 60, restSeconds: 90 };
+  const exercise = { id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps',
+    priority: 'Primary', sets: [group] };
+  const day = { id: revision, name: 'Upper', exercises: [exercise, { ...exercise, id: second, exerciseId: 'press' }] };
+  const gymWorkout = { programId: revision, programRevision: 1, programName: 'Strength', gym: null, day };
+  const draft = { id: revision, status: 'completed', startedAt, finishedAt, timeZone: 'UTC', title: 'Upper', notes: '', gymWorkout };
+  const prescription = gymTargetRecommendation({ exercise, group, number: 1 }, recordedAt);
+  const drop = { exerciseId: owner, groupId: revision, number: 1, value: 7, loadKg: 60, recordedAt,
+    type: 'Drop', parts: [{ value: 5, loadKg: 40 }], recommendation: prescription };
+  const corrected = { ...drop, value: 8 };
+  assert.equal(gymLoggedVolume(drop, exercise.measurement), 620);
+  assert.equal(gymSet(day, { ...drop, recommendation: { ...prescription, value: 20 } }, startedAt), null);
+  assert.equal(gymSet(day, { ...drop, type: 'Working' }, startedAt), null);
+  assert.equal(gymSet(day, { ...drop, parts: [{ value: 5, pauseSeconds: 20 }] }, startedAt), null);
+  assert.deepEqual(gymSet(day, { ...drop, type: 'Rest-pause', parts: [{ value: 5, pauseSeconds: 20 }] }, startedAt)?.parts,
+    [{ value: 5, pauseSeconds: 20 }]);
+  assert.equal(updateGymSets([drop], { ...corrected, recommendation: undefined }, true), null);
+  assert.deepEqual(updateGymSets([drop], corrected, true), [corrected]);
+  const partner = { exerciseId: owner, groupId: revision, number: 2 };
+  const first = { ...partner, recordedAt, value: 8, type: 'Superset' };
+  const pair = { ...first, exerciseId: second, supersetWith: partner };
+  assert.equal(gymRestAfterSet(group, first), 0);
+  assert.equal(gymRestAfterSet(group, pair), 90);
+  assert.equal(updateGymSets([], pair), null);
+  assert.deepEqual(updateGymSets([first], pair), [first, pair]);
+  assert.equal(updateGymSets([first, pair], { ...pair, number: 3 }), null);
+  assert.equal(updateGymSets([first, pair], { ...first, supersetWith: { ...partner, exerciseId: second } }, true), null);
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      assert.equal(args.p_status, 'completed');
+      assert.equal(args.p_finished_at, finishedAt);
+      assert.deepEqual(args.p_actual_set, { ...corrected, correction: true });
+      return Response.json({ status: 'applied', session: {
+        user_id: owner, id: revision, revision: 6, title: draft.title, notes: '', status: 'completed',
+        time_zone: 'UTC', started_at: startedAt, finished_at: finishedAt, local_date: '2026-12-26',
+        gym_workout: gymWorkout, gym_sets: [corrected], gym_finish: 'advanced',
+      } });
+    },
+  });
+  const response = await handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision: 5, draft, actualSet: corrected, correctSet: true,
+  } }), { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' }, fetcher);
+  assert.equal(response.status, 200);
+  const {session} = await response.json();
+  assert.deepEqual(session.gymSets, [corrected]);
+  assert.equal(session.gymFinish, 'advanced');
 });

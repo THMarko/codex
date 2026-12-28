@@ -45,3 +45,19 @@
 .gym-order-item { padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .gym-order-item small { display: block; margin-block-start: 3px; }
 .gym-order-item .strength-actions { margin-block-start: 4px; }
+
+.gym-set-options { padding-block: 4px; }
+.gym-set-options summary { cursor: pointer; min-block-size: 44px; align-content: center; }
+.gym-set-options label { display: grid; gap: 6px; }
+.gym-set-options fieldset { min-inline-size: 0; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+.gym-history-sets { padding-inline-start: 1.25rem; }
+.gym-history-sets li { margin-block: 6px; }
+
+.gym-start-options { display: grid; gap: 10px; margin-block: 8px; }
+.gym-start-options :is(label, fieldset) { display: grid; gap: 4px; min-inline-size: 0; }
+.gym-start-options select { max-inline-size: 100%; min-block-size: 44px; font-size: 16px; }
+.gym-start-options > button { justify-self: start; }
+
+.gym-number-control { display: grid; grid-template-columns: minmax(44px, auto) minmax(60px, 1fr) minmax(44px, auto); align-items: end; gap: 4px; }
+.gym-number-control button { min-inline-size: 44px; justify-self: stretch; padding-inline: 6px; }
+.gym-elapsed { font-variant-numeric: tabular-nums; }

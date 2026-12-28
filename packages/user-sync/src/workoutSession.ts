@@ -2,16 +2,19 @@ import { isRevision, uuid } from './contract';
 import type { TrainingPreferences } from './trainingPreferences';
 import { parseProgramDraft, type ProgramDay } from './strengthProgram';
 import { gymAddedExercises, gymAdjustment, gymAdjustments, gymSessionDay, type GymAddedExercise, type GymAdjustment, type GymAdjustments } from './gymAdjustment';
-import { completedGymExercises, gymSet, gymSetKey, maxGymSets, type GymExerciseCompletion, type GymSet } from './gymSet';
+import { completedGymExercises, gymSet, gymSetKey, gymSetLinksAreValid, maxGymSets, type GymExerciseCompletion, type GymSet } from './gymSet';
 
-export type GymWorkout = {
-  programId: string;
-  programRevision: number;
-  programName: string;
-  rotationRevision?: number;
-  day: ProgramDay;
-  gym: { id: string; name: string } | null;
-};
+export const freestyleWorkoutTitle = 'Freestyle workout';
+
+export const gymCheckInFields = ['energy', 'soreness', 'fatigue'] as const;
+export type GymCheckIn = Partial<Record<typeof gymCheckInFields[number], number>>;
+export type GymWorkoutSource = { day: ProgramDay } & (
+  | { mode?: 'alternative'; programId: string; programRevision: number; programName: string; rotationRevision?: number }
+  | { mode: 'template'; templateId: string; templateRevision: string; templateName: string }
+  | { mode: 'freestyle'; programId?: never; programRevision?: never; programName?: never; rotationRevision?: never }
+);
+export type WorkoutGym = { id: string; name: string; equipment?: string[]; complete?: boolean };
+export type GymWorkout = GymWorkoutSource & { gym: WorkoutGym | null; checkIn?: GymCheckIn };
 
 export type SessionStatus = 'active' | 'completed' | 'abandoned';
 export type GymFinishOutcome = 'advanced' | 'partial' | 'rotation_changed' | 'unlinked';
@@ -47,6 +50,50 @@ export function timeZoneName(value: unknown): string | null {
   } catch { return null; }
 }
 
+function gymWorkoutSnapshot(value: GymWorkout, sessionId: string): GymWorkout | null {
+  if (!value || (value.gym !== null && (typeof value.gym?.id !== 'string' || !uuid.test(value.gym.id)
+    || typeof value.gym.name !== 'string' || !value.gym.name.trim() || value.gym.name.trim().length > 80))) return null;
+  const equipment = value.gym?.equipment;
+  if (equipment !== undefined && (!Array.isArray(equipment) || equipment.length > 50 ||
+    !equipment.every(item => typeof item === 'string' && item.trim() && item.length <= 80))) return null;
+  if (value.gym?.complete !== undefined && typeof value.gym.complete !== 'boolean') return null;
+  const gym = value.gym ? { id: value.gym.id.toLowerCase(), name: value.gym.name.trim(),
+    ...(equipment ? { equipment: [...new Set(equipment)] } : {}), ...(value.gym.complete === undefined ? {} : { complete: value.gym.complete }) } : null;
+  const checkIn: GymCheckIn = {};
+  if (value.checkIn !== undefined) {
+    if (!value.checkIn || typeof value.checkIn !== 'object' || Array.isArray(value.checkIn) ||
+      Object.keys(value.checkIn).some(field => !gymCheckInFields.some(known => field === known))) return null;
+    for (const field of gymCheckInFields) {
+      const score = value.checkIn[field];
+      if (score === undefined) continue;
+      if (!Number.isInteger(score) || score < 1 || score > 5) return null;
+      checkIn[field] = score;
+    }
+  }
+  const context = { gym, ...(Object.keys(checkIn).length ? { checkIn } : {}) };
+  if (value.mode === 'template') {
+    if (typeof value.templateId !== 'string' || !uuid.test(value.templateId)
+      || typeof value.templateRevision !== 'string' || !uuid.test(value.templateRevision)) return null;
+    const plan = parseProgramDraft({ name: value.templateName, days: [value.day] });
+    return { mode: 'template', templateId: value.templateId.toLowerCase(), templateRevision: value.templateRevision.toLowerCase(),
+      templateName: plan.name, day: plan.days[0], ...context };
+  }
+  if (value.mode === 'freestyle') {
+    if (value.programId !== undefined || value.programRevision !== undefined || value.programName !== undefined
+      || value.rotationRevision !== undefined || value.day?.id !== sessionId || value.day.name !== freestyleWorkoutTitle
+      || !Array.isArray(value.day.exercises) || value.day.exercises.length !== 0) return null;
+    return { mode: 'freestyle', day: { id: sessionId, name: freestyleWorkoutTitle, exercises: [] }, ...context };
+  }
+  if ((value.mode !== undefined && value.mode !== 'alternative')
+    || (value.mode === 'alternative' && value.rotationRevision !== undefined) || typeof value.programId !== 'string' || !uuid.test(value.programId)
+    || !isRevision(value.programRevision) || value.programRevision === 0 || value.programRevision > 2147483647
+    || (value.rotationRevision !== undefined && (!isRevision(value.rotationRevision)
+      || value.rotationRevision === 0 || value.rotationRevision > 2147483647))) return null;
+  const plan = parseProgramDraft({ name: value.programName, days: [value.day] });
+  return { ...(value.mode === 'alternative' ? { mode: 'alternative' as const } : {}), programId: value.programId.toLowerCase(), programRevision: value.programRevision, programName: plan.name, day: plan.days[0],
+    ...(value.rotationRevision === undefined ? {} : { rotationRevision: value.rotationRevision }), ...context };
+}
+
 export function workoutDraft(value: unknown): WorkoutDraft | null {
   if (!value || typeof value !== 'object') return null;
   const { id, status, startedAt, finishedAt, timeZone, title, notes, gymWorkout, gymSets, gymCompleted, gymFinish, gymAdjustments: adjustments } = value as Partial<WorkoutDraft>;
@@ -59,16 +106,11 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
     || typeof notes !== 'string' || notes.length > 2000) return null;
   const base = { id: id.toLowerCase(), status, startedAt, finishedAt: finishedAt ?? null, timeZone: zone, title: title.trim(), notes };
   if (gymWorkout === undefined) return gymSets === undefined && gymCompleted === undefined && gymFinish === undefined && adjustments === undefined ? base : null;
-  if (!gymWorkout || typeof gymWorkout.programId !== 'string' || !uuid.test(gymWorkout.programId) ||
-    !isRevision(gymWorkout.programRevision) || gymWorkout.programRevision === 0 || gymWorkout.programRevision > 2147483647 ||
-    (gymWorkout.rotationRevision !== undefined && (!isRevision(gymWorkout.rotationRevision) ||
-      gymWorkout.rotationRevision === 0 || gymWorkout.rotationRevision > 2147483647)) ||
-    (gymFinish !== undefined && (status !== 'completed' || !['advanced', 'partial', 'rotation_changed', 'unlinked'].includes(gymFinish))) ||
-    (gymWorkout.gym !== null && (typeof gymWorkout.gym?.id !== 'string' || !uuid.test(gymWorkout.gym.id)
-      || typeof gymWorkout.gym.name !== 'string' || !gymWorkout.gym.name.trim() || gymWorkout.gym.name.trim().length > 80))) return null;
+  if (gymFinish !== undefined && (status !== 'completed' || !['advanced', 'partial', 'rotation_changed', 'unlinked'].includes(gymFinish))) return null;
   try {
-    const plan = parseProgramDraft({ name: gymWorkout.programName, days: [gymWorkout.day] });
-    const day = plan.days[0];
+    const snapshot = gymWorkoutSnapshot(gymWorkout, base.id);
+    if (!snapshot || (snapshot.mode === 'freestyle' && gymFinish !== undefined && gymFinish !== 'unlinked')) return null;
+    const { day } = snapshot;
     const added = gymAddedExercises(day, adjustments?.added);
     if (!added) return null;
     const sessionDay = gymSessionDay(day, added);
@@ -84,14 +126,12 @@ export function workoutDraft(value: unknown): WorkoutDraft | null {
       seen.add(gymSetKey(set));
       actual.push(set);
     }
+    if (!gymSetLinksAreValid(actual)) return null;
     const edited = adjustments === undefined ? undefined : gymAdjustments(day, adjustments, actual);
     if (edited === null) return null;
-    return { ...base, gymWorkout: { programId: gymWorkout.programId.toLowerCase(), programRevision: gymWorkout.programRevision,
-      programName: plan.name, day,
-      ...(gymWorkout.rotationRevision === undefined ? {} : { rotationRevision: gymWorkout.rotationRevision }),
-      gym: gymWorkout.gym ? { id: gymWorkout.gym.id.toLowerCase(), name: gymWorkout.gym.name.trim() } : null },
+    return { ...base, gymWorkout: snapshot,
       ...(actual.length ? { gymSets: actual } : {}), ...(completed.length ? { gymCompleted: completed } : {}),
-      ...(edited && (edited.skipped.length || Object.keys(edited.swaps).length || edited.order || edited.added) ? { gymAdjustments: edited } : {}),
+      ...(edited && (edited.skipped.length || Object.keys(edited.swaps).length || edited.order || edited.added || edited.skippedExercises) ? { gymAdjustments: edited } : {}),
       ...(gymFinish ? { gymFinish } : {}) };
   } catch { return null; }
 }
@@ -108,9 +148,10 @@ export function workoutOperation(value: unknown, added?: readonly GymAddedExerci
   const parsed = workoutDraft(draft);
   if (typeof id !== 'string' || !uuid.test(id) || typeof deviceId !== 'string' || !uuid.test(deviceId)
     || !isRevision(baseRevision) || baseRevision >= 2_147_483_647 || !parsed || parsed.gymSets || parsed.gymCompleted || parsed.gymFinish || parsed.gymAdjustments
-    || (parsed.gymWorkout && parsed.status === 'completed' && baseRevision === 0)) return null;
+    || (parsed.gymWorkout && baseRevision === 0 && (parsed.status === 'completed'
+      || (parsed.gymWorkout.mode === 'freestyle' && parsed.status !== 'active')))) return null;
   const sessionDay = parsed.gymWorkout && gymSessionDay(parsed.gymWorkout.day, added);
-  const set = actualSet === undefined ? undefined : (sessionDay && parsed.status === 'active' && baseRevision > 0
+  const set = actualSet === undefined ? undefined : (sessionDay && parsed.status !== 'abandoned' && baseRevision > 0
     ? gymSet(sessionDay, actualSet, parsed.startedAt) : null);
   if (set === null || (correctSet !== undefined && (correctSet !== true || !set))) return null;
   if (exerciseCompletion !== undefined && (!exerciseCompletion || set || parsed.status !== 'active' || baseRevision === 0

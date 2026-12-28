@@ -54,3 +54,19 @@ export async function changeTogether(db: Supabase, input: Record<string, unknown
   if (status === 'limit') throw new ApiError(409, 'GROUP_INVITATION_LIMIT', 'Revoke an active invitation before creating another.');
   return { ...await readTogether(db), ...(link ? { invitationLink: link } : {}) };
 }
+
+export async function readWorkoutShares(db: Supabase, groupId: unknown) {
+  if (typeof groupId !== 'string' || !uuid.test(groupId)) throw new ApiError(400, 'INVALID_GROUP', 'Choose a FORTH group.');
+  return { summaries: await db.rpc<import('../../../packages/user-sync/src/together').SharedGymSummary[]>(
+    'forth_read_workout_shares', { p_group_id: groupId }) };
+}
+
+export async function changeWorkoutShare(db: Supabase, data: Record<string, unknown>) {
+  const { groupId, sessionId, share } = data;
+  if (typeof groupId !== 'string' || !uuid.test(groupId) || typeof sessionId !== 'string' || !uuid.test(sessionId)
+    || typeof share !== 'boolean') throw new ApiError(400, 'INVALID_WORKOUT_SHARE', 'Choose a group and a completed gym workout.');
+  const applied = await db.rpc<boolean>('forth_change_workout_share',
+    { p_group_id: groupId, p_session_id: sessionId, p_share: share });
+  if (!applied) throw new ApiError(404, 'WORKOUT_SHARE_UNAVAILABLE', 'The workout or group is unavailable.');
+  return readWorkoutShares(db, groupId);
+}

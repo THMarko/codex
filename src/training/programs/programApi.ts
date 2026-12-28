@@ -1,5 +1,5 @@
 import { AccountError, request } from '../../account/api';
-import type { ProgramChange, ProgramVersion, RotationSelection, StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
+import { parseProgramDraft, type ProgramChange, type ProgramVersion, type RotationSelection, type StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
 
 async function fetchPrograms(owner: string, path: string, signal: AbortSignal, change?: ProgramChange | RotationSelection) {
   const response = await request(path, { method: change ? 'POST' : 'GET', signal,
@@ -27,4 +27,29 @@ export async function saveProgram(owner: string, change: ProgramChange, signal: 
   const result = await fetchPrograms(owner, '/api/strength/programs', signal, change);
   if (result.version?.programId !== change.programId) throw new Error('FORTH could not confirm this save.');
   return result.version;
+}
+
+export function cachedGymPrograms(owner: string): { rotation: StrengthRotation | null; versions: ProgramVersion[] } {
+  const key = 'forth.program-builder.v1.' + owner;
+  let rotation: StrengthRotation | null = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key + '.rotation') ?? 'null') as StrengthRotation | null;
+    if (saved?.program) rotation = { ...saved, program: { ...saved.program, draft: parseProgramDraft(saved.program.draft) } };
+  } catch { /* An invalid cache is safe to ignore. */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem(key + '.versions') ?? 'null');
+    const versions = Array.isArray(saved) ? saved.flatMap(version => {
+      try { return [{ ...version, draft: parseProgramDraft(version.draft) }]; } catch { return []; }
+    }) : [];
+    return { rotation, versions };
+  } catch { return { rotation, versions: [] }; }
+}
+
+export function cacheGymPrograms(owner: string, rotation?: StrengthRotation | null, versions?: ProgramVersion[]) {
+  const key = 'forth.program-builder.v1.' + owner;
+  try {
+    if (rotation) localStorage.setItem(key + '.rotation', JSON.stringify(rotation));
+    else if (rotation === null) localStorage.removeItem(key + '.rotation');
+    if (versions) localStorage.setItem(key + '.versions', JSON.stringify(versions));
+  } catch { /* The live list can still be used on this device. */ }
 }

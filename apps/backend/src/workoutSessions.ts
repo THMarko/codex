@@ -46,11 +46,11 @@ export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<
   if (!operation && input && typeof input === 'object') {
     const request = input as Partial<WorkoutOperation>;
     const requested = workoutDraft(request.draft);
-    if (requested?.gymWorkout && requested.status === 'active') {
+    if (requested?.gymWorkout && requested.status !== 'abandoned') {
       const ids = requested.gymWorkout.day.exercises.map(exercise => exercise.id);
       const adjustment = request.adjustment;
       const exerciseId = request.actualSet?.exerciseId ?? request.exerciseCompletion?.exerciseId
-        ?? (adjustment?.kind === 'swap' ? adjustment.exerciseId : undefined);
+        ?? (adjustment && 'exerciseId' in adjustment ? adjustment.exerciseId : undefined);
       const extendedOrder = adjustment?.kind === 'reorder' && Array.isArray(adjustment.order) &&
         adjustment.order.length > ids.length && ids.every(id => adjustment.order.includes(id));
       if (extendedOrder || (typeof exerciseId === 'string' && !ids.includes(exerciseId))) {

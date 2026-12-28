@@ -10,7 +10,7 @@ import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
 import { readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
 import { readStrengthPrograms, readStrengthRotation, saveStrengthProgram, selectStrengthRotation } from './strengthPrograms';
 import { programLimits } from '../../../packages/user-sync/src/strengthProgram';
-import { changeTogether, readTogether } from './together';
+import { changeTogether, changeWorkoutShare, readTogether, readWorkoutShares } from './together';
 import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, SupabaseAuth, type Bindings } from './supabase';
@@ -123,6 +123,11 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
         return json({ versions: await readStrengthPrograms(db, id) });
       }
       if (request.method === 'POST') return json({ version: await saveStrengthProgram(db, await body(request, programLimits.bytes)) });
+    }
+    if (path === '/api/together/workouts') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (request.method === 'GET') return json(await readWorkoutShares(db, url.searchParams.get('group')));
+      if (request.method === 'POST') return json(await changeWorkoutShare(db, await body(request)));
     }
     if (path === '/api/together') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');

@@ -1,6 +1,11 @@
-import { gymReplacement, gymSetKey, sameGymReplacement, type GymReplacement, type GymSlot } from './gymAdjustment';
+import { gymReplacement, gymSetKey, gymSlot, sameGymReplacement, type GymReplacement, type GymSlot } from './gymAdjustment';
 export { gymSetKey } from './gymAdjustment';
-import type { PlannedExercise, PlannedSets, ProgramDay, ProgramMeasurement } from './strengthProgram';
+import { programSetTypes, type PlannedExercise, type PlannedSets, type ProgramDay, type ProgramMeasurement } from './strengthProgram';
+
+export const gymRecordedSetTypes = [...programSetTypes, 'Failure'] as const;
+export type GymRecordedSetType = typeof gymRecordedSetTypes[number];
+export type GymSetPart = { value: number; loadKg?: number; pauseSeconds?: number };
+export type GymSetRecommendation = { value: number; loadKg?: number; capturedAt: string; policy: 'program-target-v1' };
 
 export type GymSet = {
   exerciseId: string;
@@ -11,19 +16,67 @@ export type GymSet = {
   recordedAt: string;
   extra?: true;
   replacement?: GymReplacement;
+  type?: GymRecordedSetType;
+  parts?: GymSetPart[];
+  supersetWith?: GymSlot;
+  recommendation?: GymSetRecommendation;
 };
 export type GymSetTarget = { exercise: PlannedExercise; group: PlannedSets; number: number; extra?: true; replacement?: GymReplacement };
 export type GymExerciseCompletion = { exerciseId: string; completed: boolean };
 export const maxGymSets = 8640;
 const maxExtraSetsPerGroup = 30;
+export const maxGymSetParts = 8;
+
+export function gymSetType(group: PlannedSets, set?: Pick<GymSet, 'type'>) {
+  return set?.type ?? group.type;
+}
+
+export function gymTargetRecommendation(target: GymSetTarget, capturedAt: string): GymSetRecommendation | undefined {
+  const { group, extra, replacement } = target;
+  if (extra || replacement || group.minimum === undefined) return undefined;
+  return { value: group.minimum, ...(group.loadKg === undefined ? {} : { loadKg: group.loadKg }),
+    capturedAt, policy: 'program-target-v1' };
+}
+
+export function gymRestAfterSet(group: PlannedSets, actual: GymSet, smart = false) {
+  const type = gymSetType(group, actual);
+  if (type === 'Superset' && !actual.supersetWith) return 0;
+  if (group.restSeconds !== undefined || !smart) return group.restSeconds ?? 0;
+  if (type === 'Warm-up') return 45;
+  if (type === 'Drop' || type === 'Rest-pause' || type === 'Failure') return 120;
+  return actual.loadKg !== undefined && actual.value <= 6 ? 150 : 90;
+}
+
+export function gymLoggedVolume(set: GymSet, measurement: ProgramMeasurement) {
+  if (measurement !== 'Weight + reps' && measurement !== 'Reps') return 0;
+  return (set.loadKg ?? 0) * set.value + (set.parts ?? []).reduce((sum, part) => sum + (part.loadKg ?? 0) * part.value, 0);
+}
+
+export function gymSetLinksAreValid(sets: readonly GymSet[]) {
+  const byKey = new Map(sets.map(set => [gymSetKey(set), set]));
+  const linked = new Set<string>();
+  return sets.every(set => {
+    if (!set.supersetWith) return true;
+    const key = gymSetKey(set.supersetWith);
+    const partner = byKey.get(key);
+    if (linked.has(key) || !partner || partner.supersetWith || partner.exerciseId === set.exerciseId) return false;
+    linked.add(key);
+    return true;
+  });
+}
 
 export function updateGymSets(current: readonly GymSet[], actual: GymSet, correct = false): GymSet[] | null {
   const key = gymSetKey(actual);
   const previous = current.find(set => gymSetKey(set) === key);
-  if (!correct) return previous ? null : [...current, actual];
+  if (!correct) {
+    const next = [...current, actual];
+    return !previous && gymSetLinksAreValid(next) ? next : null;
+  }
   if (!previous || previous.recordedAt !== actual.recordedAt || !!previous.extra !== !!actual.extra
-    || !sameGymReplacement(previous.replacement, actual.replacement)) return null;
-  return current.map(set => gymSetKey(set) === key ? actual : set);
+    || !sameGymReplacement(previous.replacement, actual.replacement)
+    || JSON.stringify(previous.recommendation) !== JSON.stringify(actual.recommendation)) return null;
+  const next = current.map(set => gymSetKey(set) === key ? actual : set);
+  return gymSetLinksAreValid(next) ? next : null;
 }
 
 export function previousGymSet(actual: readonly GymSet[], exerciseId: string, replacement?: GymReplacement) {
@@ -76,6 +129,15 @@ export function gymSetLoad(measurement: ProgramMeasurement) {
   return measurement === 'Reps' ? 'Added weight (kg)' : null;
 }
 
+function validGymValue(value: unknown, measurement: ProgramMeasurement): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= gymSetMetric(measurement).max;
+}
+
+function validGymLoad(value: unknown, measurement: ProgramMeasurement): value is number | undefined {
+  return value === undefined || (!!gymSetLoad(measurement) && typeof value === 'number'
+    && Number.isFinite(value) && value >= 0 && value <= 2000);
+}
+
 export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymSet | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as GymSet;
@@ -87,12 +149,42 @@ export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymS
   if (!exercise || !group || !measurement || (item.replacement !== undefined && (!replacement || replacement.exerciseId === exercise.exerciseId)) || !Number.isInteger(item.number) ||
     (item.extra === true ? item.number <= group.count || item.number > group.count + maxExtraSetsPerGroup
       : item.extra !== undefined || item.number < 1 || item.number > group.count) ||
-    !Number.isInteger(item.value) || item.value < 1 || item.value > gymSetMetric(measurement).max ||
+    !validGymValue(item.value, measurement) ||
     typeof item.recordedAt !== 'string' || !Number.isFinite(time) || new Date(time).toISOString() !== item.recordedAt ||
     item.recordedAt < startedAt ||
-    (item.loadKg !== undefined && (!gymSetLoad(measurement) || typeof item.loadKg !== 'number'
-      || !Number.isFinite(item.loadKg) || item.loadKg < 0 || item.loadKg > 2000))) return null;
+    !validGymLoad(item.loadKg, measurement)
+    || (item.type !== undefined && !gymRecordedSetTypes.includes(item.type))) return null;
+  const type = gymSetType(group, item);
+  const parts: GymSetPart[] = [];
+  if (item.parts !== undefined) {
+    if ((type !== 'Drop' && type !== 'Rest-pause') || !Array.isArray(item.parts)
+      || !item.parts.length || item.parts.length > maxGymSetParts) return null;
+    for (const part of item.parts) {
+      if (!part || !validGymValue(part.value, measurement) || !validGymLoad(part.loadKg, measurement)
+        || (part.pauseSeconds !== undefined && (type !== 'Rest-pause' || !Number.isInteger(part.pauseSeconds)
+          || part.pauseSeconds < 0 || part.pauseSeconds > 1800))) return null;
+      parts.push({ value: part.value, ...(part.loadKg === undefined ? {} : { loadKg: part.loadKg }),
+        ...(part.pauseSeconds === undefined ? {} : { pauseSeconds: part.pauseSeconds }) });
+    }
+  }
+  const supersetWith = item.supersetWith === undefined ? undefined : gymSlot(item.supersetWith);
+  if (supersetWith === null || (supersetWith && (type !== 'Superset' || supersetWith.exerciseId === exercise.id
+    || supersetWith.number < 1 || !day.exercises.some(partner => partner.id === supersetWith.exerciseId
+      && partner.sets.some(set => set.id === supersetWith.groupId && supersetWith.number <= set.count + maxExtraSetsPerGroup))))) return null;
+  const recommendation = item.recommendation;
+  let canonicalRecommendation: GymSetRecommendation | undefined;
+  if (recommendation !== undefined) {
+    const date = typeof recommendation?.capturedAt === 'string' ? Date.parse(recommendation.capturedAt) : NaN;
+    if (!Number.isFinite(date) || new Date(date).toISOString() !== recommendation.capturedAt
+      || recommendation.capturedAt < startedAt || recommendation.capturedAt > item.recordedAt) return null;
+    canonicalRecommendation = gymTargetRecommendation({ exercise, group, number: item.number, extra: item.extra,
+      replacement: replacement ?? undefined }, recommendation.capturedAt);
+    if (!canonicalRecommendation || recommendation.policy !== canonicalRecommendation.policy || recommendation.value !== canonicalRecommendation.value
+      || recommendation.loadKg !== canonicalRecommendation.loadKg) return null;
+  }
   return { exerciseId: item.exerciseId, groupId: item.groupId, number: item.number, value: item.value,
     ...(item.loadKg === undefined ? {} : { loadKg: item.loadKg }), recordedAt: item.recordedAt,
-    ...(item.extra ? { extra: true } : {}), ...(replacement ? { replacement } : {}) };
+    ...(item.extra ? { extra: true } : {}), ...(replacement ? { replacement } : {}), ...(item.type ? { type: item.type } : {}),
+    ...(parts.length ? { parts } : {}), ...(supersetWith ? { supersetWith } : {}),
+    ...(canonicalRecommendation ? { recommendation: canonicalRecommendation } : {}) };
 }

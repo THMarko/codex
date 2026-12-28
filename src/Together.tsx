@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { GroupChange, GroupDashboard } from '../packages/user-sync/src/together';
+import { SharedGymWorkouts } from './training/programs/GymWorkoutSharing';
 import { workoutRequest } from './account/api';
 
 const dateLabel = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
@@ -21,7 +22,7 @@ function readInvitation() {
   return inviteFormat.test(token) ? token : '';
 }
 
-export default function Together({ authenticated }: { authenticated: boolean }) {
+export default function Together({ authenticated, owner }: { authenticated: boolean; owner: string | null }) {
   const [groups, setGroups] = useState<GroupDashboard['groups'] | null>(null);
   const [error, setError] = useState('');
   const [invitation, setInvitation] = useState(readInvitation);
@@ -127,6 +128,7 @@ export default function Together({ authenticated }: { authenticated: boolean }) 
                 if (window.confirm('Leave “' + group.name + '”?')) void update({ action: 'leave', groupId: group.id });
               }}>Leave group</button>}
           </div>
+          {owner && <SharedGymWorkouts owner={owner} groupId={group.id} />}
           {group.invitations.length > 0 && <ul className="together-invitations">
             {group.invitations.map(invite => <li key={invite.id}>
               <span>Invite expires {dateLabel.format(new Date(invite.expiresAt))}</span>
