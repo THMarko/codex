@@ -1,47 +1,34 @@
-import { gymSessionDay } from '../../../packages/user-sync/src/gymAdjustment';
-import { gymLoggedVolume } from '../../../packages/user-sync/src/gymSet';
-import type { PlannedExercise } from '../../../packages/user-sync/src/strengthProgram';
+import { projectGymWorkout } from '../../../packages/engine-core/src/strengthAnalytics';
 import type { WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 
-function signature(item: Pick<PlannedExercise, 'exerciseId' | 'equipment' | 'measurement'>) {
-  return JSON.stringify([item.exerciseId, item.equipment, item.measurement]);
-}
-
-function performed(draft: WorkoutDraft) {
-  const day = draft.gymWorkout && gymSessionDay(draft.gymWorkout.day, draft.gymAdjustments?.added);
-  return (draft.gymSets ?? []).flatMap(set => {
-    const item = set.replacement ?? day?.exercises.find(exercise => exercise.id === set.exerciseId);
-    return item ? [{ item, set, key: signature(item) }] : [];
-  });
-}
-
-function earlierWorkouts(drafts: readonly WorkoutDraft[], before: string) {
-  return drafts.filter(draft => draft.gymFinish && (draft.finishedAt ?? '') < before)
-    .sort((left, right) => (right.finishedAt ?? '').localeCompare(left.finishedAt ?? ''));
-}
-
 export function gymHistoryComparison(current: WorkoutDraft, drafts: readonly WorkoutDraft[]) {
-  const sets = performed(current);
-  const keys = [...new Set(sets.map(entry => entry.key))];
-  const history = earlierWorkouts(drafts, current.startedAt).map(performed);
-  const volume = (values: ReturnType<typeof performed>) => values.reduce(
-    (sum, entry) => sum + gymLoggedVolume(entry.set, entry.item.measurement), 0);
-  const currentVolume = volume(sets);
-  const similar = history.find(entries => {
-    const other = new Set(entries.map(entry => entry.key));
-    return other.size === keys.length && keys.every(key => other.has(key));
-  });
-  const priorVolume = similar && volume(similar);
-  const records = sets.flatMap(entry => {
-    if (entry.item.measurement !== 'Weight + reps' || entry.set.loadKg === undefined || entry.set.parts?.length) return [];
-    const candidates = history.flatMap(entries => entries.filter(other => other.key === entry.key
-      && other.set.value === entry.set.value && other.set.loadKg !== undefined && !other.set.parts?.length));
-    if (!candidates.length) return [];
-    const best = Math.max(...candidates.map(other => other.set.loadKg!));
-    return entry.set.loadKg > best ? [{ name: entry.item.name, reps: entry.set.value, kg: entry.set.loadKg }] : [];
-  });
+  const projection = projectGymWorkout(current);
+  const points = projection?.exercises ?? [];
+  const history = drafts.filter(draft => draft.gymFinish && (draft.finishedAt ?? '') < current.startedAt)
+    .sort((left, right) => (right.finishedAt ?? '').localeCompare(left.finishedAt ?? ''))
+    .flatMap(draft => projectGymWorkout(draft) ?? []);
+  const comparableKeys = points.filter(point => point.method === 'barbell').map(point => point.id);
+  const currentVolume = projection?.totals.metrics.kgReps;
+  const similar = history.find(workout => comparableKeys.length > 0 && points.length === comparableKeys.length
+    && workout.exercises.length === comparableKeys.length && workout.exercises.every(point => comparableKeys.includes(point.id)));
+  const priorVolume = similar?.totals.metrics.kgReps;
+  const previousBests = new Map<string, number>();
+  for (const workout of history) for (const point of workout.exercises) for (const set of point.working) {
+    if (set.loadKg === undefined) continue;
+    const key = point.id + '/' + set.value;
+    previousBests.set(key, Math.max(previousBests.get(key) ?? 0, set.loadKg));
+  }
+  const records = new Map<string, { name: string; reps: number; kg: number }>();
+  for (const point of points) for (const set of point.working) {
+    const key = point.id + '/' + set.value;
+    const prior = previousBests.get(key);
+    if (set.loadKg !== undefined && prior !== undefined && set.loadKg > Math.max(prior, records.get(key)?.kg ?? 0)) {
+      records.set(key, { name: point.name, reps: set.value, kg: set.loadKg });
+    }
+  }
   return {
+    volume: currentVolume,
     changePercent: priorVolume && currentVolume ? Math.round(100 * (currentVolume - priorVolume) / priorVolume) : undefined,
-    records: [...new Map(records.sort((left, right) => left.kg - right.kg).map(record => [record.name + '/' + record.reps, record])).values()],
+    records: [...records.values()],
   };
 }

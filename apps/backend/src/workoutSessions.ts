@@ -1,7 +1,7 @@
 import {
   workoutDraft, workoutOperation, type SessionStatus, type WorkoutConflict, type WorkoutOperation, type WorkoutSession, type WorkoutSyncResult,
 } from '../../../packages/user-sync/src/workoutSession';
-import { ApiError } from './http';
+import { ApiError, calendarDay, uuid } from './http';
 import type { Supabase } from './supabase';
 
 type SessionRow = {
@@ -39,6 +39,33 @@ export async function readWorkoutSessions(db: Supabase) {
     db.data<SessionRow[]>(sessionQuery + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
   ]);
   return [...active, ...recent].map(row => sessionSnapshot(row, db.owner));
+}
+
+export async function readGymWorkoutHistory(db: Supabase, query: URLSearchParams) {
+  const from = query.get('from');
+  const through = query.get('through');
+  const before = query.get('before');
+  const cursor = before?.split('/');
+  if (!calendarDay(from) || !calendarDay(through) || from > through
+    || Date.parse(through) - Date.parse(from) > 370 * 86_400_000
+    || (cursor && (cursor.length !== 2 || !calendarDay(cursor[0]) || !uuid.test(cursor[1])
+      || cursor[0] < from || cursor[0] > through))) {
+    throw new ApiError(400, 'INVALID_GYM_HISTORY_RANGE', 'Choose a valid strength history date range.');
+  }
+  const size = 20;
+  const [, select] = sessionQuery.split('?');
+  const params = new URLSearchParams(select);
+  params.set('status', 'eq.completed');
+  params.set('gym_workout', 'not.is.null');
+  params.set('order', 'local_date.desc,id.desc');
+  params.set('limit', String(size + 1));
+  params.append('local_date', 'gte.' + from);
+  params.append('local_date', 'lte.' + through);
+  if (cursor) params.set('or', `(local_date.lt.${cursor[0]},and(local_date.eq.${cursor[0]},id.lt.${cursor[1]}))`);
+  const rows = await db.data<SessionRow[]>('workout_sessions?' + params);
+  const sessions = rows.slice(0, size).map(row => sessionSnapshot(row, db.owner));
+  const last = sessions.at(-1);
+  return { sessions, next: rows.length > size && last ? last.localDate + '/' + last.id : null };
 }
 
 export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<WorkoutSyncResult> {

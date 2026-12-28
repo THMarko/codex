@@ -1,0 +1,47 @@
+.strength-analytics { display: grid; gap: 16px; min-width: 0; }
+.strength-analytics h2, .strength-analytics h3, .strength-analytics p { margin: 0; }
+.strength-analytics section { min-width: 0; }
+.strength-analytics label:not(.gym-exercise-complete) { display: grid; gap: 6px; min-width: 0; }
+.strength-analytics select { width: 100%; min-width: 0; }
+.strength-analytics-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.analytics-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 12px; margin: 0; }
+.analytics-values div { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.analytics-values dt, .strength-help, .strength-table small, .strength-muscles span, .strength-muscles small { color: var(--muted); }
+.analytics-values dd { font-weight: 650; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.strength-report { border-top: 1px solid var(--line); }
+.strength-report summary { cursor: pointer; min-height: 44px; align-content: center; }
+.strength-period-bars, .strength-metric-lines, .strength-muscles { list-style: none; padding: 0; margin: 10px 0 0; }
+.strength-period-bars li { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(2rem, 2fr) auto; gap: 10px; align-items: center; padding: 5px 0; }
+.strength-track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.strength-track span { display: block; height: 100%; border-radius: inherit; background: currentColor; }
+.strength-metric-lines li, .strength-muscles li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.strength-metric-lines li { display: flex; justify-content: space-between; }
+.strength-muscles li { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: baseline; }
+.strength-exercise-history { display: grid; gap: 12px; }
+.exercise-performance { display: grid; gap: 12px; min-width: 0; margin: 0; }
+.exercise-performance figcaption { font-weight: 650; }
+.strength-series-scroll, .strength-table-wrap { min-width: 0; overflow: auto; }
+.strength-series { display: flex; justify-content: flex-start; min-width: max-content; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.strength-series-point { display: grid; gap: 6px; min-width: 46px; padding: 6px; border: 0; color: inherit; background: transparent; cursor: pointer; }
+.strength-series-point:is(:hover, :focus-visible) { outline: 1px solid currentColor; border-radius: 6px; }
+.strength-series-height { display: flex; gap: 4px; align-items: end; justify-content: center; height: 112px; border-bottom: 1px solid var(--line); }
+.strength-column { display: block; height: calc(100% * var(--strength-scale)); width: 10px; background: currentColor; border-radius: 3px 3px 0 0; }
+.strength-column.estimated { background: transparent; border: 1px solid currentColor; border-bottom: none; }
+.strength-legend { display: flex; flex-wrap: wrap; gap: 5px 18px; font-size: .85em; }
+.strength-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-inline-end: 6px; background: currentColor; border: 1px solid currentColor; }
+.strength-legend span:last-child::before { background: transparent; }
+.strength-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.strength-table caption { text-align: start; padding: 8px 0; font-weight: 650; }
+.strength-table :is(th, td) { text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); padding: 8px; overflow-wrap: anywhere; }
+.strength-table small { display: block; }
+.strength-date-link { min-height: 34px; padding: 0; border: 0; color: inherit; background: none; text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 660px) {
+  .strength-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .strength-table :is(tbody, th, td) { display: block; }
+  .strength-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .strength-table th { grid-column: 1 / -1; }
+  .strength-table :is(th, td) { border: 0; padding: 5px 4px; }
+  .strength-table td::before { content: attr(data-label); display: block; font-size: .8em; color: var(--muted); }
+  .strength-date-link { min-height: 44px; }
+}

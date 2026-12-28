@@ -7,7 +7,7 @@ import { exportIntervals, importIntervals, integrationError, readIntervalsDetail
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
 import { readWorkoutFeedback, saveWorkoutFeedback } from './workoutFeedback';
-import { readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
+import { readGymWorkoutHistory, readWorkoutSessions, syncWorkoutSession } from './workoutSessions';
 import { changeStrengthRotation, getStrengthRotationReview, readStrengthPrograms, readStrengthRotation, saveStrengthProgram, selectStrengthRotation } from './strengthPrograms';
 import { programLimits } from '../../../packages/user-sync/src/strengthProgram';
 import { changeTogether, changeWorkoutShare, readTogether, readWorkoutShares } from './together';
@@ -143,6 +143,11 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     const defaultTimeZone = legacyOwner(db.owner) ? timeZoneName(env.FORTH_TIME_ZONE) ?? 'Europe/Belgrade' : 'UTC';
     let preferencesRequest: Promise<AccountPreferences> | undefined;
     const preferences = () => preferencesRequest ??= readAccountPreferences(db, defaultTimeZone);
+    if (path === '/api/strength/history' && request.method === 'GET') {
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      if (env.FORTH_STRENGTH_SYNC_ENABLED !== 'true') throw new ApiError(404, 'NOT_FOUND', 'This feature is unavailable.');
+      return json(await readGymWorkoutHistory(db, url.searchParams));
+    }
     if (path === '/api/account/preferences' || path === '/api/strength/sessions') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (path === '/api/account/preferences') {

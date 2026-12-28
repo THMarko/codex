@@ -193,6 +193,49 @@ test('the rotation API revalidates owned evidence and explicit Adaptive permissi
   assert.equal(writes, 1);
 });
 
+test('strength history reads only the owner and pages stable workout IDs on the same date', async () => {
+  const day = { id: revision, name: 'Workout Day', exercises: [{
+    id: owner, exerciseId: 'row', name: 'Row', equipment: 'Barbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 8, restSeconds: 60 }],
+  }] };
+  const at = '2026-12-26T09:00:00.000Z';
+  const until = '2026-12-26T10:00:00.000Z';
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    user_id: owner, id: '10000000-0000-4000-8000-' + String(25 - index).padStart(12, '0'),
+    revision: 2, status: 'completed', local_date: '2026-12-26', time_zone: 'UTC', started_at: at, finished_at: until,
+    title: day.name, notes: '', gym_workout: { programId: revision, programRevision: 1, programName: 'Program', day, gym: null },
+    gym_sets: [{ exerciseId: owner, groupId: revision, number: 1, value: 8, loadKg: 50, recordedAt: at }],
+  }));
+  const { fetcher, calls } = fixture({
+    '/rest/v1/workout_sessions': (_, query) => {
+      assert.deepEqual(query.getAll('local_date'), ['gte.2026-06-25', 'lte.2026-12-28']);
+      assert.equal(query.get('status'), 'eq.completed');
+      assert.equal(query.get('gym_workout'), 'not.is.null');
+      assert.equal(query.get('order'), 'local_date.desc,id.desc');
+      assert.equal(query.get('limit'), '21');
+      if (query.has('or')) {
+        assert.equal(query.get('or'), '(local_date.lt.2026-12-26,and(local_date.eq.2026-12-26,id.lt.' + rows[19].id + '))');
+        return Response.json(rows.slice(20));
+      }
+      return Response.json(rows);
+    },
+  });
+  const endpoint = 'strength/history?from=2026-06-25&through=2026-12-28';
+  const send = (account, path = endpoint, authenticated = true) =>
+    handleApi(request(path, { method: 'GET', account, authenticated }), { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' }, fetcher);
+  assert.equal((await send(owner, endpoint, false)).status, 401);
+  assert.equal((await send(revision)).status, 409);
+  assert.equal((await send(owner, endpoint + '&before=' + encodeURIComponent('2026-12-26/invalid'))).status, 400);
+  assert.equal((await send(owner, 'strength/history?from=2024-06-25&through=2026-12-28')).status, 400);
+  assert.equal(calls.filter(call => call.pathname === '/rest/v1/workout_sessions').length, 0);
+  const first = await (await send(owner)).json();
+  assert.equal(first.sessions.length, 20);
+  assert.equal(first.next, '2026-12-26/' + rows[19].id);
+  const last = await (await send(owner, endpoint + '&before=' + encodeURIComponent(first.next))).json();
+  assert.deepEqual(last.sessions.map(row => row.id), [rows[20].id]);
+  assert.equal(last.next, null);
+});
+
 test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {
   const { fetcher } = fixture({
     '/rest/v1/activities': [{ id: revision, sport: 'WALK', local_date: '2026-12-26', moving_s: 900 }],

@@ -173,6 +173,20 @@ function syncedWorkout(value: unknown): WorkoutSession {
   return { ...draft, revision: snapshot.revision, localDate: snapshot.localDate };
 }
 
+export async function fetchGymWorkoutHistory(owner: string, range: { from: string; through: string }, before: string | null,
+  signal: AbortSignal): Promise<{ sessions: WorkoutSession[]; next: string | null }> {
+  const query = new URLSearchParams(range);
+  if (before !== null) query.set('before', before);
+  const result = await readResult(await request('/api/strength/history?' + query, {
+    headers: { 'X-Forth-User': owner }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+  }));
+  if (!Array.isArray(result?.sessions) || (result.next !== null && (typeof result.next !== 'string'
+    || result.next === before || !/^\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}$/.test(result.next)))) {
+    throw new Error('The strength history page could not be read.');
+  }
+  return { sessions: result.sessions.map(syncedWorkout), next: result.next };
+}
+
 export function workoutTransport(owner: string) {
   const headers = { 'X-Forth-User': owner };
   const scopedSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);

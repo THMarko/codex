@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { extraGymSetTargets, gymLoggedVolume, gymSetKey, gymSetMetric, gymSetType, nextGymSet } from '../../../packages/user-sync/src/gymSet';
+import { extraGymSetTargets, gymSetKey, gymSetMetric, gymSetType, nextGymSet } from '../../../packages/user-sync/src/gymSet';
 import { gymSessionDay, orderedGymExercises } from '../../../packages/user-sync/src/gymAdjustment';
 import type { LocalWorkout, useGymWorkout } from './GymWorkout';
 import { saveGymTemplate, templateFromGymWorkout } from './gymTemplates';
@@ -39,7 +39,6 @@ export function GymWorkoutHistory({ session, workout, pending }: {
     return exercise && group ? [{ set, exercise, group }] : [];
   });
   const comparison = gymHistoryComparison(draft, workout.history.map(item => item.draft));
-  const volume = sets.reduce((total, { set, exercise }) => total + gymLoggedVolume(set, set.replacement?.measurement ?? exercise.measurement), 0);
   return <section aria-label="Gym workout summary">
     <dl>
       <div><dt>Duration</dt><dd>{minutes} min</dd></div>
@@ -47,7 +46,7 @@ export function GymWorkoutHistory({ session, workout, pending }: {
       <div><dt>Recorded sets</dt><dd>{sets.length}</dd></div>
       {comparison.changePercent !== undefined && <div><dt>Load vs previous comparable workout</dt>
         <dd>{comparison.changePercent > 0 ? '+' : ''}{comparison.changePercent}%</dd></div>}
-      {volume > 0 && <div><dt>Logged load volume</dt><dd>{volume.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg</dd></div>}
+      {comparison.volume !== undefined && <div><dt>Barbell load volume</dt><dd>{comparison.volume.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg × reps</dd></div>}
       {!!draft.gymAdjustments?.skippedExercises?.length && <div><dt>Skipped exercises</dt><dd>{draft.gymAdjustments.skippedExercises.length}</dd></div>}
       {skipped.length > 0 && <div><dt>Skipped sets</dt><dd>{skipped.length}</dd></div>}
       {pending && <div><dt>Sync</dt><dd>{pending === 'review' ? 'Needs sync review' : 'Saved on this device'}</dd></div>}

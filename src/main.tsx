@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
 import TodayDashboard from './ui/TodayDashboard';
@@ -55,6 +55,7 @@ import './ui/glass.css';
 import './ui/workspace.css';
 
 const workoutDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
+const StrengthAnalytics = lazy(() => import('./training/programs/StrengthAnalytics'));
 
 const importedSports: Readonly<Record<string, string>> = {
   ...planSportLabels, RUN_INDOOR: 'Run', FOLK_DANCE: 'Folk dance', OTHER: 'Other',
@@ -518,6 +519,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       }} />}
       {view === 'Progress' && <TrainingVolume week={week} day={day} entries={weekly}
         onChoose={choose} onOpenCalendar={showCalendar} emptyMessage={historyNotice} />}
+      {view === 'Progress' && <Suspense fallback={<section className="card" role="status">Loading strength analytics…</section>}>
+        <StrengthAnalytics owner={session.userId} online={account.online && session.strengthSync} today={today}
+          workout={gymWorkout} inspect={id => setDetailsId('gym/' + id)} />
+      </Suspense>}
       {view === 'Progress' && <StrengthTrendReviews workout={gymWorkout} timeZone={session.timeZone ?? 'UTC'}
         onInspect={id => setDetailsId('gym/' + id)} />}
       {view === 'Progress' && <section id="habit-consistency" tabIndex={-1} className="card habit-progress-card">
