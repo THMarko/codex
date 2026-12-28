@@ -1,5 +1,5 @@
 import { isRevision, uuid } from '../../packages/user-sync/src/contract';
-import { applyGymAdjustment, sameGymReplacement } from '../../packages/user-sync/src/gymAdjustment';
+import { applyGymAdjustment, gymSessionDay, sameGymReplacement } from '../../packages/user-sync/src/gymAdjustment';
 import { completedGymExercises, gymSetKey, updateGymSets } from '../../packages/user-sync/src/gymSet';
 import {
   workoutDraft, type GymWorkoutChange, type WorkoutConflict, type WorkoutDraft, type WorkoutOperation, type WorkoutSession,
@@ -130,7 +130,7 @@ export class WorkoutStore {
       }
       const previousCompleted = previous?.draft.gymCompleted ?? [];
       const expectedCompleted = snapshot.gymWorkout
-        ? completedGymExercises(snapshot.gymWorkout.day, previousCompleted, exerciseCompletion) : previousCompleted;
+        ? completedGymExercises(gymSessionDay(snapshot.gymWorkout.day, gymAdjustments?.added), previousCompleted, exerciseCompletion) : previousCompleted;
       if (JSON.stringify(gymCompleted ?? []) !== JSON.stringify(expectedCompleted)) {
         failure = new Error('The completed exercises changed. Reopen the workout before saving.');
         writing.abort();

@@ -1,5 +1,5 @@
 import {
-  workoutDraft, workoutOperation, type SessionStatus, type WorkoutConflict, type WorkoutSession, type WorkoutSyncResult,
+  workoutDraft, workoutOperation, type SessionStatus, type WorkoutConflict, type WorkoutOperation, type WorkoutSession, type WorkoutSyncResult,
 } from '../../../packages/user-sync/src/workoutSession';
 import { ApiError } from './http';
 import type { Supabase } from './supabase';
@@ -31,17 +31,35 @@ function sessionSnapshot(row: SessionRow, owner: string): WorkoutSession {
   return { ...draft, revision: row.revision, localDate: row.local_date };
 }
 
+const sessionQuery = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed,gym_finish,gym_adjustments';
+
 export async function readWorkoutSessions(db: Supabase) {
-  const base = 'workout_sessions?select=user_id,id,revision,status,started_at,finished_at,local_date,time_zone,title,notes,gym_workout,gym_sets,gym_completed,gym_finish,gym_adjustments';
   const [active, recent] = await Promise.all([
-    db.data<SessionRow[]>(base + '&status=eq.active&limit=1'),
-    db.data<SessionRow[]>(base + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
+    db.data<SessionRow[]>(sessionQuery + '&status=eq.active&limit=1'),
+    db.data<SessionRow[]>(sessionQuery + '&status=neq.active&order=updated_at.desc,id.asc&limit=40'),
   ]);
   return [...active, ...recent].map(row => sessionSnapshot(row, db.owner));
 }
 
 export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<WorkoutSyncResult> {
-  const operation = workoutOperation(input);
+  let operation = workoutOperation(input);
+  if (!operation && input && typeof input === 'object') {
+    const request = input as Partial<WorkoutOperation>;
+    const requested = workoutDraft(request.draft);
+    if (requested?.gymWorkout && requested.status === 'active') {
+      const ids = requested.gymWorkout.day.exercises.map(exercise => exercise.id);
+      const adjustment = request.adjustment;
+      const exerciseId = request.actualSet?.exerciseId ?? request.exerciseCompletion?.exerciseId
+        ?? (adjustment?.kind === 'swap' ? adjustment.exerciseId : undefined);
+      const extendedOrder = adjustment?.kind === 'reorder' && Array.isArray(adjustment.order) &&
+        adjustment.order.length > ids.length && ids.every(id => adjustment.order.includes(id));
+      if (extendedOrder || (typeof exerciseId === 'string' && !ids.includes(exerciseId))) {
+        const [row] = await db.data<SessionRow[]>(sessionQuery + '&id=eq.' + requested.id + '&limit=1');
+        const added = row && sessionSnapshot(row, db.owner).gymAdjustments?.added;
+        if (added?.length) operation = workoutOperation(input, added);
+      }
+    }
+  }
   if (!operation) throw new ApiError(400, 'INVALID_WORKOUT_OPERATION', 'This workout edit is invalid.');
   const { draft } = operation;
   const actualSet = operation.adjustment ? { adjustment: operation.adjustment } : operation.correctSet ? { ...operation.actualSet, correction: true } : operation.actualSet;
