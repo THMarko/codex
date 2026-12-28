@@ -726,7 +726,7 @@ test('routes a planned gym start through the workout outbox RPC and returns the 
     return Response.json({ status: 'applied', session: { ...baseRow, revision: 2, gym_sets: [actualSet] } });
   }, '/rest/v1/rpc/forth_apply_gym_exercise_completion': args => {
     assert.deepEqual(args.p_gym_workout, gymWorkout);
-    assert.equal(args.p_actual_set, undefined);
+    assert.equal(args.p_actual_set, null);
     assert.equal(args.p_exercise_completion.exerciseId, owner);
     const gym_completed = args.p_exercise_completion.completed ? [owner] : [];
     return Response.json({ status: 'applied', session: { ...baseRow, revision: args.p_base_revision + 1,
