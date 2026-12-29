@@ -14,7 +14,7 @@ export default function WorkoutLogForm({ sport, onSportChange, onSubmit, planned
     <label>Training type<select autoFocus={!!onCancel} value={sport} onChange={event => onSportChange(event.target.value)}>
       {sports.map(name => <option key={name}>{name}</option>)}
     </select></label>
-    {!planned && <label>Start time (optional)<input type="time" name="start" step={60} /></label>}
+    <label>{planned ? 'Planned time (optional)' : 'Start time (optional)'}<input type="time" name="start" step={60} /></label>
     {onCancel && <div className="weight-actions">
       <button type="button" onClick={onCancel}>Cancel</button>
       <button type="submit" className="primary">Log session</button>

@@ -57,29 +57,38 @@ export type ImportedWorkout = {
   id: string; sport: string; local_date: string; distance_m: number | null; moving_s: number | null;
   elapsed_s: number | null; avg_hr_bpm: number | null; ascent_m: number | null; providerLoad?: number;
   started_at?: string | null;
+  cloudSessionId?: string;
 };
 export type ImportedWeight = { local_date: string; weight_kg: number };
 export type ImportedBodyFat = { local_date: string; body_fat_percent: number };
+export type TodayEvidence = {
+  wellness: { local_date: string; sleep_seconds: number | null; steps: number | null }[];
+  recovery: { local_date: string; state: string } | null;
+  score: { local_date: string; value: number | null; protocol_version: string } | null;
+  unavailable?: ('wellness' | 'recovery' | 'score')[];
+};
 type BodyComposition = { local_date: string; weight_kg: number | null; body_fat_percent: number | null };
 
-type HistoryRow = ImportedWorkout & { activity_sources?: { provider_training_load: number | null }[] };
+type HistoryRow = ImportedWorkout & { activity_sources?: { provider_training_load: number | null }[]; activity_matches?: { logical_session_id: string }[] };
 
 function importedWorkoutQuery(owner: string) {
   return new URLSearchParams({
     user_id: 'eq.' + owner,
-    select: 'id,sport,local_date,started_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load)',
+    select: 'id,sport,local_date,started_at,distance_m,moving_s,elapsed_s,avg_hr_bpm,ascent_m,activity_sources!inner(provider,provider_training_load),activity_matches(logical_session_id)',
     'activity_sources.provider': 'eq.intervals_icu',
     'activity_sources.provider_deleted_at': 'is.null',
+    'activity_matches.is_current': 'eq.true',
     dedupe_status: 'eq.distinct',
   });
 }
 
-function importedWorkout({ activity_sources, ...row }: HistoryRow): ImportedWorkout {
+function importedWorkout({ activity_sources, activity_matches, ...row }: HistoryRow): ImportedWorkout {
   const providerLoad = activity_sources?.[0]?.provider_training_load;
-  return providerLoad == null ? row : { ...row, providerLoad };
+  const cloudSessionId = activity_matches?.[0]?.logical_session_id;
+  return { ...row, ...(providerLoad == null ? {} : { providerLoad }), ...(cloudSessionId ? { cloudSessionId } : {}) };
 }
 
-export async function readIntervalsHistory(db: Supabase, through: string | null) {
+export async function readIntervalsHistory(db: Supabase, through: string | null, includeToday = false) {
   if (!calendarDay(through) || through < '1901-01-01') throw new ApiError(400, 'INVALID_RANGE', 'Choose a valid history date.');
   const oldest = historyStart(through);
   const filters = new URLSearchParams({ user_id: `eq.${db.owner}`, local_date: `gte.${oldest}` });
@@ -95,9 +104,10 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
   wellness.set('provider', 'eq.intervals_icu');
   wellness.set('or', '(weight_kg.not.is.null,body_fat_percent.not.is.null)');
   wellness.set('limit', String(maxHistoryDays));
-  const [firstPage, weights] = await Promise.all([
+  const [firstPage, weights, today] = await Promise.all([
     db.data<HistoryRow[]>(`activities?${activities}`),
     db.data<BodyComposition[]>(`daily_wellness?${wellness}`),
+    includeToday ? readTodayEvidence(db, through) : null,
   ]);
   const workouts = [...firstPage];
   let page = firstPage;
@@ -111,6 +121,30 @@ export async function readIntervalsHistory(db: Supabase, through: string | null)
     weights: weights.flatMap(row => row.weight_kg == null ? [] : [{ local_date: row.local_date, weight_kg: row.weight_kg }]),
     bodyFat: weights.flatMap(row => row.body_fat_percent == null ? []
       : [{ local_date: row.local_date, body_fat_percent: row.body_fat_percent }]),
+    ...(today ? { today } : {}),
+  };
+}
+
+async function readTodayEvidence(db: Supabase, through: string): Promise<TodayEvidence> {
+  const since = new Date(Math.max(Date.parse('0001-01-01'), Date.parse(through) - 6 * 86_400_000)).toISOString().slice(0, 10);
+  const range = new URLSearchParams({ local_date: 'gte.' + since, order: 'local_date.desc', limit: '7' });
+  range.append('local_date', 'lte.' + through);
+  const snapshot = new URLSearchParams({ local_date: 'lte.' + through });
+  const [wellness, recoveryRows, scoreRows] = await Promise.allSettled([
+    db.data<TodayEvidence['wellness']>('daily_wellness?select=local_date,sleep_seconds,steps&provider=eq.intervals_icu&' + range),
+    db.data<{ local_date: string; recovery: { state?: unknown } }[]>('recovery_snapshots?select=local_date,recovery&order=local_date.desc,known_at.desc&limit=1&' + snapshot),
+    db.data<NonNullable<TodayEvidence['score']>[]>('score_snapshots?select=local_date,value,protocol_version&order=local_date.desc,cutoff.desc,protocol_version.asc&limit=1&' + snapshot),
+  ]);
+  const recovery = recoveryRows.status === 'fulfilled' ? recoveryRows.value[0] : null;
+  const unavailable: NonNullable<TodayEvidence['unavailable']> = [];
+  if (wellness.status === 'rejected') unavailable.push('wellness');
+  if (recoveryRows.status === 'rejected') unavailable.push('recovery');
+  if (scoreRows.status === 'rejected') unavailable.push('score');
+  return {
+    wellness: wellness.status === 'fulfilled' ? wellness.value : [],
+    recovery: typeof recovery?.recovery?.state === 'string' ? { local_date: recovery.local_date, state: recovery.recovery.state } : null,
+    score: scoreRows.status === 'fulfilled' ? scoreRows.value[0] ?? null : null,
+    ...(unavailable.length ? { unavailable } : {}),
   };
 }
 
@@ -256,7 +290,7 @@ export async function readIntervalsDetail(db: Supabase, client: IntervalsClient,
   if (!activity?.activity_sources.length) throw new ApiError(404, 'ACTIVITY_UNAVAILABLE', 'This imported workout is unavailable.');
   const cacheQuery = new URLSearchParams({ user_id: 'eq.' + db.owner, activity_id: 'eq.' + id,
     select: 'activity_version,fetched_at,payload' });
-  const [cached] = await db.data<DetailCache[]>('intervals_activity_details?' + cacheQuery);
+  const [cached] = await db.internalData<DetailCache[]>('intervals_activity_details', cacheQuery);
   const ttl = cached?.payload.streams.length || cached?.payload.intervals.length ? 7 * dayMs : 15 * 60_000;
   if (cached?.payload.formatVersion === activityDetailFormatVersion && cached.activity_version === activity.version && Date.now() - Date.parse(cached.fetched_at) < ttl) {
     return { activityId: id, detail: cached.payload };

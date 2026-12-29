@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { hasScheduledDance, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
+import { hasScheduledDance, sports, weekdays, type DancePlan, type TrainingEntry } from './journal';
+import { calendarWorkoutStatus, completionPercent } from './training/calendarWorkout';
 import type { PersonalEvent } from './PersonalEvents';
 import MonthSlide from './ui/MonthSlide';
 import { userStorage, userStorageChanged } from './sync/storage';
@@ -21,14 +22,23 @@ const monthLabel = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'nume
 const weekLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const viewKey = 'forth.calendar.view';
 function viewPreference() {
-  try { return userStorage.getItem(viewKey) === 'week' ? 'week' : 'month'; }
-  catch { return 'month'; }
+  try {
+    const saved = userStorage.getItem(viewKey);
+    return saved === 'agenda' || saved === 'week' || saved === 'month' ? saved : null;
+  } catch { return null; }
 }
 function subscribeView(listener: () => void) {
   window.addEventListener(userStorageChanged, listener);
   return () => window.removeEventListener(userStorageChanged, listener);
 }
+const shortWeekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
+const agendaWidth = 448;
+const monthGridWidth = 322;
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' });
+const statusStyle = {
+  'Completed': 'completed', 'Planned': 'planned', 'Skipped': 'skipped',
+  'Partially completed': 'partial', 'Unconfirmed': 'unconfirmed',
+} as const;
 
 function dateKey(date: Date) {
   return date.toISOString().split('T')[0];
@@ -59,10 +69,12 @@ function isoWeek(monday: Date) {
 }
 
 export default function MonthCalendar({ day, today, entries, dancePlan, personalEvents, onChoose, onOpenDay }: MonthCalendarProps) {
-  const view = useSyncExternalStore(subscribeView, viewPreference);
+  const preference = useSyncExternalStore(subscribeView, viewPreference);
+  const [width, setWidth] = useState(Infinity);
+  const view = preference ?? (width < agendaWidth ? 'agenda' : 'month');
   const [error, setError] = useState('');
   const selected = new Date(day + 'T00:00:00Z');
-  const weekly = view === 'week';
+  const weekly = view !== 'month';
   const first = new Date(selected);
   first.setUTCDate(1);
   const last = new Date(first);
@@ -76,45 +88,56 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
   const title = weekly ? weekLabel.formatRange(start, supported(weekEnd) ? weekEnd : new Date('9999-12-31T00:00:00Z'))
     : monthLabel.format(selected);
   const visibleSports = new Set<string>();
-  let showsSkipped = false;
   let showsPersonal = false;
-  let showsScheduled = false;
-  let showsCompleted = false;
-  const table = useRef<HTMLTableElement>(null);
+  const calendar = useRef<HTMLDivElement>(null);
+  const agenda = view === 'agenda';
+  const weekList = view === 'week' && width < monthGridWidth;
+  const wrappedMonth = !weekly && width < monthGridWidth;
   const focusSelection = useRef(false);
 
   useLayoutEffect(() => {
+    const element = calendar.current;
+    if (!element) return;
+    let measured = Infinity;
+    const measure = () => {
+      const next = element.clientWidth;
+      if (next === measured) return;
+      measured = next;
+      focusSelection.current ||= element.contains(document.activeElement);
+      setWidth(next);
+    };
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
     if (focusSelection.current) {
-      table.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      calendar.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
       focusSelection.current = false;
     }
-  }, [day]);
+  }, [day, width, view, weekList, wrappedMonth]);
 
   // Index only the dates on screen, even if the journal contains years of data.
   const firstKey = dateKey(start);
   const end = addDays(start, 7 * weekCount - 1);
   const lastKey = supported(end) ? dateKey(end) : '9999-12-31';
-  const countsByStatus = {
-    Completed: new Map<string, Map<string, number>>(),
-    Scheduled: new Map<string, Map<string, number>>(),
-    Skipped: new Map<string, Map<string, number>>(),
-  };
+  const entriesByDate = new Map<string, TrainingEntry[]>();
   const personalCounts = new Map<string, number>();
   for (const event of personalEvents) {
     if (event.day >= firstKey && event.day <= lastKey) personalCounts.set(event.day, (personalCounts.get(event.day) ?? 0) + 1);
   }
   for (const entry of entries) {
     if (entry.day < firstKey || entry.day > lastKey) continue;
-    const byDate = countsByStatus[workoutStatus(entry)];
-    const counts = byDate.get(entry.day) ?? new Map<string, number>();
-    const sport = sports.includes(entry.sport) ? entry.sport : 'Other';
-    counts.set(sport, (counts.get(sport) ?? 0) + 1);
-    byDate.set(entry.day, counts);
+    const stored = entriesByDate.get(entry.day);
+    if (stored) stored.push(entry);
+    else entriesByDate.set(entry.day, [entry]);
   }
 
   function onDayKey(event: KeyboardEvent<HTMLButtonElement>, date: Date, weekday: number) {
     const offsets: Record<string, number> = {
-      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -weekday, End: 6 - weekday,
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: weekList ? -1 : -7, ArrowDown: weekList ? 1 : 7, Home: -weekday, End: 6 - weekday,
     };
     const distance = offsets[event.key];
     if (distance === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -126,103 +149,108 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
     }
   }
 
-  const rows = Array.from({ length: weekCount }, (_, row) => {
+  function dayButton(date: Date, weekday: string, column: number) {
+    if (!supported(date)) return null;
+    const key = dateKey(date);
+    const dance = hasScheduledDance(key, today, weekday, dancePlan);
+    const description = [fullDate.format(date)];
+    const items = entriesByDate.get(key) ?? [];
+    const dayEntries = dance && !items.some(entry => entry.sport === 'Folk dance') ? [...items, { id: 'dance/' + key, day: key, sport: 'Folk dance', planned: true }] : items;
+    const segments = dayEntries.map(entry => {
+      const sport = sports.includes(entry.sport) ? entry.sport : 'Other';
+      visibleSports.add(sport);
+      const status = calendarWorkoutStatus(entry, today);
+      const measured = 'completionRatio' in entry && entry.completionRatio !== undefined
+        ? completionPercent(entry.completionRatio) + '%' : undefined;
+      description.push(sport + ' ' + status.toLowerCase() + (measured ? ' (' + measured + ' of planned time)' : ''));
+      return <span key={entry.id} className="event-segment" data-sport={sport} data-workout-state={statusStyle[status]}
+        style={measured ? { '--event-completion': measured } as CSSProperties : undefined} />;
+    });
+    const personalCount = personalCounts.get(key);
+    if (personalCount) {
+      showsPersonal = true;
+      description.push(personalCount + (personalCount === 1 ? ' personal event' : ' personal events'));
+      segments.push(<span key="personal" className="event-segment personal-event-marker" style={{ flexGrow: personalCount }} />);
+    }
+    if (!segments.length) description.push('no workouts or events');
+    const label = description.join(', ');
+    return <button type="button" className="calendar-day"
+      data-outside={(!weekly && date.getUTCMonth() !== selected.getUTCMonth()) || undefined}
+      aria-current={key === today ? 'date' : undefined} aria-pressed={key === day}
+      aria-controls="calendar-day-detail" tabIndex={key === day ? 0 : -1}
+      aria-label={label} title={label} onKeyDown={event => onDayKey(event, date, column)}
+      onClick={() => {
+        focusSelection.current = key !== day;
+        (onOpenDay ?? onChoose)(key);
+      }}>
+      {(weekList || wrappedMonth || agenda) && <span className="calendar-weekday">{weekList ? weekday : shortWeekday.format(date)}</span>}
+      <span className="day-number">{date.getUTCDate()}</span>
+      <span className="event-band" aria-hidden="true">{segments}</span>
+    </button>;
+  }
+
+  const weeks = Array.from({ length: weekCount }, (_, row) => {
     const monday = addDays(start, row * 7);
-    const number = isoWeek(monday);
-    return <tr key={dateKey(monday)}>
-      <th scope="row" className="week-number" aria-label={'ISO week ' + number}>{number}</th>
-      {weekdays.map((weekday, column) => {
-        const date = addDays(monday, column);
-        if (!supported(date)) return <td key={weekday} />;
-        const key = dateKey(date);
-        const dance = hasScheduledDance(key, today, weekday, dancePlan);
-        const segments = [];
-        const description = [fullDate.format(date)];
-        for (const sport of sports) {
-          const completed = countsByStatus.Completed.get(key)?.get(sport) ?? 0;
-          const scheduled = (countsByStatus.Scheduled.get(key)?.get(sport) ?? 0) + Number(dance && sport === 'Folk dance');
-          const skipped = countsByStatus.Skipped.get(key)?.get(sport) ?? 0;
-          const count = completed + scheduled + skipped;
-          if (!count) continue;
-          visibleSports.add(sport);
-          if (completed) description.push(sport + ' logged × ' + completed);
-          if (scheduled) description.push(sport + ' scheduled' + (scheduled > 1 ? ' × ' + scheduled : ''));
-          if (skipped) {
-            showsSkipped = true;
-            description.push(sport + ' skipped' + (skipped > 1 ? ' × ' + skipped : ''));
-          }
-          if (completed) {
-            showsCompleted = true;
-            segments.push(<span key={sport} className="event-segment" data-sport={sport} style={{ flexGrow: completed }} />);
-          }
-          if (scheduled) {
-            showsScheduled = true;
-            segments.push(<span key={sport + '-scheduled'} className="event-segment scheduled-event" data-sport={sport}
-              style={{ flexGrow: scheduled }} />);
-          }
-          if (skipped) segments.push(<span key={sport + '-skipped'} className="event-segment skipped-event"
-            data-sport={sport} style={{ flexGrow: skipped }} />);
-        }
-        const personalCount = personalCounts.get(key);
-        if (personalCount) {
-          showsPersonal = true;
-          description.push(personalCount + (personalCount === 1 ? ' personal event' : ' personal events'));
-          segments.push(<span key="personal" className="event-segment personal-event-marker" style={{ flexGrow: personalCount }} />);
-        }
-        const label = description.join(', ');
-        return <td key={weekday}><button type="button" className="calendar-day"
-          data-outside={(!weekly && date.getUTCMonth() !== selected.getUTCMonth()) || undefined}
-          aria-current={key === today ? 'date' : undefined} aria-pressed={key === day}
-          aria-controls="calendar-day-detail" tabIndex={key === day ? 0 : -1}
-          aria-label={label} title={label} onKeyDown={event => onDayKey(event, date, column)}
-          onClick={() => {
-            focusSelection.current = key !== day;
-            (onOpenDay ?? onChoose)(key);
-          }}>
-          <span className="day-number">{date.getUTCDate()}</span>
-          <span className="event-band" aria-hidden="true">{segments}</span>
-        </button></td>;
-      })}
-    </tr>;
+    return { key: dateKey(monday), number: isoWeek(monday),
+      dates: weekdays.map((weekday, column) => ({ weekday, button: dayButton(addDays(monday, column), weekday, column) })) };
   });
+
+  const legend = <>
+    {(visibleSports.size > 0 || showsPersonal) && <ul className="calendar-legend" aria-label="Event types">
+      {sports.filter(sport => visibleSports.has(sport)).map(sport =>
+        <li key={sport}><span aria-hidden="true" className="legend-swatch" data-sport={sport} />{sport}</li>)}
+      {showsPersonal && <li><span aria-hidden="true" className="legend-swatch personal-event-marker" />Personal event</li>}
+    </ul>}
+    <ul className="calendar-legend" aria-label="Workout statuses">
+      {Object.entries(statusStyle).map(([status, style]) => <li key={status}>
+        <span aria-hidden="true" className="legend-swatch" data-sport="Other" data-workout-state={style} />{status}
+      </li>)}
+    </ul>
+  </>;
 
   return <section className="card month-calendar" data-calendar-view={view} aria-labelledby="month-title">
     <div className="calendar-views" role="group" aria-label="Calendar view">
-      {(['month', 'week'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode}
+      {(['agenda', 'week', 'month'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode}
         onClick={() => {
           try { userStorage.setItem(viewKey, mode); setError(''); }
           catch { setError('Could not save the Calendar view.'); }
-        }}>{mode === 'month' ? 'Month' : 'Week'}</button>)}
+        }}>{mode[0].toUpperCase() + mode.slice(1)}</button>)}
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="month-toolbar">
       <h2 id="month-title" aria-live="polite">{title}</h2>
       <div className="month-controls">
-        <button type="button" aria-label={'Previous ' + view} disabled={!supported(previous)} onClick={() => onChoose(dateKey(previous))}>
+        <button type="button" aria-label={weekly ? 'Previous week' : 'Previous month'} disabled={!supported(previous)} onClick={() => onChoose(dateKey(previous))}>
           <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m12.5 4.5-5.5 5.5 5.5 5.5"/></svg>
         </button>
         <button type="button" onClick={() => onChoose(today)}>Today</button>
-        <button type="button" aria-label={'Next ' + view} disabled={!supported(next)} onClick={() => onChoose(dateKey(next))}>
+        <button type="button" aria-label={weekly ? 'Next week' : 'Next month'} disabled={!supported(next)} onClick={() => onChoose(dateKey(next))}>
           <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m7.5 4.5 5.5 5.5-5.5 5.5"/></svg>
         </button>
       </div>
     </div>
-    <MonthSlide key={view} month={weekly ? dateKey(start) : day.slice(0, 7)}>
-      <table ref={table} className="month-grid" aria-labelledby="month-title">
-        <thead><tr>
-          <th scope="col" className="week-number" aria-label="ISO week">Wk</th>
-          {weekdays.map(name => <th scope="col" key={name} aria-label={name}>{name[0]}</th>)}
-        </tr></thead>
-        <tbody>{rows}</tbody>
-      </table>
-    </MonthSlide>
-    {(visibleSports.size > 0 || showsPersonal) && <ul className="calendar-legend" aria-label="Event types">
-      {sports.filter(sport => visibleSports.has(sport)).map(sport =>
-        <li key={sport}><span aria-hidden="true" className="legend-swatch" data-sport={sport} />{sport}</li>)}
-      {showsCompleted && <li><span aria-hidden="true" className="legend-swatch" data-sport="Completed" />Completed</li>}
-      {showsScheduled && <li><span aria-hidden="true" className="legend-swatch scheduled-event" data-sport="Scheduled" />Scheduled</li>}
-      {showsSkipped && <li><span aria-hidden="true" className="legend-swatch skipped-event" data-sport="Skipped" />Skipped</li>}
-      {showsPersonal && <li><span aria-hidden="true" className="legend-swatch personal-event-marker" />Personal event</li>}
-    </ul>}
+    <div className="calendar-dates" ref={calendar}>
+      <MonthSlide key={view} month={weekly ? dateKey(start) : day.slice(0, 7)}>
+        {agenda ? <ul className="calendar-agenda-dates" aria-label={title}>
+          {weeks[0].dates.map(({ weekday, button }) => <li key={weekday}>{button}</li>)}
+        </ul> : weekList ? <ul className="calendar-week-list" aria-label={title}>
+          {weeks[0].dates.filter(item => item.button).map(({ weekday, button }) => <li key={weekday}>{button}</li>)}
+        </ul> : wrappedMonth ? <div className="calendar-wrapped-month" aria-labelledby="month-title">
+          {weeks.map(week => <ul key={week.key} aria-label={'Week of ' + fullDate.format(new Date(week.key + 'T00:00:00Z'))}>
+            {week.dates.map(({ weekday, button }) => <li key={weekday}>{button}</li>)}
+          </ul>)}
+        </div> : <table className="month-grid" aria-labelledby="month-title">
+          <thead><tr>
+            <th scope="col" className="week-number" aria-label="ISO week">Wk</th>
+            {weekdays.map(name => <th scope="col" key={name} aria-label={name}>{name[0]}</th>)}
+          </tr></thead>
+          <tbody>{weeks.map(week => <tr key={week.key}>
+            <th scope="row" className="week-number" aria-label={'ISO week ' + week.number}>{week.number}</th>
+            {week.dates.map(({ weekday, button }) => <td key={weekday}>{button}</td>)}
+          </tr>)}</tbody>
+        </table>}
+      </MonthSlide>
+    </div>
+    {agenda ? <details className="calendar-key"><summary>Calendar key</summary>{legend}</details> : legend}
   </section>;
 }

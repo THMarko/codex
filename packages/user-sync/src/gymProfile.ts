@@ -1,0 +1,131 @@
+import { uuid } from './contract';
+
+export const freeGymEquipment = ['Barbell', 'Dumbbell', 'Kettlebell', 'Resistance Band', 'Exercise Ball', 'EZ Curl Bar',
+  'Foam Roller', 'Medicine Ball', 'Weight Plate', 'Trap Bar', 'Flat Bench', 'Incline Bench', 'Adjustable Bench', 'Decline Bench',
+  'Preacher Bench', 'Step / Box', 'Pull-up Bar', 'Dip Bars', 'Suspension Trainer', 'Rings', 'Slider', 'Jump Rope',
+  'Ab Wheel', 'Wall', 'Landmine', 'Weighted Backpack', 'Ankle Weight', 'BOSU', 'Battle Rope', 'Sled', 'Agility Ladder',
+  'Rack', 'Sandbag', 'Parallettes', 'Pool'] as const;
+
+export const gymMachines = ['Cable', 'Smith Machine', 'Leg Press', 'Horizontal Leg Press', 'Hack Squat', 'Pendulum Squat',
+  'Belt Squat', 'Sissy Squat Bench', 'Lever Deadlift Machine', 'Leg Extension', 'Seated Leg Curl', 'Lying Leg Curl', 'Standing Leg Curl', 'Hip Thrust Machine',
+  'Back Extension Bench', 'Back Extension Machine', 'Reverse Hyper', 'GHD', 'Glute Kickback Machine',
+  'Hip Abduction Machine', 'Hip Adduction Machine', 'Standing Calf Raise Machine', 'Seated Calf Raise Machine',
+  'Chest Press', 'Incline Chest Press', 'Decline Chest Press', 'Pec Deck', 'Dip Machine', 'Shoulder Press Machine',
+  'Lateral Raise Machine', 'Biceps Curl Machine', 'Triceps Extension Machine', 'Seated Row Machine', 'High Row Machine',
+  'T-Bar Row Machine', 'Lat Pulldown', 'Lever Pulldown', 'Pullover Machine', 'Assisted Pull-up Machine', 'Seated Cable Row',
+  'Ab Crunch Machine', 'Torso Rotation Machine', 'Treadmill', 'Exercise Bike', 'Air Bike', 'Elliptical', 'Stair Climber',
+  'Rowing Machine', 'SkiErg'] as const;
+
+export const gymEquipment = [...freeGymEquipment, ...gymMachines, 'Machine'] as const;
+
+function normalizeEquipmentName(name: string) {
+  return name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const namedMachines = new Map(gymMachines.map(type => [normalizeEquipmentName(type), type]));
+const machineAliases = new Map<string, typeof gymMachines[number]>([
+  ['45 degree leg press', 'Leg Press'], ['sled leg press', 'Leg Press'], ['labtolo', 'Leg Press'], ['ferde labtolo', 'Leg Press'],
+  ['vizszintes labtolo', 'Horizontal Leg Press'], ['leg extension machine', 'Leg Extension'], ['labnyujto', 'Leg Extension'],
+  ['ulo labhajlito', 'Seated Leg Curl'], ['fekvo labhajlito', 'Lying Leg Curl'],
+  ['lat pulldown machine', 'Lat Pulldown'], ['lehuzo', 'Lat Pulldown'], ['szeles lehuzo', 'Lat Pulldown'],
+  ['cable row', 'Seated Cable Row'], ['seated row', 'Seated Row Machine'], ['csigas evezes', 'Seated Cable Row'],
+  ['smith gep', 'Smith Machine'], ['mellnyomo gep', 'Chest Press'], ['pec fly machine', 'Pec Deck'],
+  ['cable station', 'Cable'], ['csigas torony', 'Cable'], ['futopad', 'Treadmill'], ['evezogep', 'Rowing Machine'],
+]);
+
+type ListedEquipment = Exclude<typeof gymEquipment[number], 'Machine'>;
+
+const equipmentSearchAliases: Partial<Record<ListedEquipment, readonly string[]>> = {
+  Barbell: ['súlyzórúd', 'rúd'],
+  Dumbbell: ['kézisúlyzó', 'kézi súlyzó'],
+  Kettlebell: ['golyósúlyzó'],
+  'Resistance Band': ['gumiszalag', 'erősítő gumi'],
+  'Flat Bench': ['sík pad', 'fekvenyomó pad'],
+  'Incline Bench': ['ferde pad'],
+  'Adjustable Bench': ['állítható pad'],
+  'Decline Bench': ['negatív pad'],
+  'Weight Plate': ['súlytárcsa', 'tárcsa'],
+  'Pull-up Bar': ['húzódzkodó rúd'],
+  Cable: ['kábel', 'csigás gép', 'functional trainer'],
+  'Leg Press': ['45 fokos lábtoló', '45 degree sled'],
+  'Leg Extension': ['lábnyújtó gép', 'combfeszítő gép'],
+};
+
+export function gymEquipmentLabel(type: string) {
+  if (type === 'Leg Press') return 'Leg Press (45°)';
+  if (type === 'Machine') return 'Unspecified machine';
+  return type;
+}
+
+const equipmentChoices = [...gymMachines.map(type => ({ type, group: 'Machines' })),
+  ...freeGymEquipment.map(type => ({ type, group: 'Other equipment' }))].map(choice => {
+  const label = gymEquipmentLabel(choice.type);
+  const aliases = [...machineAliases].filter(([, type]) => type === choice.type).map(([alias]) => alias);
+  return { ...choice, label, search: [label, ...aliases, ...(equipmentSearchAliases[choice.type] ?? [])].map(normalizeEquipmentName) };
+});
+
+export function findGymEquipment(query: string) {
+  const terms = normalizeEquipmentName(query).split(' ').filter(Boolean);
+  return equipmentChoices.filter(choice => choice.search.some(label => terms.every(term => label.includes(term))));
+}
+
+export function gymEquipmentType(item: Pick<GymEquipment, 'type' | 'label'>) {
+  if (item.type !== 'Machine' && item.type !== 'Cable') return item.type;
+  const name = normalizeEquipmentName(item.label);
+  return namedMachines.get(name) ?? machineAliases.get(name) ?? item.type;
+}
+
+export function gymEquipmentByType(equipment: readonly Pick<GymEquipment, 'type' | 'label'>[]) {
+  return new Set(equipment.map(gymEquipmentType));
+}
+
+export type ExerciseEquipmentNeeds = { equipment: string; requiredEquipment?: readonly string[] };
+
+export function canPerformExercise(exercise: ExerciseEquipmentNeeds, available: ReadonlySet<string>) {
+  const required = exercise.requiredEquipment ?? (exercise.equipment === 'Bodyweight' ? [] : [exercise.equipment]);
+  return required.every(item => item !== 'Machine' && item !== 'Equipment unspecified' &&
+    (available.has(item) || (item === 'Flat Bench' || item === 'Incline Bench') && available.has('Adjustable Bench')));
+}
+
+export type GymEquipment = { type: string; label: string; minKg?: number; maxKg?: number; stepKg?: number };
+export type GymProfile = { id: string; name: string; complete: boolean; archived: boolean; equipment: GymEquipment[] };
+export type GymProfileSnapshot = Pick<GymProfile, 'name' | 'complete' | 'equipment'>;
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid gym profile.');
+  return value as Record<string, unknown>;
+}
+
+function label(value: unknown) {
+  return typeof value === 'string' ? value.trim().slice(0, 80) : '';
+}
+
+function weight(value: unknown, minimum: number) {
+  if (value === '' || value === undefined) return undefined;
+  const amount = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+  if (!Number.isFinite(amount) || amount < minimum || amount > 2000) throw new Error('Check the equipment weights.');
+  return amount;
+}
+
+export function parseGymProfile(id: string, source: unknown): GymProfile {
+  const item = record(source);
+  const name = label(item.name);
+  if (!uuid.test(id) || !name || !Array.isArray(item.equipment) || item.equipment.length > 50) {
+    throw new Error('Enter a gym name and up to 50 pieces of equipment.');
+  }
+  const equipment = item.equipment.map(entry => {
+    const value = record(entry);
+    const type = gymEquipment.find(option => option === value.type);
+    if (!type) throw new Error('Choose an equipment type for each item.');
+    const minKg = weight(value.minKg, 0);
+    const maxKg = weight(value.maxKg, 0);
+    const stepKg = weight(value.stepKg, 0.01);
+    if (minKg !== undefined && maxKg !== undefined && minKg > maxKg) throw new Error('Minimum weight exceeds maximum weight.');
+    return { type, label: label(value.label), minKg, maxKg, stepKg };
+  });
+  return { id, name, complete: item.complete === true, archived: item.archived === true, equipment };
+}
+
+export function gymProfileSnapshot({ name, complete, equipment }: GymProfile): GymProfileSnapshot {
+  return { name, complete, equipment };
+}

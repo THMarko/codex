@@ -23,8 +23,8 @@ const restingPose = (position: number): Pose => ({ position, stretch: 0, press: 
 
 export function attachNavigationGesture(track: HTMLElement, initial: number, select: (index: number) => void) {
   const lens = track.querySelector<HTMLElement>('.app-nav-selection')!;
-  const highlights = [...track.querySelectorAll<HTMLElement>('.app-nav-highlight')];
-  const last = highlights.length - 1;
+  const tabs = [...track.querySelectorAll<HTMLElement>('.app-nav-item')];
+  const last = tabs.length - 1;
   const preference = window.matchMedia(reducedMotionQuery);
   const listeners = new AbortController();
   let active = initial;
@@ -39,9 +39,9 @@ export function attachNavigationGesture(track: HTMLElement, initial: number, sel
     const { left, width } = lensGeometry(next.position, next.stretch, last);
     const height = 1 - .035 * next.press - .23 * next.stretch;
     lens.style.transform = `translate3d(${(left * 100).toFixed(3)}%,0,0) scale(${width.toFixed(4)},${height.toFixed(4)})`;
-    for (const [index, highlight] of highlights.entries()) {
-      const opacity = lensCoverage(left, width, index).toFixed(3);
-      if (highlight.style.opacity !== opacity) highlight.style.opacity = opacity;
+    for (const [index, tab] of tabs.entries()) {
+      const brightness = (lensCoverage(left, width, index) * 100).toFixed(1) + '%';
+      tab.style.setProperty('--tab-brightness', brightness);
     }
   }
 
@@ -174,7 +174,7 @@ export function attachNavigationGesture(track: HTMLElement, initial: number, sel
     suppressClick = false;
     const bounds = track.getBoundingClientRect();
     if (!bounds.width) return;
-    const slot = bounds.width / highlights.length;
+    const slot = bounds.width / tabs.length;
     const start = (event.clientX - bounds.left) / slot - .5;
     const offset = pose.position - start;
     const tracking = new AbortController();

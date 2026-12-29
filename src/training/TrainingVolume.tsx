@@ -1,17 +1,14 @@
-import { addLocalDays, dateKey, sports, weekdays, workoutStatus, hasScheduledDance, type DancePlan, type TrainingEntry } from '../journal';
+import { addLocalDays, dateKey, sports, workoutStatus, type TrainingEntry } from '../journal';
 
 const range = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 const distance = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
 const dayCount = 7;
 
-type Props = { week: Date[]; day: string; today: string; entries: TrainingEntry[];
-  dancePlan: DancePlan; onChoose: (day: string) => void; onOpenCalendar: (day: string) => void; emptyMessage?: string };
+type Props = { week: Date[]; day: string; entries: TrainingEntry[];
+  onChoose: (day: string) => void; onOpenCalendar: (day: string) => void; emptyMessage?: string };
 
-export default function TrainingVolume({ week, day, today, entries, dancePlan, onChoose, onOpenCalendar, emptyMessage }: Props) {
-  const dates = week.map(dateKey);
+export default function TrainingVolume({ week, day, entries, onChoose, onOpenCalendar, emptyMessage }: Props) {
   const totals = new Map(sports.map(sport => [sport, { Scheduled: 0, Completed: 0, Skipped: 0 }]));
-  const dance = totals.get('Folk dance')!;
-  dance.Scheduled = dates.filter((date, index) => hasScheduledDance(date, today, weekdays[index], dancePlan)).length;
   let measuredDistance = 0;
   let measuredTime = 0;
   let distanceCount = 0;
@@ -21,6 +18,7 @@ export default function TrainingVolume({ week, day, today, entries, dancePlan, o
 
   for (const entry of entries) {
     const status = workoutStatus(entry);
+    if (entry.sport === 'Folk dance' && status !== 'Completed') continue;
     const bySport = totals.get(entry.sport);
     if (!bySport) continue;
     bySport[status]++;

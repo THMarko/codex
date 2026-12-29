@@ -1,9 +1,9 @@
-.app-shell {
-  padding-block-end: calc(100px + env(safe-area-inset-bottom, 0px));
+.app-shell[data-layout="compact"][data-primary] {
+  padding-block-end: calc(var(--forth-nav-height, 64px) + 30px + env(safe-area-inset-bottom, 0px));
 }
 
-html:has(.app-shell) {
-  scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+html:has(.app-shell[data-layout="compact"][data-primary]) {
+  scroll-padding-bottom: calc(var(--forth-nav-height, 64px) + 30px + env(safe-area-inset-bottom, 0px));
 }
 
 .app-nav {
@@ -68,28 +68,54 @@ html:has(.app-shell) {
   padding: 7px 2px;
   border-radius: 20px;
   color: #b8b8b8;
-  font-size: 13px;
+  font-size: .8125rem;
   font-weight: 560;
   line-height: 1.15;
   transition: color 180ms;
+  text-decoration: none;
 }
 
-.app-nav-content, .app-nav-highlight {
+.app-nav-content {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
 }
-.app-nav-highlight { position: absolute; inset: 0; color: #fff; opacity: 0; pointer-events: none; }
-.app-nav-item[aria-current="page"] .app-nav-highlight { opacity: 1; }
+.app-nav .app-nav-item[aria-current="page"] { --tab-brightness: 100%; color: #fff; }
+.app-nav .app-nav-item:is([style], [aria-current]) {
+  color: color-mix(in srgb, #fff var(--tab-brightness, 0%), #b8b8b8);
+}
+.app-nav .app-nav-content { width: 100%; text-align: center; }
+.app-nav .app-nav-content span { min-width: 0; max-width: 100%; hyphens: manual; overflow-wrap: anywhere; }
 .app-nav-item svg { flex: none; }
 .app-nav-item:enabled:active { transform: none; }
-.app-nav-item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.app-nav-item:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+
+.app-shell[data-layout="desktop"][data-primary] {
+  display: grid;
+  grid-template-columns: clamp(142px, 16vw, 184px) minmax(0, 1fr);
+  grid-template-areas: "masthead masthead" "sidebar intro" "sidebar workspace" "sidebar status";
+  column-gap: clamp(20px, 3vw, 40px);
+}
+.app-shell[data-layout="desktop"][data-primary] > .masthead { grid-area: masthead; }
+.app-shell[data-layout="desktop"][data-primary] > .overview { grid-area: intro; min-width: 0; }
+.app-shell[data-layout="desktop"][data-primary] > .dashboard { grid-area: workspace; min-width: 0; }
+.app-shell[data-layout="desktop"][data-primary] > footer { grid-area: status; }
+.app-sidebar {
+  grid-area: sidebar; align-self: start; position: sticky; top: 24px;
+  margin-top: 38px; padding: 5px; border: 1px solid var(--line);
+  background: var(--surface); border-radius: 19px;
+}
+.app-sidebar-links { display: grid; gap: 3px; }
+.app-sidebar .app-nav-item { justify-content: start; padding-inline: 12px; border-radius: 14px; }
+.app-sidebar .app-nav-content { justify-content: start; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.app-sidebar [aria-current="page"] { background: var(--surface-secondary); color: #fff; }
+.route-back { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control-target); color: inherit; text-decoration: none; }
 
 @media (max-width: 570px) {
   .app-nav { max-width: 26rem; }
-  .app-nav-item { font-size: 11px; }
-  .app-nav-content, .app-nav-highlight { flex-direction: column; gap: 4px; }
+  .app-nav .app-nav-item { font-size: .6875rem; }
+  .app-nav .app-nav-content { flex-direction: column; gap: 4px; }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -103,5 +129,5 @@ html:has(.app-shell) {
 
 @media (forced-colors: active) {
   .app-nav-selection::before { border-color: Highlight; }
-  .app-nav-highlight { color: Highlight; forced-color-adjust: none; }
+  .app-nav .app-nav-item[aria-current="page"] { outline: 1px solid Highlight; outline-offset: -2px; }
 }

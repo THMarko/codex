@@ -3,7 +3,7 @@ import { GlassDialog, closeGlassDialog, openGlassDialog } from './ui/Glass';
 import { goalPrefix as prefix, goalFocus, goalSports, isPriority, priorities, readGoal, readGoals, type Goal } from './trainingGoalsData';
 import { userStorage, userStorageChanged } from './sync/storage';
 
-export default function TrainingGoals({ counts = {} }: { counts?: Record<string, number> }) {
+export default function TrainingGoals({ counts = {}, readOnly = false }: { counts?: Record<string, number>; readOnly?: boolean }) {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [draft, setDraft] = useState<Goal | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -64,11 +64,11 @@ export default function TrainingGoals({ counts = {} }: { counts?: Record<string,
     } catch { setFormError('Could not save this goal.'); }
   }
 
-  return <section className="card training-goals" aria-labelledby="training-goals-title">
+  return <section id="training-goals" tabIndex={-1} className="card training-goals" aria-labelledby="training-goals-title">
     <div className="tile-heading">
       <h2 id="training-goals-title">Sport goals</h2>
-      <button type="button" className="goal-add" aria-haspopup="dialog"
-        onClick={() => open({ id: '', name: '', sport: goalSports[0], priority: 'Medium' })}>+ Add goal</button>
+      {!readOnly && <button type="button" className="goal-add" aria-haspopup="dialog"
+        onClick={() => open({ id: '', name: '', sport: goalSports[0], priority: 'Medium' })}>+ Add goal</button>}
     </div>
     {loadError ? <p role="alert">{loadError}</p> : goals.length ? <ul className="goal-list">
       {goals.map(goal => <li key={goal.id} className="goal-item">
@@ -77,11 +77,11 @@ export default function TrainingGoals({ counts = {} }: { counts?: Record<string,
         <span className="goal-sport">{goal.sport}{goal.focus ? ' · ' + goalFocus[goal.focus] : ''}
           {goal.eventDate ? ' · ' + goal.eventDate : ''}</span>
         {!!counts[goal.sport] && <small>{counts[goal.sport]} logged in the last 28 days</small>}
-        <button type="button" className="goal-edit" aria-haspopup="dialog" aria-label={'Edit ' + goal.name} onClick={() => open(goal)}>Edit</button>
+        {!readOnly && <button type="button" className="goal-edit" aria-haspopup="dialog" aria-label={'Edit ' + goal.name} onClick={() => open(goal)}>Edit</button>}
       </li>)}
-    </ul> : <p className="empty">Add a sport goal to set your training priorities.</p>}
+    </ul> : <p className="empty">{readOnly ? 'No sport goals saved.' : 'Add a sport goal to set your training priorities.'}</p>}
     <p className="status" role="status">{notice}</p>
-    <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="goal-editor-title" onClose={() => setDraft(null)}>
+    {!readOnly && <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="goal-editor-title" onClose={() => setDraft(null)}>
       <h2 id="goal-editor-title">{draft?.id ? 'Edit sport goal' : 'Add sport goal'}</h2>
       {draft && <form onSubmit={save}>
         <label>Goal name<input name="name" autoFocus required maxLength={100} defaultValue={draft.name} /></label>
@@ -102,6 +102,6 @@ export default function TrainingGoals({ counts = {} }: { counts?: Record<string,
           <button type="submit" className="primary">Save goal</button>
         </div>
       </form>}
-    </GlassDialog>
+    </GlassDialog>}
   </section>;
 }

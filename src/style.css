@@ -6,6 +6,11 @@
   --surface-secondary: #1b1b1b;
   --line: #292929;
   --muted: #a6a6a6;
+  --control-target: 44px;
+  --control-primary: 48px;
+  --control-gap: 8px;
+  --action-blue: #90c9ff;
+  --focus-color: #b8dcff;
   background: var(--page);
   color: #ffffff;
   font-synthesis: none;
@@ -20,7 +25,8 @@ button, select, input { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
 button { background: transparent; border: 0; }
 select, input { transition: background-color .16s, border-color .16s; }
-:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; }
+@media (forced-colors: active) { :root { --focus-color: Highlight; } }
 button:disabled { opacity: .5; cursor: default; }
 
 .masthead, .masthead-title, .tile-heading,
@@ -196,7 +202,7 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 .weight-history th:last-child, .weight-history td:last-child { text-align: right; }
 .habit-progress-card { grid-area: consistency; }
 .habit-progress-card p, .training-plan > p { margin-top: 12px; }
-.feature-shortcut { min-height: 44px; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.feature-shortcut { min-height: var(--control-target); padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .disclosure:not(.card) { margin-top: 12px; border-top: 1px solid var(--line); }
 .disclosure > summary { min-height: 44px; padding: 12px 0; cursor: pointer; }
 .lifestyle-history { grid-area: habit-history; }

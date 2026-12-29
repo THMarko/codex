@@ -77,7 +77,7 @@ export async function calendarSyncStatus(db: Supabase) {
     user_id: 'eq.' + db.owner, kind: 'eq.intervals_plan', status: 'in.(pending,running,failed)',
     select: 'status,error_code', order: 'due_at.asc', limit: '28',
   });
-  const rows = await db.data<{ status: string; error_code: string | null }[]>('outbox_jobs?' + query);
+  const rows = await db.internalData<{ status: string; error_code: string | null }[]>('outbox_jobs', query);
   return { pending: rows.filter(row => row.status === 'pending' || row.status === 'running').length,
     failed: rows.filter(row => row.status === 'failed').length };
 }

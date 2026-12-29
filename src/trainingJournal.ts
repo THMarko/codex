@@ -15,6 +15,8 @@ function parseWorkout(id: string, entry: StoredWorkout | null): TrainingEntry | 
     || entry.day < '0001-01-01' || !Number.isFinite(Date.parse(entry.day)) || !sports.includes(entry.sport)) return null;
   return { id, day: entry.day, sport: entry.sport, planned: entry.planned === true && entry.skipped !== true,
     skipped: entry.skipped === true, note: typeof entry.note === 'string' ? entry.note : '',
+    ...(typeof entry.scheduledTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(entry.scheduledTime)
+      ? { scheduledTime: entry.scheduledTime } : {}),
     ...(typeof entry.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}T.*Z$/.test(entry.startedAt) && Number.isFinite(Date.parse(entry.startedAt))
       ? { startedAt: entry.startedAt } : {}) };
 }

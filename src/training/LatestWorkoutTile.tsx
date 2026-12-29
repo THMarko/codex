@@ -5,12 +5,14 @@ import type { TrainingEntry } from '../journal';
 import { readTrainingProfile } from '../planningProfile';
 import { GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from '../ui/Glass';
 import { analyzeHeartRate } from './heartRate';
+import { mergeMatchedWorkouts } from './sessionHistory';
+import type { ReactNode } from 'react';
 import { completedWorkoutHistory, workoutStart, workoutWhen } from './latestWorkout';
 import { WorkoutHeartRate, WorkoutElevation, WorkoutRoute, WorkoutTrend, workoutSeconds } from './LatestWorkoutCharts';
 import { parseActivity } from './workoutAnalytics';
 import { configuredHeartRate } from './profileHeartRate';
 import { animateElement, easeOut, spring } from '../ui/motion';
-import { useOlderWorkoutHistory } from './olderWorkoutHistory';
+import type { useOlderWorkoutHistory } from './olderWorkoutHistory';
 import { useWorkoutSwipe, type WorkoutDirection } from './workoutSwipe';
 import './latestWorkout.css';
 
@@ -20,7 +22,7 @@ const emptyDetail: ActivityDetail = { streams: [], intervals: [] };
 type RequestState = { id: string; detail?: ActivityDetail; error?: string };
 
 function workoutName(workout: TrainingEntry, detail?: ActivityDetail) {
-  return detail?.summary?.name || workout.sport;
+  return workout.cloudTitle || detail?.summary?.name || workout.sport;
 }
 
 function MetricSummary({ workout, detail, average }: { workout: TrainingEntry; detail?: ActivityDetail; average?: number | null }) {
@@ -100,13 +102,12 @@ function WorkoutDetail({ workout, state, reload }: { workout: TrainingEntry; sta
   </>;
 }
 
-export default function LatestWorkout({ entries, today, owner, historyReady, notice }: {
-  entries: TrainingEntry[]; today: string; owner: string | null; historyReady: boolean; notice: string;
+export default function LatestWorkout({ entries, today, owner, historyReady, notice, renderRecord, archive }: {
+  entries: TrainingEntry[]; today: string; owner: string | null; historyReady: boolean; notice: string; archive: ReturnType<typeof useOlderWorkoutHistory>; renderRecord: (entry: TrainingEntry) => ReactNode;
 }) {
-  const archive = useOlderWorkoutHistory(owner, today);
   const workouts = useMemo(() => {
     const records = new Map([...archive.page.entries, ...entries].map(entry => [entry.id, entry]));
-    return completedWorkoutHistory([...records.values()], today);
+    return completedWorkoutHistory(mergeMatchedWorkouts([...records.values()]), today);
   }, [entries, archive.page.entries, today]);
   const latest = workouts[0];
   const [selected, setSelected] = useState<TrainingEntry | null>(null);
@@ -119,6 +120,7 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
   const previousScroll = useRef(0);
   const paging = useRef<symbol | null>(null);
   const arrival = useRef<WorkoutDirection | null>(null);
+  const browserEntry = useRef<string | null>(null);
   const detailCache = useRef(new Map<string, ActivityDetail>());
   const id = (selected ?? latest)?.imported?.id;
   function reload() {
@@ -208,12 +210,12 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
           archivePage = await archive.nextPage();
           if (paging.current !== token || !dialog.current?.open || 'closing' in dialog.current.dataset) return;
           const merged = new Map([...archivePage.entries, ...entries, selected].map(workout => [workout.id, workout]));
-          current = completedWorkoutHistory([...merged.values()], today);
+          current = completedWorkoutHistory(mergeMatchedWorkouts([...merged.values()]), today);
           next = nextWorkout();
         }
       }
     } catch {
-      error = 'Earlier workouts could not be loaded. Swipe again to retry.';
+      error = 'Earlier workouts could not be loaded. Try again.';
     } finally {
       if (paging.current === token) {
         if (dialog.current?.open && !('closing' in dialog.current.dataset)) {
@@ -242,12 +244,25 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
     paging.current = null;
   }
 
-  const swipe = useWorkoutSwipe(page, selected !== null, canMove, (direction, offset) => void move(direction, offset));
+  useWorkoutSwipe(dialog, page, selected !== null, canMove, (direction, offset) => void move(direction, offset));
+
+  useEffect(() => {
+    function handleBrowserBack(event: PopStateEvent) {
+      if (browserEntry.current && event.state?.forthWorkoutViewer !== browserEntry.current && dialog.current?.open) {
+        void closeGlassDialog(dialog.current);
+      }
+    }
+    window.addEventListener('popstate', handleBrowserBack);
+    return () => window.removeEventListener('popstate', handleBrowserBack);
+  }, []);
   const tileDetail = latest?.imported ? detailCache.current.get(latest.imported.id) : undefined;
   const openState = id ? state?.id === id ? state : { id, detail: detailCache.current.get(id) } : undefined;
   return <>
     {latest ? <GlassTile ref={origin} className="latest-workout-tile" aria-haspopup="dialog" onClick={() => {
       previousScroll.current = window.scrollY;
+      const key = crypto.randomUUID();
+      window.history.pushState({ ...window.history.state, forthWorkoutViewer: key }, '');
+      browserEntry.current = key;
       setSelected(latest);
     }}>
       <span>Latest workout</span><strong>{workoutName(latest, tileDetail)}</strong>
@@ -256,7 +271,7 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
     </GlassTile> : <section className="card latest-workout-tile" aria-labelledby="latest-workout-empty">
       <h2 id="latest-workout-empty">Latest workout</h2><p className="empty">{notice || 'No completed workouts yet.'}</p>
     </section>}
-    <GlassDialog ref={dialog} className="latest-workout-dialog" expanded aria-labelledby="latest-workout-title" {...swipe}
+    <GlassDialog ref={dialog} className="latest-workout-dialog" expanded aria-labelledby="latest-workout-title"
       onKeyDown={event => {
         if (event.defaultPrevented || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
         if (event.target instanceof Element && event.target.closest('input, textarea, select, [role="slider"]')) return;
@@ -264,9 +279,13 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
         void move(event.key === 'ArrowLeft' ? 1 : -1);
       }}
       onClose={() => {
+        const key = browserEntry.current;
+        browserEntry.current = null;
+        if (key && window.history.state?.forthWorkoutViewer === key) window.history.back();
         paging.current = null;
         setPagingNotice('');
         setSelected(null);
+        origin.current?.focus({ preventScroll: true });
         window.scrollTo({ top: previousScroll.current, behavior: 'instant' });
       }}>
       {selected && <>
@@ -277,11 +296,17 @@ export default function LatestWorkout({ entries, today, owner, historyReady, not
               <path d="M20 12H4m6-6-6 6 6 6" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <p className="latest-workout-paging" role="status">{pagingNotice ||
-            (workouts.length > 1 || archive.hasMore ? 'Swipe from either edge' : '')}</p>
+          <div className="latest-workout-pager" aria-label="Workout history navigation">
+            <button type="button" className="goal-add" disabled={!canMove(-1)} onClick={() => void move(-1)}>Newer</button>
+            <button type="button" className="goal-add" disabled={!canMove(1)} onClick={() => void move(1)}>Older</button>
+            {pagingNotice && <p className="latest-workout-paging" role="status">{pagingNotice}</p>}
+          </div>
         </div>
         <article className="latest-workout-page" key={selected.id} ref={page}>
-          <WorkoutDetail workout={selected} state={openState} reload={reload} />
+          {selected.gym && !selected.imported ? <header className="latest-workout-heading">
+            <h2 id="latest-workout-title">{workoutName(selected)}</h2>
+          </header> : <WorkoutDetail workout={selected} state={openState} reload={reload} />}
+          {selected.gym && renderRecord(selected)}
         </article>
       </>}
     </GlassDialog>

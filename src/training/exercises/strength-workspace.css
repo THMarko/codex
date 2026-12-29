@@ -1,0 +1,38 @@
+.strength-editor { display: grid; gap: 12px; padding: 12px; margin-block: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.strength-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--control-gap); }
+.strength-editor label,.strength-select { display: grid; min-inline-size: 0; gap: 5px; font-size: 14px; }
+.strength-editor :is(input:not([type=checkbox]),select,textarea),.strength-select select {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: var(--control-target); padding: 7px 9px;
+  border: 1px solid var(--line); border-radius: 8px; color: inherit; background: var(--surface); font: inherit; font-size: 16px;
+}
+.strength-editor textarea { resize: vertical; }
+.strength-editor .strength-check,.strength-check,.strength-checklist label {
+  display: flex; align-items: center; gap: 8px; min-block-size: 44px;
+}
+.strength-check input,.strength-checklist input { flex: none; }
+.strength-checklist { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; padding: 0; border: 0; }
+.strength-actions { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+:is(.strength-editor,.strength-actions,.gym-profiles,.exercise-library) .goal-add { min-block-size: 44px; }
+.exercise-library-actions { margin-block: 8px; }
+.gym-profiles h2 { margin: 0 0 5px; }
+.gym-profiles .strength-select { max-inline-size: 22rem; }
+.gym-profile-list { list-style: none; padding: 0; margin: 8px 0; }
+.gym-profile-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-block: 5px; }
+.gym-profile-list small { display: block; color: var(--muted); }
+.gym-equipment-list { display: grid; gap: 10px; }
+.gym-equipment { min-inline-size: 0; margin: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+.gym-equipment .goal-add { margin-block-start: 6px; }
+
+.gym-equipment-label, .gym-equipment-picker [role=status] { color: var(--muted); font-size: 13px; }
+.gym-equipment-picker {
+  display: grid; gap: var(--control-gap); padding: 8px; border: 1px solid var(--line); border-radius: 12px;
+}
+.gym-equipment-results { max-block-size: min(38vh, 16rem); overflow-y: auto; }
+.gym-equipment-results h3 { margin: 4px 8px; font-size: 13px; color: var(--muted); }
+.gym-equipment-results button {
+  min-block-size: var(--control-target); inline-size: 100%; padding: 6px 8px; border-radius: 6px;
+  text-align: start; overflow-wrap: anywhere;
+}
+.gym-equipment-results button:is(:hover, :focus-visible) { background: var(--surface-secondary); }
+.gym-equipment-results button:focus-visible { outline-offset: -2px; }
+.gym-equipment-picker > .goal-add { justify-self: start; }

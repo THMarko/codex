@@ -7,6 +7,9 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
 after(() => vite.close());
 const { handleApi } = await vite.ssrLoadModule('/apps/backend/src/index.ts');
 const { buildFamiliarWorkout } = await vite.ssrLoadModule('/packages/engine-core/src/workouts.ts');
+const { extraGymSetTargets, gymLoggedVolume, gymRestAfterSet, gymSet, gymTargetRecommendation, nextGymSet, previousGymSet, updateGymSets } = await vite.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
+
+const { applyGymAdjustment, gymSessionDay, orderedGymExercises } = await vite.ssrLoadModule('/packages/user-sync/src/gymAdjustment.ts');
 
 const origin = 'https://forth.example';
 const owner = 'b0112002-4608-4e13-bec7-e9012a6151fc';
@@ -18,8 +21,9 @@ const env = {
   INTERVALS_API_KEY: 'synthetic-provider-key', FORTH_TIME_ZONE: 'UTC',
 };
 
-function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie, account } = {}) {
+function request(path, { method = 'POST', data, authenticated = true, from = origin, cookie, account, currentClient = true } = {}) {
   const headers = new Headers({ Origin: from });
+  if (currentClient) headers.set('X-Forth-Account-Version', '2');
   if (account) headers.set('X-Forth-User', account);
   if (data) headers.set('Content-Type', 'application/json');
   if (cookie || authenticated) headers.set('Cookie', cookie || `__Host-forth-access=${token}`);
@@ -33,20 +37,28 @@ function fixture(routes, id = owner) {
     const headers = new Headers(init.headers);
     const payload = init.body && JSON.parse(init.body);
     calls.push({ pathname, payload, headers, searchParams });
-    if (pathname === '/auth/v1/user') {
+    if (pathname === '/auth/v1/user' && init.method === 'GET') {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       return Response.json({ id });
     }
-    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync'].includes(pathname)) {
+    if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync',
+      '/rest/v1/rpc/forth_read_strength_programs', '/rest/v1/rpc/forth_read_strength_rotation'].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
       assert.equal(Object.hasOwn(payload, 'p_user_id'), false);
-    } else if (pathname.startsWith('/rest/v1/')) {
+    } else if (pathname.startsWith('/rest/v1/rpc/') || [
+      '/rest/v1/intervals_activity_details', '/rest/v1/intervals_match_exclusions', '/rest/v1/outbox_jobs',
+    ].includes(pathname)) {
       assert.equal(headers.get('apikey'), env.SUPABASE_SERVER_KEY);
       assert.equal(headers.has('Authorization'), false);
-      if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, owner);
+      if (pathname.startsWith('/rest/v1/rpc/')) assert.equal(payload.p_user_id, id);
+    } else if (pathname.startsWith('/rest/v1/')) {
+      assert.equal(headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(headers.get('Authorization'), `Bearer ${token}`);
+      assert.equal(searchParams.get('user_id'), 'eq.' + id);
     }
     if (upstream === 'https://intervals.icu') assert.equal(headers.get('Authorization'), `Basic ${btoa(`API_KEY:${env.INTERVALS_API_KEY}`)}`);
+    if (pathname === '/rest/v1/user_preferences' && !Object.hasOwn(routes, pathname)) return Response.json([]);
     assert.ok(Object.hasOwn(routes, pathname), `Unexpected request to ${pathname}`);
     return typeof routes[pathname] === 'function' ? routes[pathname](payload, searchParams) : Response.json(routes[pathname]);
   };
@@ -62,6 +74,100 @@ test('keeps private data away from unauthorized owners and rejects cross-origin 
   assert.equal(response.status, 401);
   assert.deepEqual(calls.map(call => call.pathname), ['/auth/v1/user']);
   assert.match(response.headers.get('cache-control'), /no-store/);
+});
+
+test('strength programs require the active account and use the appropriate database permissions', async () => {
+  const id = '239d94a0-4060-4338-87ef-303cdc2ddc5e';
+  const operation = 'a800cea6-906f-4e19-8a11-7fa8e53683d5';
+  const path = 'strength/programs';
+  const draft = { name: 'Full Body', days: [{ id, name: 'Workout A', exercises: [{
+    id, exerciseId: 'test:row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id, type: 'Working', count: 3, minimum: 8, maximum: 12, loadKg: 10, restSeconds: 60 }],
+  }] }] };
+  const row = { program_id: id, revision: 1, saved_at: '2026-12-27T13:00:00Z', draft };
+  const { calls, fetcher } = fixture({
+    '/rest/v1/rpc/forth_read_strength_programs': payload => {
+      assert.equal(payload.p_program_id, id);
+      return Response.json([row]);
+    },
+    '/rest/v1/rpc/forth_save_strength_program': payload => {
+      assert.equal(payload.p_program_id, id);
+      assert.equal(payload.p_operation_id, operation);
+      assert.deepEqual(payload.p_draft, draft);
+      return Response.json(payload.p_base_revision === 0 ? { status: 'saved', version: row } : { status: 'conflict' });
+    },
+  });
+  const send = (options, suffix = '') => handleApi(request(path + suffix, options), env, fetcher);
+  const change = { programId: id, operationId: operation, baseRevision: 0, draft };
+  assert.equal((await send({ method: 'GET', authenticated: false })).status, 401);
+  assert.equal((await send({ method: 'GET', account: revision })).status, 409);
+  assert.equal((await send({ method: 'GET', account: owner }, '?program=invalid')).status, 400);
+  assert.equal((await send({ account: owner, from: 'https://other.example', data: change })).status, 403);
+  assert.equal((await send({ account: owner, data: { ...change, draft: { name: 'Empty', days: [] } } })).status, 400);
+  assert.equal(calls.filter(call => call.pathname.startsWith('/rest')).length, 0);
+
+  const response = await send({ account: owner, data: { ...change, userId: revision } });
+  const version = { programId: id, revision: 1, savedAt: row.saved_at, draft };
+  assert.deepEqual(await response.json(), { version });
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await (await send({ method: 'GET', account: owner }, '?program=' + id)).json(), { versions: [version] });
+  const stale = await send({ account: owner, data: { ...change, baseRevision: 1 } });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error.code, 'PROGRAM_CONFLICT');
+});
+
+test('rotation adopts an owned immutable version and reports the same next day on every read', async () => {
+  const path = 'strength/rotation';
+  const draft = { name: 'Upper / Lower', days: [{ id: revision, name: 'Upper', exercises: [{
+    id: revision, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 8, restSeconds: 60 }],
+  }] }] };
+  const savedAt = '2026-12-27T13:00:00Z';
+  const selection = { programId: revision, programRevision: 2, baseSelection: 0 };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_select_strength_rotation': args => {
+      assert.equal(args.p_program_id, revision);
+      assert.equal(args.p_program_revision, 2);
+      return Response.json(args.p_base_selection === 0 ? 'selected' : 'conflict');
+    },
+    '/rest/v1/rpc/forth_read_strength_rotation': [{ program_id: revision, revision: 2, saved_at: savedAt, draft,
+      selection_revision: 1, next_day_id: revision }],
+  });
+  const send = (options, query = '') => handleApi(request(path + query, options), env, fetcher);
+  assert.equal((await send({ method: 'GET', authenticated: false })).status, 401);
+  assert.equal((await send({ account: revision, data: selection })).status, 409);
+  assert.equal((await send({ account: owner, data: { ...selection, baseSelection: -1 } })).status, 400);
+  assert.equal(calls.some(call => call.pathname.startsWith('/rest/')), false);
+  const result = { rotation: { program: { programId: revision, revision: 2, savedAt, draft },
+    selectionRevision: 1, nextDayId: revision } };
+  assert.deepEqual(await (await send({ account: owner, data: selection })).json(), result);
+  assert.deepEqual(await (await send({ method: 'GET', account: owner }, '?date=2027-01-03')).json(), result);
+  const stale = await send({ account: owner, data: { ...selection, baseSelection: 1 } });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error.code, 'ROTATION_CONFLICT');
+});
+
+test('Today evidence preserves imported history when an Engine projection is unavailable', async () => {
+  const { fetcher } = fixture({
+    '/rest/v1/activities': [{ id: revision, sport: 'WALK', local_date: '2026-12-26', moving_s: 900 }],
+    '/rest/v1/daily_wellness': (_, query) => query.get('select').includes('sleep_seconds')
+      ? Response.json([{ local_date: '2026-12-26', sleep_seconds: 25_800, steps: 5_720 }])
+      : Response.json([{ local_date: '2026-12-26', weight_kg: 70, body_fat_percent: null }]),
+    '/rest/v1/recovery_snapshots': (_, query) => {
+      assert.equal(query.get('local_date'), 'lte.2026-12-26');
+      return Response.json([{ local_date: '2026-12-25', recovery: { state: 'LIMITED_DATA', evidence: 'private details' } }]);
+    },
+    '/rest/v1/score_snapshots': () => new Response(null, { status: 503 }),
+  });
+  const response = await handleApi(request('intervals/history?through=2026-12-26&include=today', { method: 'GET' }), env, fetcher);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.workouts[0].moving_s, 900);
+  assert.equal(result.weights[0].weight_kg, 70);
+  assert.deepEqual(result.today, {
+    wellness: [{ local_date: '2026-12-26', sleep_seconds: 25_800, steps: 5_720 }],
+    recovery: { local_date: '2026-12-25', state: 'LIMITED_DATA' }, score: null, unavailable: ['score'],
+  });
 });
 
 test('returns annual imported history and weight only for the signed-in owner', async () => {
@@ -221,7 +327,10 @@ test('sets secure HttpOnly cookies for the owner and only returns public session
     authenticated: false, data: { email: 'synthetic@example.test', password: 'synthetic-password' },
   }), env, fetcher);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { configured: true, authenticated: true, userId: owner, intervalsConfigured: true, exportConfigured: false });
+  assert.deepEqual(await response.json(), {
+    configured: true, authenticated: true, userId: owner, intervalsConfigured: true, exportConfigured: false,
+    legacyBrowserImport: true, passwordRecovery: false, canInviteAccounts: false, strengthSync: false,
+  });
   const cookies = response.headers.getSetCookie();
   assert.equal(cookies.length, 2);
   for (const cookie of cookies) assert.match(cookie, /^__Host-forth-.+; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
@@ -262,6 +371,27 @@ test('uploads and retrieves browser records through owner-RLS RPCs', async () =>
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { rows });
   assert.match(response.headers.get('cache-control'), /private, no-store/);
+});
+
+test('uses the signed-in owner and keeps strength sync out of the original feed', async () => {
+  const operation = { id: revision, key: 'forth.gym-settings', value: '{"enabled":true}', base: null, baseRevision: 0, legacy: false };
+  const rows = [{ key: operation.key, value: operation.value, revision: 1 }];
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_apply_sync': rows,
+    '/rest/v1/rpc/forth_read_strength_sync': rows,
+    '/rest/v1/rpc/forth_read_sync': [],
+  });
+  const send = (path, key = operation.key) => handleApi(request(path, { account: owner, data: { operations: [{ ...operation, key }] } }), env, fetcher);
+  assert.equal((await send('data-sync')).status, 400);
+  assert.equal((await send('strength-data-sync', 'forth.habit-definition.test')).status, 400);
+  assert.equal((await handleApi(request('strength-data-sync?after=0', { method: 'GET', account: revision }), env, fetcher)).status, 409);
+  assert.equal(calls.some(call => call.pathname.startsWith('/rest/')), false);
+  assert.deepEqual(await (await send('strength-data-sync')).json(), { rows });
+  for (const [endpoint, expected] of [['strength-data-sync', rows], ['data-sync', []]]) {
+    const response = await handleApi(request(endpoint + '?after=0', { method: 'GET', account: owner }), env, fetcher);
+    assert.deepEqual(await response.json(), { rows: expected });
+    assert.match(response.headers.get('cache-control'), /private, no-store/);
+  }
 });
 
 test('imports an annual range in two provider requests and commits deduplicated workouts and weight', async () => {
@@ -445,4 +575,545 @@ test('a changed approved workout keeps the logical workout ID and scopes the new
   } }), env, fetcher);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).revisionId, owner);
+});
+
+test('permits provisioned second accounts only with the updated client and keeps legacy data and provider access isolated', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true' };
+  const { fetcher, calls } = fixture({
+    '/auth/v1/token': { access_token: token, refresh_token: 'other-refresh', expires_in: 3600, user: { id: revision } },
+  }, revision);
+  const credentials = { email: 'another@example.test', password: 'an-account-password' };
+  const oldLogin = await handleApi(request('session', { data: credentials, authenticated: false, currentClient: false }), enabled, fetcher);
+  assert.equal(oldLogin.status, 409);
+  assert.equal(oldLogin.headers.has('set-cookie'), false);
+  const oldSession = await handleApi(request('session', { method: 'GET', currentClient: false }), enabled, fetcher);
+  assert.equal((await oldSession.json()).authenticated, false);
+  const login = await handleApi(request('session', { data: credentials, authenticated: false }), enabled, fetcher);
+  const session = await login.json();
+  assert.equal(session.userId, revision);
+  assert.equal(session.intervalsConfigured, false);
+  assert.equal(session.legacyBrowserImport, false);
+  assert.equal(session.canInviteAccounts, false);
+  const wrongAccount = await handleApi(request('account/preferences', { method: 'GET', account: owner }), enabled, fetcher);
+  assert.equal(wrongAccount.status, 409);
+  const prefs = await handleApi(request('account/preferences', { method: 'GET', account: revision }), enabled, fetcher);
+  assert.deepEqual(await prefs.json(), { timeZone: 'UTC', revision: 0, training: null });
+  const provider = await handleApi(request('intervals/refresh', { data: {} }), enabled, fetcher);
+  assert.equal(provider.status, 503);
+  assert.equal(calls.some(call => call.pathname.startsWith('/api/v1/')), false);
+  const legacy = await handleApi(request('data-sync', {
+    account: revision, data: { operations: [{ id: owner, key: 'forth.weight.old', value: '70', base: null, baseRevision: 0, legacy: true }] },
+  }), enabled, fetcher);
+  assert.equal(legacy.status, 403);
+  assert.equal(calls.some(call => call.pathname.endsWith('forth_apply_sync')), false);
+  const staleLogout = await handleApi(request('session', { method: 'DELETE', account: owner }), enabled, fetcher);
+  assert.equal(staleLogout.status, 409);
+  assert.equal(staleLogout.headers.has('set-cookie'), false);
+  const renewedLogout = await handleApi(request('session', {
+    method: 'DELETE', account: owner, cookie: '__Host-forth-refresh=other-refresh',
+  }), enabled, fetcher);
+  assert.equal(renewedLogout.status, 409);
+  assert.equal(renewedLogout.headers.getSetCookie().length, 2);
+  assert.equal(calls.some(call => call.pathname === '/auth/v1/logout'), false);
+});
+
+test('limits invitations to the original signed-in owner and exchanges setup links without returning credentials', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true', FORTH_ACCOUNT_ORIGIN: origin };
+  const linkHash = 'a'.repeat(64);
+  const password = 'a-fresh-password';
+  const driver = fixture({
+    '/auth/v1/invite': (body, query) => {
+      assert.deepEqual(body, { email: 'invited@example.test', data: { forth_onboard: true } });
+      assert.equal(query.get('redirect_to'), origin + '/account/setup');
+      return Response.json({ id: revision });
+    },
+    '/auth/v1/recover': (body, query) => {
+      assert.equal(body.email, 'invited@example.test');
+      assert.equal(query.get('redirect_to'), origin + '/account/setup');
+      return new Response('{}');
+    },
+    '/auth/v1/verify': body => {
+      assert.deepEqual(body, { token_hash: linkHash, type: 'invite' });
+      return Response.json({ access_token: token, refresh_token: 'new-refresh', expires_in: 3600, user: { id: revision } });
+    },
+    '/auth/v1/user': body => {
+      assert.deepEqual(body, { password });
+      return Response.json({ id: revision });
+    },
+  });
+  const invite = () => request('account/invitations', { account: owner, data: { email: 'invited@example.test' } });
+  assert.equal((await handleApi(invite(), enabled, driver.fetcher)).status, 202);
+  assert.equal(driver.calls.find(call => call.pathname === '/auth/v1/invite').headers.get('apikey'), env.SUPABASE_SERVER_KEY);
+  const forbidden = fixture({}, revision);
+  const wrongOwner = await handleApi(request('account/invitations', {
+    account: revision, data: { email: 'invited@example.test' },
+  }), enabled, forbidden.fetcher);
+  assert.equal(wrongOwner.status, 403);
+  const recovery = await handleApi(request('account/recovery', {
+    authenticated: false, data: { email: 'invited@example.test' },
+  }), enabled, driver.fetcher);
+  assert.equal(recovery.status, 202);
+  const setup = await handleApi(request('account/password', {
+    authenticated: false, data: { tokenHash: linkHash, type: 'invite', password },
+  }), enabled, driver.fetcher);
+  assert.equal(setup.status, 200);
+  assert.equal(setup.headers.getSetCookie().length, 2);
+  assert.equal((await setup.json()).userId, revision);
+});
+
+test('requires the scoped account for preferences and revisioned workout sync', async () => {
+  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true', FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const submitted = {
+    id: owner, deviceId: owner, baseRevision: 0,
+    draft: { id: owner, status: 'active', title: 'Evening session', notes: '', startedAt: '2026-12-26T18:00:00.000Z',
+      finishedAt: null, timeZone: 'Europe/Budapest' },
+  };
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_set_time_zone': body => {
+      assert.equal(body.p_expected_revision, 2);
+      assert.equal(body.p_time_zone, 'Europe/Budapest');
+      return Response.json({ status: 'review', row: { time_zone: 'UTC', revision: 3 } });
+    },
+    '/rest/v1/rpc/forth_apply_workout_session': body => {
+      assert.equal(body.p_user_id, revision);
+      assert.equal(body.p_session_id, owner);
+      assert.equal(body.p_operation_id, owner);
+      assert.equal(body.p_device_id, owner);
+      return Response.json({ status: 'review', reason: 'revision', session: null });
+    },
+  }, revision);
+  const prefs = await handleApi(request('account/preferences', {
+    method: 'PUT', account: revision, data: { revision: 2, timeZone: 'Europe/Budapest' },
+  }), enabled, fetcher);
+  assert.equal(prefs.status, 409);
+  assert.deepEqual(await prefs.json(), { status: 'review', preferences: { timeZone: 'UTC', revision: 3, training: null } });
+  const gated = await handleApi(request('strength/sessions', { account: revision, data: submitted }), {
+    ...enabled, FORTH_STRENGTH_SYNC_ENABLED: 'false',
+  }, fetcher);
+  assert.equal(gated.status, 503);
+  assert.equal(calls.some(call => call.pathname.endsWith('forth_apply_workout_session')), false);
+  const workout = await handleApi(request('strength/sessions', {
+    account: revision, data: { ...submitted, userId: owner },
+  }), enabled, fetcher);
+  assert.equal(workout.status, 409);
+  assert.deepEqual(await workout.json(), { status: 'review', reason: 'revision', session: null });
+});
+
+test('routes a planned gym start through the workout outbox RPC and returns the preserved prescription', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const gymWorkout = { programId: revision, programRevision: 2, programName: 'Strength plan', gym: null,
+    day: { id: revision, name: 'Upper', exercises: [{
+      id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+      sets: [{ id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 12, restSeconds: 90 }],
+    }] } };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const actualSet = { exerciseId: owner, groupId: revision, number: 1, value: 8, loadKg: 10, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const extraSet = { ...actualSet, number: 4, value: 6, extra: true };
+  const correctedSet = { ...actualSet, value: 9, loadKg: 8.5 };
+  const baseRow = { user_id: owner, id: revision, revision: 1, title: 'Upper', notes: '', status: 'active',
+    time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26', gym_workout: gymWorkout };
+  const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.equal(args.p_base_revision, 0);
+    return Response.json({ status: 'applied', session: baseRow });
+  }, '/rest/v1/rpc/forth_apply_gym_set': args => {
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    if (args.p_actual_set.correction) {
+      assert.deepEqual(args.p_actual_set, { ...correctedSet, correction: true });
+      assert.equal(args.p_base_revision, 3);
+      return Response.json({ status: 'applied', session: { ...baseRow, revision: 4, gym_sets: [correctedSet, extraSet] } });
+    }
+    if (args.p_actual_set.extra) {
+      assert.deepEqual(args.p_actual_set, extraSet);
+      assert.equal(args.p_base_revision, 2);
+      return Response.json({ status: 'applied', session: { ...baseRow, revision: 3, gym_sets: [actualSet, extraSet] } });
+    }
+    assert.deepEqual(args.p_actual_set, actualSet);
+    assert.equal(args.p_base_revision, 1);
+    return Response.json({ status: 'applied', session: { ...baseRow, revision: 2, gym_sets: [actualSet] } });
+  }, '/rest/v1/workout_sessions': () => Response.json([baseRow]),
+  '/rest/v1/rpc/forth_apply_gym_exercise_completion': args => {
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.equal(args.p_actual_set, null);
+    assert.equal(args.p_exercise_completion.exerciseId, owner);
+    const gym_completed = args.p_exercise_completion.completed ? [owner] : [];
+    return Response.json({ status: 'applied', session: { ...baseRow, revision: args.p_base_revision + 1,
+      gym_sets: [actualSet, extraSet], gym_completed } });
+  } });
+  const submit = (draft, set, baseRevision = set ? 1 : 0, correctSet) => handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision, draft, actualSet: set, correctSet,
+  } }), enabled, fetcher);
+  const response = await submit(draft);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: 'applied', session: { ...draft, revision: 1, localDate: '2026-12-26' } });
+  assert.equal((await submit({ ...draft, gymWorkout: { ...gymWorkout, programRevision: 0 } })).status, 400);
+  const recorded = await submit(draft, actualSet);
+  assert.deepEqual(await recorded.json(), { status: 'applied', session: { ...draft, revision: 2, localDate: '2026-12-26', gymSets: [actualSet] } });
+  assert.equal((await submit(draft, { ...actualSet, number: 4 })).status, 400);
+  assert.equal((await submit(draft, { ...actualSet, loadKg: -1 })).status, 400);
+  assert.equal((await submit(draft, { ...actualSet, recordedAt: '2026-12-26T17:59:00.000Z' })).status, 400);
+  assert.equal((await submit({ ...draft, gymSets: [actualSet] }, actualSet)).status, 400);
+  assert.equal((await submit(draft, { ...extraSet, number: 2 }, 2)).status, 400);
+  assert.equal((await submit(draft, { ...extraSet, number: 34 }, 2)).status, 400);
+  const extra = await submit(draft, extraSet, 2);
+  assert.deepEqual(await extra.json(), { status: 'applied', session: { ...draft, revision: 3, localDate: '2026-12-26',
+    gymSets: [actualSet, extraSet] } });
+  assert.equal(nextGymSet(gymWorkout.day, [actualSet, extraSet]).number, 2);
+  const complete = [actualSet, { ...actualSet, number: 2 }, { ...actualSet, number: 3 }, extraSet];
+  assert.equal(nextGymSet(gymWorkout.day, complete), null);
+  assert.equal(extraGymSetTargets(gymWorkout.day, complete)[0].number, 5);
+  const correction = await submit(draft, correctedSet, 3, true);
+  assert.deepEqual(await correction.json(), { status: 'applied', session: { ...draft, revision: 4, localDate: '2026-12-26',
+    gymSets: [correctedSet, extraSet] } });
+  assert.equal((await submit(draft, undefined, 3, true)).status, 400);
+  assert.equal((await submit(draft, correctedSet, 3, false)).status, 400);
+  assert.deepEqual(updateGymSets([actualSet, extraSet], correctedSet, true), [correctedSet, extraSet]);
+  assert.equal(updateGymSets([actualSet], { ...correctedSet, recordedAt: '2026-12-26T18:04:00.000Z' }, true), null);
+  assert.equal(previousGymSet([correctedSet, extraSet, { ...actualSet, exerciseId: revision }], owner), extraSet);
+  const withMeasurement = measurement => ({ ...gymWorkout.day,
+    exercises: [{ ...gymWorkout.day.exercises[0], measurement }] });
+  assert.deepEqual(gymSet(withMeasurement('Reps'), correctedSet, startedAt), correctedSet);
+  assert.equal(gymSet(withMeasurement('Duration'), correctedSet, startedAt), null);
+  const mark = (exerciseCompletion, baseRevision, actual = undefined) => handleApi(request('strength/sessions', {
+    account: owner, data: { id: revision, deviceId: owner, baseRevision, draft, exerciseCompletion, actualSet: actual },
+  }), enabled, fetcher);
+  const marked = await mark({ exerciseId: owner, completed: true }, 3);
+  assert.deepEqual(await marked.json(), { status: 'applied', session: { ...draft, revision: 4, localDate: '2026-12-26',
+    gymSets: [actualSet, extraSet], gymCompleted: [owner] } });
+  const reopened = await mark({ exerciseId: owner, completed: false }, 4);
+  assert.deepEqual(await reopened.json(), { status: 'applied', session: { ...draft, revision: 5,
+    localDate: '2026-12-26', gymSets: [actualSet, extraSet] } });
+  assert.equal((await mark({ exerciseId: revision, completed: true }, 3)).status, 400);
+  assert.equal((await mark({ exerciseId: owner, completed: true }, 3, extraSet)).status, 400);
+
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const finishDraft = { ...draft, status: 'completed', finishedAt, gymWorkout: { ...gymWorkout, rotationRevision: 3 } };
+  const finishServer = fixture({ '/rest/v1/rpc/forth_apply_gym_workout': args => {
+    assert.equal(args.p_status, 'completed');
+    assert.equal(args.p_base_revision, 5);
+    assert.equal(args.p_gym_workout.rotationRevision, 3);
+    assert.equal(args.p_gym_finish, undefined);
+    return Response.json({ status: 'applied', session: { ...baseRow, status: 'completed', finished_at: finishedAt,
+      revision: 6, gym_workout: finishDraft.gymWorkout, gym_sets: [actualSet, extraSet], gym_finish: 'advanced' } });
+  } });
+  const finish = (draft, baseRevision = 5) => handleApi(request('strength/sessions', { account: owner,
+    data: { id: revision, deviceId: owner, baseRevision, draft } }), enabled, finishServer.fetcher);
+  assert.deepEqual(await (await finish(finishDraft)).json(), { status: 'applied', session: { ...finishDraft, revision: 6,
+    localDate: '2026-12-26', gymSets: [actualSet, extraSet], gymFinish: 'advanced' } });
+  assert.equal((await finish({ ...finishDraft, gymFinish: 'advanced' })).status, 400);
+  assert.equal((await finish(finishDraft, 0)).status, 400);
+});
+
+test('skips a planned slot and records an alternative under its own measurement and history', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const slot = { exerciseId: owner, groupId: revision, number: 2 };
+  const replacement = { exerciseId: 'plank', name: 'Plank', equipment: 'Body Only', measurement: 'Duration' };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const day = { id: revision, name: 'Upper', exercises: [{
+    id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 12, restSeconds: 90 }],
+  }] };
+  const gymWorkout = { programId: revision, programRevision: 2, programName: 'Strength plan', gym: null, day };
+  const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const skip = { kind: 'skip', slot };
+  const swap = { kind: 'swap', exerciseId: owner, replacement };
+  const actualSet = { ...slot, number: 1, value: 8, loadKg: 10, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const alternative = { ...slot, number: 3, value: 600, recordedAt: '2026-12-26T18:04:00.000Z', replacement };
+  const skipped = applyGymAdjustment(day, undefined, skip, [actualSet], []);
+  const adjusted = applyGymAdjustment(day, skipped, swap, [actualSet], []);
+  assert.deepEqual(adjusted, { skipped: [slot], swaps: { [owner]: replacement } });
+  assert.equal(nextGymSet(day, [actualSet], adjusted.skipped).number, 3);
+  assert.equal(applyGymAdjustment(day, adjusted, { ...skip, slot: { ...slot, number: 1 } }, [actualSet], []), null);
+  assert.equal(applyGymAdjustment(day, adjusted, swap, [actualSet], [owner]), null);
+  const restored = applyGymAdjustment(day, adjusted, { ...skip, kind: 'restore' }, [actualSet, alternative], []);
+  assert.equal(nextGymSet(day, [actualSet, alternative], restored.skipped).number, 2);
+  assert.equal(previousGymSet([actualSet, alternative], owner), actualSet);
+  assert.equal(previousGymSet([actualSet, alternative], owner, replacement), alternative);
+  assert.equal(updateGymSets([actualSet], { ...actualSet, replacement }, true), null);
+
+  const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_set': args => {
+    assert.equal(args.p_user_id, owner);
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.deepEqual(args.p_actual_set, args.p_base_revision === 4 ? alternative : { adjustment: swap });
+    return Response.json({ status: 'applied', session: {
+      user_id: owner, id: revision, revision: args.p_base_revision + 1, title: draft.title, notes: '', status: 'active',
+      time_zone: 'UTC', started_at: startedAt, local_date: '2026-12-26', gym_workout: gymWorkout,
+      gym_sets: args.p_base_revision === 4 ? [actualSet, alternative] : [actualSet], gym_adjustments: adjusted,
+    } });
+  } });
+  const submit = change => handleApi(request('strength/sessions', { account: owner,
+    data: { id: owner, deviceId: owner, baseRevision: 3, draft, ...change } }), enabled, fetcher);
+  assert.equal((await submit({ adjustment: { ...skip, slot: { ...slot, number: 4 } } })).status, 400);
+  assert.equal((await submit({ adjustment: swap, actualSet: alternative })).status, 400);
+  assert.equal((await submit({ actualSet: { ...alternative, loadKg: 12 } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, gymAdjustments: adjusted } })).status, 400);
+  const swapped = await submit({ adjustment: swap });
+  assert.equal(swapped.status, 200);
+  assert.deepEqual((await swapped.json()).session.gymAdjustments, adjusted);
+  const saved = await submit({ baseRevision: 4, actualSet: alternative });
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).session.gymSets, [actualSet, alternative]);
+});
+
+test('reorders an active workout without moving its set history or changing the program', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const another = '78d4c728-aa82-4d13-913f-111111111111';
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const row = { id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 12, restSeconds: 90 }] };
+  const day = { id: revision, name: 'Upper', exercises: [row, { ...row, id: another, exerciseId: 'press', name: 'Press' }] };
+  const gymWorkout = { programId: revision, programRevision: 2, programName: 'Strength plan', gym: null, day };
+  const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const actual = { exerciseId: owner, groupId: revision, number: 1, value: 8, loadKg: 10, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const skipped = { exerciseId: owner, groupId: revision, number: 2 };
+  const adjustment = { kind: 'reorder', order: [another, owner] };
+  const adjusted = applyGymAdjustment(day, undefined, adjustment, [actual], []);
+  assert.deepEqual(adjusted, { skipped: [], swaps: {}, order: [another, owner] });
+  const ordered = orderedGymExercises(day, adjusted.order);
+  assert.equal(nextGymSet({ ...day, exercises: ordered }, [actual]).exercise.id, another);
+  assert.equal(nextGymSet({ ...day, exercises: ordered.filter(item => item.id !== another) }, [actual]).number, 2);
+  const withSkip = applyGymAdjustment(day, adjusted, { kind: 'skip', slot: skipped }, [actual], []);
+  assert.deepEqual(withSkip, { ...adjusted, skipped: [skipped] });
+  const reset = applyGymAdjustment(day, withSkip, { kind: 'reorder', order: [owner, another] }, [actual], []);
+  assert.deepEqual(reset, { skipped: [skipped], swaps: {} });
+  assert.deepEqual(day.exercises.map(item => item.id), [owner, another]);
+
+  const { fetcher } = fixture({ '/rest/v1/rpc/forth_apply_gym_set': args => {
+    assert.equal(args.p_user_id, owner);
+    assert.equal(args.p_base_revision, 2);
+    assert.deepEqual(args.p_gym_workout, gymWorkout);
+    assert.deepEqual(args.p_actual_set, { adjustment });
+    return Response.json({ status: 'applied', session: {
+      user_id: owner, id: revision, revision: 3, title: draft.title, notes: '', status: 'active',
+      time_zone: 'UTC', started_at: startedAt, local_date: '2026-12-26', gym_workout: gymWorkout,
+      gym_sets: [actual], gym_adjustments: adjusted,
+    } });
+  } });
+  const submit = (change, baseRevision = 2) => handleApi(request('strength/sessions', {
+    account: owner, data: { id: owner, deviceId: owner, baseRevision, draft, adjustment: change },
+  }), enabled, fetcher);
+  for (const order of [[another], [another, another], [another, revision], { 0: another, 1: owner }]) {
+    assert.equal((await submit({ kind: 'reorder', order })).status, 400);
+  }
+  assert.equal((await submit(adjustment, 0)).status, 400);
+  const saved = await submit(adjustment);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).session, {
+    ...draft, gymAdjustments: adjusted, gymSets: [actual], revision: 3, localDate: '2026-12-26',
+  });
+});
+
+test('adds and records a workout-only exercise using the owner-scoped session snapshot', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const added = { id: '6fcc833d-aa82-4d13-913f-111111111111', exerciseId: 'plank', name: 'Plank', equipment: 'Bodyweight', measurement: 'Duration' };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const original = { id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps', priority: 'Primary',
+    sets: [{ id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 12, restSeconds: 90 }] };
+  const day = { id: revision, name: 'Upper', exercises: [original] };
+  const gymWorkout = { programId: revision, programRevision: 2, programName: 'Strength plan', gym: null, day };
+  const draft = { id: revision, status: 'active', title: 'Upper', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const adjustment = { kind: 'add', exercise: added };
+  const adjusted = applyGymAdjustment(day, undefined, adjustment, [], []);
+  assert.deepEqual(adjusted, { skipped: [], swaps: {}, added: [added], order: [added.id, owner] });
+  assert.equal(applyGymAdjustment(day, adjusted, adjustment, [], []), null);
+  const effective = gymSessionDay(day, adjusted.added);
+  assert.equal(orderedGymExercises(effective, adjusted.order)[0].id, added.id);
+  assert.equal(extraGymSetTargets(effective, [])[1].number, 1);
+  assert.equal(nextGymSet({ ...effective, exercises: effective.exercises.slice(-1) }, []), null);
+  assert.deepEqual(day.exercises, [original]);
+  const actual = { exerciseId: added.id, groupId: added.id, number: 1, extra: true, value: 600, recordedAt: '2026-12-26T18:03:00.000Z' };
+  const baseRow = { user_id: owner, id: revision, revision: 2, title: 'Upper', notes: '', status: 'active',
+    time_zone: 'UTC', started_at: startedAt, local_date: '2026-12-26', gym_workout: gymWorkout, gym_adjustments: adjusted };
+  const { fetcher } = fixture({
+    '/rest/v1/workout_sessions': (_, query) => {
+      assert.equal(query.get('id'), 'eq.' + revision);
+      assert.equal(query.get('user_id'), 'eq.' + owner);
+      return Response.json([baseRow]);
+    },
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      assert.equal(args.p_user_id, owner);
+      assert.deepEqual(args.p_gym_workout, gymWorkout);
+      assert.deepEqual(args.p_actual_set, args.p_base_revision === 1 ? { adjustment } : actual);
+      return Response.json({ status: 'applied', session: args.p_base_revision === 1
+        ? baseRow : { ...baseRow, revision: 3, gym_sets: [actual] } });
+    },
+    '/rest/v1/rpc/forth_apply_gym_exercise_completion': args => {
+      assert.deepEqual(args.p_exercise_completion, { exerciseId: added.id, completed: true });
+      return Response.json({ status: 'applied', session: { ...baseRow, revision: 4, gym_sets: [actual], gym_completed: [added.id] } });
+    },
+  });
+  const submit = change => handleApi(request('strength/sessions', { account: owner,
+    data: { id: owner, deviceId: owner, baseRevision: 1, draft, ...change } }), enabled, fetcher);
+  assert.equal((await submit({ adjustment: { kind: 'add', exercise: { ...added, id: owner } } })).status, 400);
+  const addedResult = await submit({ adjustment });
+  assert.equal(addedResult.status, 200);
+  assert.deepEqual((await addedResult.json()).session.gymAdjustments, adjusted);
+  assert.equal((await submit({ baseRevision: 2, actualSet: { ...actual, groupId: revision } })).status, 400);
+  assert.equal((await submit({ baseRevision: 2, actualSet: { ...actual, loadKg: 10 } })).status, 400);
+  const recorded = await submit({ baseRevision: 2, actualSet: actual });
+  assert.equal(recorded.status, 200);
+  assert.deepEqual((await recorded.json()).session.gymSets, [actual]);
+  const completed = await submit({ baseRevision: 3, exerciseCompletion: { exerciseId: added.id, completed: true } });
+  assert.equal(completed.status, 200);
+  assert.deepEqual((await completed.json()).session.gymCompleted, [added.id]);
+});
+
+test('starts an empty freestyle session without a rotation and logs an exercise through the normal workout APIs', async () => {
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const added = { id: owner, exerciseId: 'plank', name: 'Plank', equipment: 'Bodyweight', measurement: 'Duration' };
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const gymWorkout = { mode: 'freestyle', day: { id: revision, name: 'Freestyle workout', exercises: [] }, gym: null };
+  const draft = { id: revision, status: 'active', title: 'Freestyle workout', notes: '', startedAt, finishedAt: null, timeZone: 'UTC', gymWorkout };
+  const baseRow = { user_id: owner, id: revision, revision: 1, title: draft.title, notes: '', status: 'active',
+    time_zone: 'UTC', started_at: startedAt, finished_at: null, local_date: '2026-12-26', gym_workout: gymWorkout };
+  const actual = { exerciseId: owner, groupId: owner, number: 1, extra: true, value: 60, recordedAt: '2026-12-26T18:02:00.000Z' };
+  const adjustment = { kind: 'add', exercise: added };
+  const saved = { ...baseRow, revision: 2, gym_adjustments: { skipped: [], swaps: {}, added: [added] } };
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_apply_gym_workout': args => {
+      assert.equal(args.p_user_id, owner);
+      assert.deepEqual(args.p_gym_workout, gymWorkout);
+      return Response.json({ status: 'applied', session: args.p_base_revision === 0 ? baseRow : {
+        ...saved, revision: 4, status: 'completed', finished_at: finishedAt, gym_sets: [actual], gym_finish: 'unlinked',
+      } });
+    },
+    '/rest/v1/workout_sessions': () => Response.json([saved]),
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      assert.deepEqual(args.p_actual_set, args.p_base_revision === 1 ? { adjustment } : actual);
+      return Response.json({ status: 'applied', session: args.p_base_revision === 1 ? saved : { ...saved, revision: 3, gym_sets: [actual] } });
+    },
+  });
+  const submit = (change, baseRevision = 0) => handleApi(request('strength/sessions', { account: owner,
+    data: { id: owner, deviceId: owner, baseRevision, draft, ...change } }), enabled, fetcher);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, programId: owner } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, day: { ...gymWorkout.day, id: owner } } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, gymWorkout: { ...gymWorkout, day: { ...gymWorkout.day, exercises: [added] } } } })).status, 400);
+  assert.equal((await submit({ draft: { ...draft, status: 'completed', finishedAt } })).status, 400);
+  const started = await submit({});
+  assert.equal(started.status, 200);
+  assert.deepEqual((await started.json()).session.gymWorkout, gymWorkout);
+  const withExercise = await submit({ adjustment }, 1);
+  assert.equal(withExercise.status, 200);
+  assert.deepEqual((await withExercise.json()).session.gymAdjustments.added, [added]);
+  const recorded = await submit({ actualSet: actual }, 2);
+  assert.equal(recorded.status, 200);
+  assert.deepEqual((await recorded.json()).session.gymSets, [actual]);
+  const done = await submit({ draft: { ...draft, status: 'completed', finishedAt } }, 3);
+  assert.equal(done.status, 200);
+  assert.equal((await done.json()).session.gymFinish, 'unlinked');
+});
+
+test('keeps multi-part actuals and plan recommendations distinct when correcting a completed workout', async () => {
+  const startedAt = '2026-12-26T18:00:00.000Z';
+  const recordedAt = '2026-12-26T18:02:00.000Z';
+  const finishedAt = '2026-12-26T18:03:00.000Z';
+  const second = '21d4c728-aa82-4d13-913f-111111111111';
+  const group = { id: revision, type: 'Working', count: 3, minimum: 10, loadKg: 60, restSeconds: 90 };
+  const exercise = { id: owner, exerciseId: 'row', name: 'Row', equipment: 'Dumbbell', measurement: 'Weight + reps',
+    priority: 'Primary', sets: [group] };
+  const day = { id: revision, name: 'Upper', exercises: [exercise, { ...exercise, id: second, exerciseId: 'press' }] };
+  const gymWorkout = { programId: revision, programRevision: 1, programName: 'Strength', gym: null, day };
+  const draft = { id: revision, status: 'completed', startedAt, finishedAt, timeZone: 'UTC', title: 'Upper', notes: '', gymWorkout };
+  const prescription = gymTargetRecommendation({ exercise, group, number: 1 }, recordedAt);
+  const drop = { exerciseId: owner, groupId: revision, number: 1, value: 7, loadKg: 60, recordedAt,
+    type: 'Drop', parts: [{ value: 5, loadKg: 40 }], recommendation: prescription };
+  const corrected = { ...drop, value: 8 };
+  assert.equal(gymLoggedVolume(drop, exercise.measurement), 620);
+  assert.equal(gymSet(day, { ...drop, recommendation: { ...prescription, value: 20 } }, startedAt), null);
+  assert.equal(gymSet(day, { ...drop, type: 'Working' }, startedAt), null);
+  assert.equal(gymSet(day, { ...drop, parts: [{ value: 5, pauseSeconds: 20 }] }, startedAt), null);
+  assert.deepEqual(gymSet(day, { ...drop, type: 'Rest-pause', parts: [{ value: 5, pauseSeconds: 20 }] }, startedAt)?.parts,
+    [{ value: 5, pauseSeconds: 20 }]);
+  assert.equal(updateGymSets([drop], { ...corrected, recommendation: undefined }, true), null);
+  assert.deepEqual(updateGymSets([drop], corrected, true), [corrected]);
+  const partner = { exerciseId: owner, groupId: revision, number: 2 };
+  const first = { ...partner, recordedAt, value: 8, type: 'Superset' };
+  const pair = { ...first, exerciseId: second, supersetWith: partner };
+  assert.equal(gymRestAfterSet(group, first), 0);
+  assert.equal(gymRestAfterSet(group, pair), 90);
+  assert.equal(updateGymSets([], pair), null);
+  assert.deepEqual(updateGymSets([first], pair), [first, pair]);
+  assert.equal(updateGymSets([first, pair], { ...pair, number: 3 }), null);
+  assert.equal(updateGymSets([first, pair], { ...first, supersetWith: { ...partner, exerciseId: second } }, true), null);
+  const { fetcher } = fixture({
+    '/rest/v1/rpc/forth_apply_gym_set': args => {
+      assert.equal(args.p_status, 'completed');
+      assert.equal(args.p_finished_at, finishedAt);
+      assert.deepEqual(args.p_actual_set, { ...corrected, correction: true });
+      return Response.json({ status: 'applied', session: {
+        user_id: owner, id: revision, revision: 6, title: draft.title, notes: '', status: 'completed',
+        time_zone: 'UTC', started_at: startedAt, finished_at: finishedAt, local_date: '2026-12-26',
+        gym_workout: gymWorkout, gym_sets: [corrected], gym_finish: 'advanced',
+      } });
+    },
+  });
+  const response = await handleApi(request('strength/sessions', { account: owner, data: {
+    id: owner, deviceId: owner, baseRevision: 5, draft, actualSet: corrected, correctSet: true,
+  } }), { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' }, fetcher);
+  assert.equal(response.status, 200);
+  const {session} = await response.json();
+  assert.deepEqual(session.gymSets, [corrected]);
+  assert.equal(session.gymFinish, 'advanced');
+});
+
+
+test('paginates completed workouts by a stable key while scoping direct summaries to the verified owner', async () => {
+  const stamp = '2026-12-26T12:30:45.123456+00:00';
+  const rows = Array.from({ length: 26 }, (_, index) => ({
+    user_id: owner, id: '10000000-0000-4000-8000-' + String(index).padStart(12, '0'),
+    status: 'completed', revision: 2, started_at: '2026-12-26T12:00:00Z', finished_at: stamp,
+    local_date: '2026-12-26', time_zone: 'UTC', title: 'Gym', notes: '',
+  }));
+  const { fetcher } = fixture({
+    '/rest/v1/workout_sessions': (_, query) => {
+      assert.equal(query.get('status'), 'eq.completed');
+      if (query.has('id')) return Response.json(rows.filter(row => 'eq.' + row.id === query.get('id')));
+      assert.equal(query.get('order'), 'finished_at.desc,id.asc');
+      return Response.json(query.has('or') ? rows.slice(25) : rows);
+    },
+  });
+  const enabled = { ...env, FORTH_STRENGTH_SYNC_ENABLED: 'true' };
+  const load = (query, account = owner) => handleApi(request('strength/sessions?' + query, { method: 'GET', account }), enabled, fetcher);
+  const first = await (await load('archive=1')).json();
+  assert.ok(Array.isArray(first.sessions), JSON.stringify(first));
+  assert.equal(first.sessions.length, 25);
+  const next = await (await load(new URLSearchParams({ archive: '1', cursor: first.nextCursor }))).json();
+  assert.equal(next.sessions[0].id, rows[25].id);
+  assert.equal(next.nextCursor, null);
+  assert.equal((await (await load('session=' + rows[25].id)).json()).session.id, rows[25].id);
+  assert.equal((await load('session=' + rows[25].id, revision)).status, 409);
+  assert.equal((await load('archive=1&cursor=invalid')).status, 400);
+});
+
+
+test('shares only the selected gym snapshot and hides shared gyms from non-members', async () => {
+  const groupId = revision;
+  const profileId = owner;
+  let snapshot;
+  const { fetcher, calls } = fixture({
+    '/rest/v1/rpc/forth_change_gym_profile_share': payload => {
+      assert.equal(payload.p_group_id, groupId);
+      assert.equal(payload.p_profile_id, profileId);
+      snapshot = payload.p_profile;
+      return Response.json(true);
+    },
+    '/rest/v1/rpc/forth_read_gym_profile_shares': payload => Response.json(
+      payload.p_group_id === groupId ? [{ id: revision, profileId, profile: snapshot }] : null),
+  });
+  const change = profile => handleApi(request('together/gyms', { account: owner,
+    data: { groupId, profileId, share: true, profile } }), env, fetcher);
+  const profile = { name: 'Test gym', complete: true, privateNote: 'Private', equipment: [
+    { type: 'Dumbbell', label: 'Rack', maxKg: 40, internalNotes: 'Private' },
+  ] };
+  assert.equal((await change({ ...profile, equipment: [{ type: 'Dumbbell', minKg: 30, maxKg: 20 }] })).status, 400);
+  assert.ok(!calls.some(item => item.pathname.endsWith('forth_change_gym_profile_share')));
+  assert.equal((await change(profile)).status, 200);
+  assert.deepEqual(snapshot, {
+    name: 'Test gym', complete: true, equipment: [{ type: 'Dumbbell', label: 'Rack', maxKg: 40 }],
+  });
+  const rejected = await handleApi(request('together/gyms?group=' + owner, { method: 'GET', account: owner }), env, fetcher);
+  assert.equal(rejected.status, 404);
+  assert.match(rejected.headers.get('cache-control'), /no-store/);
 });

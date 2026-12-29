@@ -4,15 +4,13 @@ import { userStorage } from './sync/storage';
 import type { ImportedBodyFat, ImportedWeight } from '../apps/backend/src/intervals';
 import { AnimatedValue, GlassDialog, GlassTile, closeGlassDialog, openGlassDialog } from './ui/Glass';
 
-export default function WeightTile({ today, imported, importStatus = 'ready', openRef, bodyFat, onHistory }: {
+export default function WeightTile({ today, imported, openRef, bodyFat, onHistory }: {
   today: string; imported: ImportedWeight[]; openRef?: Ref<(origin: HTMLElement) => void>;
-  bodyFat?: ImportedBodyFat[]; onHistory?: () => void; importStatus?: 'ready' | 'loading' | 'unavailable' | 'offline';
+  bodyFat?: ImportedBodyFat[]; onHistory?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { rows, readError, refresh } = useWeightMeasurements(imported);
+  const { rows, refresh } = useWeightMeasurements(imported);
   const latest = rows?.at(-1);
-  const empty = readError || importStatus === 'unavailable' ? 'Unavailable' : importStatus === 'offline' ? 'No saved measurement'
-    : importStatus === 'loading' || rows === null ? 'Checking measurements…' : 'No measurement';
   const [saveError, setSaveError] = useState('');
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -45,11 +43,11 @@ export default function WeightTile({ today, imported, importStatus = 'ready', op
   const latestFat = bodyFat?.at(-1);
 
   return <>
-    <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={event => openForm(event.currentTarget)}>
+    {latest && <GlassTile className="weight-tile" aria-haspopup="dialog" onClick={event => openForm(event.currentTarget)}>
       <span className="weight-tile-title">Weight</span>
-      {latest ? <span className="weight-value"><AnimatedValue value={latest.kg} /> <small>kg</small></span>
-        : <span className="next-workout-count">{empty}</span>}
-    </GlassTile>
+      <span className="weight-value"><AnimatedValue value={latest.kg} /> <small>kg</small></span>
+      <small>{weightDateLabel.format(Date.parse(latest.day))} · {latest.imported ? 'Intervals.icu' : latest.mirroredProvider ? 'Manual and Intervals.icu' : 'Manual'}</small>
+    </GlassTile>}
     <GlassDialog ref={dialog} className="weight-dialog" aria-labelledby="weight-title" expanded lightOrigin>
       <h2 id="weight-title" tabIndex={-1} autoFocus>Add weight</h2>
       {latest && <p className="measurement-note">Latest · {latest.kg} kg · {weightDateLabel.format(Date.parse(latest.day))}

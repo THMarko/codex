@@ -10,6 +10,16 @@
     "engine:plan": "node scripts/plan-engine.mjs",
     "intervals:check": "node --env-file=.dev.vars scripts/check-intervals.mjs"
   },
-  "dependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" },
-  "devDependencies": { "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "typescript": "^5.9.0", "vite": "^7.0.0" }
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "0.188.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
 }

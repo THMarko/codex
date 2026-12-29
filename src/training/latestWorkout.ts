@@ -3,7 +3,7 @@ import { planSportLabels } from './activePlan';
 import { dateKey, workoutStatus, type TrainingEntry } from '../journal';
 
 export function workoutStart(workout: TrainingEntry) {
-  const value = workout.imported?.started_at ?? workout.startedAt;
+  const value = workout.startedAt ?? workout.imported?.started_at;
   return value && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
@@ -12,7 +12,7 @@ const importedSports: Readonly<Record<string, string>> = {
 };
 
 export function importedWorkoutEntry(workout: ImportedWorkout): TrainingEntry {
-  return { id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout };
+  return { id: 'intervals/' + workout.id, day: workout.local_date, sport: importedSports[workout.sport] ?? 'Other', imported: workout, cloudSessionId: workout.cloudSessionId };
 }
 
 export function completedWorkoutHistory(entries: readonly TrainingEntry[], today: string, now = Date.now()) {

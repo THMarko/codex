@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlanRequest } from '../../apps/backend/src/plans';
 import type { Workout } from '../../packages/engine-core/src/workouts';
+import { request } from '../account/api';
 import { intervalsHistoryChanged } from './intervalsHistory';
 
 type PlanSport = PlanRequest['goals'][number]['sport'];
 export type ActivePlan = {
   revisionId: string | null;
-  sessions: { id: string; day: string; sport: PlanSport; title?: string; workout?: Workout; status?: 'skipped'; linkedActivityId?: string | null }[];
+  sessions: { id: string; day: string; sport: PlanSport; title?: string; scheduledTime?: string; workout?: Workout; status?: 'skipped'; linkedActivityId?: string | null }[];
 };
 export const planSportLabels: Record<PlanSport, string> = {
   RUN_OUTDOOR: 'Run',
@@ -41,6 +42,7 @@ function parsePlan(value: {
     }
     sessions.push({ id: row.id, day: row.day, sport: row.sport,
       ...(row.status === 'skipped' ? { status: 'skipped' as const } : {}),
+      ...(typeof row.scheduledTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(row.scheduledTime) ? { scheduledTime: row.scheduledTime } : {}),
       ...(typeof row.title === 'string' ? { title: row.title } : {}),
       ...(row.workout?.sport === row.sport && Array.isArray(row.workout.steps) ? { workout: row.workout } : {}),
       ...(typeof row.linkedActivityId === 'string' ? { linkedActivityId: row.linkedActivityId } : {}) });
@@ -87,7 +89,8 @@ export function useActivePlan(userId: string | null) {
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const response = await fetch('/api/plans/active', {
+      const response = await request('/api/plans/active', {
+        headers: { 'X-Forth-User': userId },
         credentials: 'same-origin',
         cache: 'no-store',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),

@@ -6,6 +6,22 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
   server: { middlewareMode: true, ws: false, hmr: false, watch: null } });
 after(() => vite.close());
 const { Workspace } = await vite.ssrLoadModule('/src/sync/workspace.ts');
+const { readRestTimer, remainingRestMs, startRest, toggleRestPause } = await vite.ssrLoadModule('/src/training/programs/restTimerState.ts');
+
+test('rest timer restores the deadline rather than counting background ticks', () => {
+  const start = 100_000;
+  const timer = readRestTimer(JSON.parse(JSON.stringify(startRest(90, start))));
+  assert.deepEqual(timer, { endsAt: 190_000 });
+  assert.equal(remainingRestMs(timer, 175_000), 15_000);
+  assert.equal(remainingRestMs(timer, 200_000), 0);
+  const paused = toggleRestPause(timer, 135_000);
+  assert.deepEqual(readRestTimer(paused), { pausedMs: 55_000 });
+  assert.equal(remainingRestMs(paused, 400_000), 55_000);
+  assert.deepEqual(toggleRestPause(paused, 400_000), { endsAt: 455_000 });
+  assert.equal(startRest(0, start), null);
+  assert.equal(startRest(1801, start), null);
+  assert.equal(readRestTimer({ endsAt: 200_000, pausedMs: 500 }), null);
+});
 
 class MemoryStorage {
   getItem(key) { return Object.hasOwn(this, key) ? this[key] : null; }
@@ -14,7 +30,29 @@ class MemoryStorage {
 }
 
 const signal = new AbortController().signal;
-const open = (disk, account = 'owner') => new Workspace(disk, account, () => crypto.randomUUID(), () => {});
+const open = (disk, account = 'owner', mayImportLegacy = false) =>
+  new Workspace(disk, account, () => crypto.randomUUID(), () => {}, mayImportLegacy);
+
+test('strength records and pending edits stay outside the existing owner cache and queue', () => {
+  const disk = new MemoryStorage();
+  const standard = open(disk);
+  const strength = new Workspace(disk, 'owner', () => crypto.randomUUID(), () => {}, false, true);
+  strength.write('forth.gym-settings', '{"enabled":true}');
+  standard.write('forth.habit-definition.test', '{"name":"test"}');
+  standard.refresh();
+  strength.refresh();
+  assert.deepEqual(standard.keys(), ['forth.habit-definition.test']);
+  assert.deepEqual(strength.keys(), ['forth.gym-settings']);
+  assert.throws(() => standard.write('forth.gym-settings', '{}'));
+  assert.throws(() => strength.write('forth.habit-definition.test', '{}'));
+  const reopened = new Workspace(disk, 'owner', () => crypto.randomUUID(), () => {}, false, true);
+  reopened.refresh();
+  assert.ok(reopened.hasPending);
+  assert.equal(reopened.getItem('forth.gym-settings'), '{"enabled":true}');
+  const another = new Workspace(disk, 'member', () => crypto.randomUUID(), () => {}, false, true);
+  another.refresh();
+  assert.deepEqual(another.keys(), []);
+});
 const row = (key, value, revision) => ({ key, value, revision });
 const empty = async () => [];
 
@@ -24,7 +62,9 @@ test('claims only known legacy data, retains originals and replays the same pend
   disk.setItem(key, '{"sport":"Run"}');
   disk.setItem('forth.greeting.last', 'Hello.');
   disk.setItem('arbitrary-settings', 'unrelated');
-  let workspace = open(disk);
+  await open(disk, 'new-account').synchronize({ pull: empty, push: assert.fail }, signal);
+  assert.equal(disk.getItem('forth.sync.v1.legacy-owner'), null);
+  let workspace = open(disk, 'owner', true);
   let first;
   await assert.rejects(workspace.synchronize({
     pull: empty,
@@ -36,7 +76,7 @@ test('claims only known legacy data, retains originals and replays the same pend
   assert.equal(workspace.getItem(key), disk.getItem(key));
   assert.equal(first.length, 1);
   assert.equal(first[0].legacy, true);
-  workspace = open(disk);
+  workspace = open(disk, 'owner', true);
   await workspace.synchronize({
     pull: empty,
     push: async operations => {
@@ -51,7 +91,7 @@ test('claims only known legacy data, retains originals and replays the same pend
   const anotherAccount = open(disk, 'other');
   await anotherAccount.synchronize({ pull: empty, push: assert.fail }, signal);
   assert.deepEqual(anotherAccount.keys(), []);
-  await open(disk).synchronize({ pull: empty, push: assert.fail }, signal);
+  await open(disk, 'owner', true).synchronize({ pull: empty, push: assert.fail }, signal);
 });
 
 test('restores offline edits across reload and pulls every page, including deletions', async () => {

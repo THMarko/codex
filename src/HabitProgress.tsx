@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { readSupplements } from './Supplements';
 import { readHabitWeek } from './habits';
 import { addLocalDays, dateKey, weekdays } from './journal';
 import { userStorageChanged } from './sync/storage';
@@ -14,14 +15,17 @@ export default function HabitProgress({ week, day, today, onChoose, onInspect }:
   useEffect(() => {
     function refresh() {
       try {
-        setRows(readHabitWeek(new Date(monday + 'T12:00:00')));
+        const start = new Date(monday + 'T12:00:00');
+        const hasProducts = Array.from({ length: 7 }, (_, index) => dateKey(addLocalDays(start, index)))
+          .some(date => date <= today && readSupplements(date, true).length > 0);
+        setRows(readHabitWeek(start).filter(row => row.id !== 'Supplements' || !hasProducts || row.checks.some(Boolean)));
         setError(false);
       } catch { setError(true); }
     }
     refresh();
     window.addEventListener(userStorageChanged, refresh);
     return () => window.removeEventListener(userStorageChanged, refresh);
-  }, [monday]);
+  }, [monday, today]);
 
   const selected = new Date(day + 'T12:00:00');
   const previous = addLocalDays(selected, -7);

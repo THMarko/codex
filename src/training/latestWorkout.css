@@ -28,7 +28,11 @@ html:has(.latest-workout-dialog[open]) .app-nav { visibility: hidden; }
   gap: .55rem;
   pointer-events: none;
 }
+.latest-workout-pager { display: flex; flex-wrap: wrap; justify-content: end; gap: 4px; margin-inline-start: auto; }
+.latest-workout-pager button { pointer-events: auto; background: #202020; }
+.latest-workout-pager button:disabled { opacity: .45; }
 .latest-workout-paging {
+  width: 100%;
   margin: 0 0 0 auto;
   border-radius: 1rem;
   padding: .28rem .55rem;

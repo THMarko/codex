@@ -128,7 +128,7 @@ button:enabled:active { transform: scale(.975); }
 .glass-check--switch input:checked + .glass-check-face::after { background: #151515; transform: translateX(15px); }
 .glass-check input:checked + .glass-check-face { border-color: #fff; background-color: #f6f6f6; }
 .glass-check input:enabled:active + .glass-check-face { transform: scale(.91); }
-.glass-check input:focus-visible + .glass-check-face { outline: 2px solid #fff; outline-offset: 3px; }
+.glass-check input:focus-visible + .glass-check-face { outline: 2px solid var(--focus-color, #fff); outline-offset: 3px; }
 .glass-check input:disabled + .glass-check-face { opacity: .48; }
 .glass-check input:disabled { cursor: default; }
 

@@ -85,6 +85,12 @@ export function readHabitWeek(monday: Date) {
     || ((!habit.createdOn || habit.createdOn <= dates[6]) && (!habit.archivedOn || habit.archivedOn > dates[0])));
 }
 
+export function setHabitChecked(day: string, id: string, checked: boolean) {
+  const key = completionPrefix + day + '.' + id;
+  if (checked) userStorage.setItem(key, '1');
+  else userStorage.removeItem(key);
+}
+
 export function readHabits(day: string) {
   const selected = new Date(day + 'T12:00:00');
   const weekday = (selected.getDay() + 6) % 7;

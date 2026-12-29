@@ -1,5 +1,5 @@
 import {
-  isDataKey, isRevision, isSyncRecord, syncBatchSize, syncBodyLimit, syncPageSize,
+  isDataKey, isRevision, isStrengthDataKey, isSyncRecord, syncBatchSize, syncBodyLimit, syncPageSize,
   type SyncOperation, type SyncRecord,
 } from '../../packages/user-sync/src/contract';
 
@@ -24,16 +24,19 @@ export class Workspace {
     private readonly owner: string,
     private readonly newId: () => string,
     private readonly onChange: () => void,
+    private readonly mayImportLegacy = false,
+    private readonly strength = false,
   ) {
-    this.prefix = `forth.sync.v1.${owner}.`;
+    this.prefix = strength ? `forth.sync.strength.v1.${owner}.` : `forth.sync.v1.${owner}.`;
   }
 
   prepareLegacy() {
+    if (!this.mayImportLegacy) return;
     const prepared = this.prefix + 'legacy-prepared';
     if (this.disk.getItem(prepared)) return;
     if (this.disk.getItem(legacyOwnerKey) === null) this.disk.setItem(legacyOwnerKey, this.owner);
     if (this.disk.getItem(legacyOwnerKey) === this.owner) {
-      for (const key of Object.keys(this.disk).filter(isDataKey)) {
+      for (const key of Object.keys(this.disk).filter(key => isDataKey(key) && !isStrengthDataKey(key))) {
         const slot = this.prefix + 'legacy.' + key;
         if (this.disk.getItem(slot) === null) this.disk.setItem(slot, this.newId());
       }
@@ -58,7 +61,7 @@ export class Workspace {
       } else if (slot.startsWith(pendingPrefix)) {
         const { order, operation } = JSON.parse(raw) as Omit<Queued, 'slot'>;
         pending.push({ slot, order, operation });
-      } else if (slot.startsWith(legacyPrefix)) {
+      } else if (slot.startsWith(legacyPrefix) && this.mayImportLegacy && this.disk.getItem(legacyOwnerKey) === this.owner) {
         const key = slot.slice(legacyPrefix.length);
         const value = this.disk.getItem(key);
         if (value !== null) pending.push({
@@ -86,7 +89,7 @@ export class Workspace {
   get hasPending() { return this.pending.length > 0; }
 
   write(key: string, value: string | null) {
-    if (!isDataKey(key)) throw new Error('Unknown user data key');
+    if (!isDataKey(key) || isStrengthDataKey(key) !== this.strength) throw new Error('Unknown user data key');
     this.refresh();
     const base = this.getItem(key);
     if (base === value) return;

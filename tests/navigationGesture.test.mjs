@@ -1,6 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gestureAxis, lensCoverage, lensGeometry, springPosition, tabPosition } from '../src/ui/navigationMotion.ts';
+import { destinationFor, destinationHref, primaryViews } from '../src/navigation/routes.ts';
+import { calendarWorkoutStatus, completionPercent, measuredCompletion } from '../src/training/calendarWorkout.ts';
+
+test('keeps four primary destinations and safely resolves older links', () => {
+  const summary = '/gym/summary?session=00000000-0000-4000-8000-000000000001';
+  assert.equal(destinationHref(destinationFor(...summary.split(/(?=\?)/))), summary);
+  assert.equal(destinationHref(destinationFor('/gym/summary', '?session=invalid')), '/gym/summary');
+  assert.equal(destinationFor('/together').view, 'Together');
+  assert.deepEqual(primaryViews, ['Today', 'Training', 'Calendar', 'Progress']);
+  assert.deepEqual(destinationFor('/profile/'), { view: 'Settings', section: 'account' });
+  assert.deepEqual(destinationFor('/lifestyle'), { view: 'Today', section: 'habits' });
+  assert.equal(destinationHref(destinationFor('/lifestyle', '?date=2024-02-29')), '/calendar?date=2024-02-29');
+  assert.equal(destinationHref(destinationFor('/calendar', '?date=2026-02-29&section=integrations')), '/calendar');
+  assert.equal(destinationHref(destinationFor('/settings', '?section=appearance&next=https://other.example')),
+    '/settings?section=appearance');
+});
+
+test('Calendar uses comparable recorded time for partials and keeps planned, unconfirmed, and skipped distinct', () => {
+  const timed = { sport: 'RUN_OUTDOOR', steps: [{ kind: 'SEGMENT', end: { by: 'TIME' } }], durationRangeS: [1800, 2100] };
+  const activity = { sport: 'RUN_OUTDOOR', moving_s: 1310, elapsed_s: 1350 };
+  const day = '2026-12-26';
+  assert.equal(measuredCompletion(timed, activity), .75);
+  assert.equal(measuredCompletion(timed, { ...activity, moving_s: 400 }), undefined);
+  assert.equal(measuredCompletion(timed, { ...activity, moving_s: 1800, elapsed_s: 1800 }), undefined);
+  assert.equal(measuredCompletion(timed, { ...activity, sport: 'RUN_INDOOR' }), undefined);
+  assert.equal(measuredCompletion({ ...timed, steps: [{ kind: 'SEGMENT', end: { by: 'DISTANCE' } }] }, activity), undefined);
+  assert.equal(calendarWorkoutStatus({ day, planned: true }, '2026-12-25'), 'Planned');
+  assert.equal(calendarWorkoutStatus({ day, planned: true }, '2026-12-27'), 'Unconfirmed');
+  assert.equal(calendarWorkoutStatus({ day, skipped: true }, day), 'Skipped');
+  assert.equal(calendarWorkoutStatus({ day, completionRatio: .75 }, day), 'Partially completed');
+  assert.equal(completionPercent(.999), 99);
+});
 
 test('locks horizontal swipes while leaving vertical and small pointer movements alone', () => {
   assert.equal(gestureAxis(-15, 5), 'horizontal');

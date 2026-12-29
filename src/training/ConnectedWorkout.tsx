@@ -5,7 +5,7 @@ import WorkoutFeedback from './WorkoutFeedback';
 import type { ImportedWorkout } from '../../apps/backend/src/intervals';
 import type { Workout } from '../../packages/engine-core/src/workouts';
 import type { ActivityDetail } from '../../packages/intervals/src/detail';
-import { workoutRequest } from '../account/api';
+import { AccountError, workoutRequest } from '../account/api';
 import type { ActivePlan } from './activePlan';
 
 type MatchReview = {
@@ -35,19 +35,20 @@ export function ImportedActivityData({ activity, history, planned }: { activity:
   </>;
 }
 
-export function ConnectedPlanSession({ session, revisionId, today, changed, blocked }: {
+export function ConnectedPlanSession({ session, revisionId, today, changed, blocked, compact = false, locked = false, provider = true, online }: {
   session: ActivePlan['sessions'][number]; revisionId: string; today: string; changed: () => void;
-  blocked: (day: string) => boolean;
+  blocked: (day: string) => boolean; compact?: boolean; locked?: boolean; provider?: boolean; online: boolean;
 }) {
   const [review, setReview] = useState<MatchReview | null>(null);
   const [activityId, setActivityId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const mutationId = useRef<{ key: string; id: string } | null>(null);
-  const canReview = session.status !== 'skipped' && session.day <= today;
-  const canEdit = session.status !== 'skipped' && session.day >= today && !session.linkedActivityId;
+  const canReview = provider && session.status !== 'skipped' && session.day <= today;
+  const editable = !locked && session.day >= today && !session.linkedActivityId;
+  const canEdit = editable && online;
   useEffect(() => {
-    if (!canReview || !navigator.onLine) return;
+    if (!canReview || !online) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ revision: revisionId, session: session.id });
     void workoutRequest<MatchReview>('intervals/matches?' + params, undefined, controller.signal).then(result => {
@@ -59,13 +60,13 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
       if (!controller.signal.aborted) setError('Workout matches could not be loaded.');
     });
     return () => controller.abort();
-  }, [canReview, revisionId, session.id]);
+  }, [canReview, online, revisionId, session.id]);
   async function run(task: () => Promise<unknown>) {
-    if (pending) return;
+    if (pending || !online) return;
     setPending(true);
     setError('');
     try { await task(); changed(); }
-    catch (problem) { setError(problem instanceof Error ? problem.message : 'The change could not be saved.'); }
+    catch (problem) { setError(problem instanceof AccountError ? problem.message : 'The change could not be saved.'); }
     finally { setPending(false); }
   }
   function saveMatch(assigned: string | null) {
@@ -98,23 +99,27 @@ export function ConnectedPlanSession({ session, revisionId, today, changed, bloc
     {session.workout?.steps.length ? <details className="disclosure">
       <summary>Planned segments</summary><SegmentList steps={session.workout.steps} />
     </details> : null}
-    {canEdit && <details>
-      <summary>Edit approved workout</summary>
+    {editable && !online && <p>Reconnect to change the approved plan.</p>}
+    {canEdit && session.status === 'skipped' && <button type="button" className="account-action" disabled={pending}
+      onClick={() => updateSession(session.day, session.title || session.sport, false)}>Restore workout</button>}
+    {canEdit && session.status !== 'skipped' && <details>
+      <summary>{compact ? 'Move or skip workout' : 'Edit approved workout'}</summary>
       <form className="habit-form" onSubmit={saveWorkout}>
-        <label>Workout title<input name="title" defaultValue={session.title} maxLength={200} required disabled={pending} /></label>
+        {compact ? <input type="hidden" name="title" value={session.title || session.sport} /> :
+          <label>Workout title<input name="title" defaultValue={session.title} maxLength={200} required disabled={pending} /></label>}
         <label>Workout date<input name="day" type="date" min={today} defaultValue={session.day} required disabled={pending} /></label>
         <div className="habit-actions">
-          <button type="submit" className="primary" disabled={pending}>Approve change</button>
-          <button type="button" disabled={pending} onClick={() => {
+          <button type="submit" className="primary" disabled={pending}>{compact ? 'Move workout' : 'Approve change'}</button>
+          {!compact && <button type="button" disabled={pending} onClick={() => {
             if (window.confirm('Cancel this approved workout?')) updateSession(null, null, true);
-          }}>Cancel workout</button>
+          }}>Cancel workout</button>}
           <button type="button" disabled={pending} onClick={() => {
             if (window.confirm('Skip this approved workout?')) updateSession(null, null, true, true);
           }}>Skip workout</button>
         </div>
       </form>
     </details>}
-    {review && (review.current || review.candidates.length > 0) && <details>
+    {online && review && (review.current || review.candidates.length > 0) && <details>
       <summary>{review.ambiguous ? 'Review workout match' : review.current ? 'Matched workout' : 'Match completed workout'}</summary>
       {review.current && <p>{review.current.source === 'manual' ? 'Confirmed match' : 'Automatically matched'}</p>}
       <form className="habit-form" onSubmit={event => { event.preventDefault(); if (activityId) saveMatch(activityId); }}>

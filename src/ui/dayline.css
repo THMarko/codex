@@ -1,0 +1,75 @@
+.dayline {
+  --dayline-blue: #87bdff;
+  width: min(100%, 48rem);
+  min-width: 0;
+  margin-inline: auto;
+  color: #f3f5f8;
+  font: 400 1rem/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.dayline header, .dayline-start, .dayline-item, .dayline footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.dayline header { margin-bottom: 12px; }
+.dayline h2 { font-size: 1.45rem; letter-spacing: -.035em; }
+.dayline h3 { margin: 20px 0 8px; color: #d1d7e0; font-size: 1rem; font-weight: 600; }
+.dayline button {
+  min-width: 44px; min-height: 44px; padding: 6px 12px; border-radius: 13px;
+  font: inherit; font-size: .875rem; color: var(--dayline-blue);
+}
+.dayline button:focus-visible { outline: 2px solid #b7d8ff; outline-offset: 2px; }
+.dayline button:disabled { opacity: .5; }
+.dayline-start, .dayline-item, .dayline-week {
+  border: 1px solid #454b56; border-radius: 18px;
+  background: linear-gradient(145deg, #353b44e8, #191c22ed 48%, #171a20f5);
+  box-shadow: inset 0 1px 0 #ffffff1c, inset 0 -1px 0 #ffffff08, 0 5px 16px #0005;
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.dayline-start, .dayline-item { padding: 12px 14px; min-width: 0; }
+.dayline-start { margin-bottom: 12px; }
+.dayline-start > div, .dayline-item > div { min-width: 0; }
+.dayline small, .dayline strong { display: block; overflow-wrap: anywhere; }
+.dayline small { color: #b9c1cf; font-size: .78rem; }
+.dayline strong { font-size: 1.03rem; font-weight: 600; line-height: 1.3; }
+.dayline-start button, .dayline-item button:not([role="checkbox"]) { background: #2a384a; flex-shrink: 0; }
+.dayline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dayline-list li { position: relative; display: grid; min-width: 0; }
+.dayline-list li:has(time) { grid-template-columns: 3rem minmax(0,1fr); gap: 12px; }
+.dayline-list time { align-self: center; color: #bdc6d4; font-size: .83rem; }
+.dayline-list li:has(time)::before {
+  content: ''; position: absolute; inset: -4px auto -4px 2.8rem; width: 1px; background: #3d4857;
+}
+.dayline-list li:has(time)::after {
+  content: ''; position: absolute; left: calc(2.8rem - 3px); top: calc(50% - 3px);
+  width: 7px; height: 7px; border-radius: 50%; background: #8794a7;
+}
+.dayline-list li[data-next] .dayline-item, .dayline-start {
+  border-color: #527bae; background: linear-gradient(135deg, #2a405a, #1b2634 58%, #18202a);
+  box-shadow: inset 0 1px 0 #c9e4ff35, 0 4px 16px #498aff12;
+}
+.dayline-list li[data-next]::after, .dayline-start button, .dayline-list [data-next] button:not([role="checkbox"]) {
+  background: #a2ceff; color: #101a26;
+}
+.dayline-list [data-done] .dayline-item { background: #17191d; border-color: #34383e; }
+.dayline-list [data-done] strong { color: #b6beca; font-weight: 500; }
+.dayline-item [role="checkbox"] { font-size: 1.65rem; padding: 0; }
+.dayline-week { margin-top: 16px; padding: 14px 16px; }
+.dayline-week h3 { margin: 0 0 4px; }
+.dayline-week p { color: #d3dbe7; }
+.dayline-upcoming { text-align: left; margin-top: 8px; }
+.dayline footer { flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
+.app-shell:has(.dayline) .overview { padding-block: 12px 8px; }
+.app-shell:has(.dayline) .overview h1 { font: 660 clamp(2rem,5vw,3rem)/1.15 system-ui,sans-serif; letter-spacing: -.04em; }
+.app-shell:has(.dayline) .dateline { font-family: system-ui,sans-serif; letter-spacing: .02em; text-transform: none; }
+.app-shell .dashboard.view-today:has(.dayline) { grid-template: auto / minmax(0,1fr); }
+.dashboard:has(.dayline) > .today-tile, .dashboard:has(.dayline) > .today-tools { grid-area: auto; width: min(100%,48rem); margin-inline: auto; }
+.app-shell[data-layout="compact"] .view-training { grid-template-areas: none; }
+.app-shell[data-layout="compact"] .view-training > * { grid-area: auto; }
+@media (forced-colors: active) { .dayline [data-next] .dayline-item { outline: 2px solid Highlight; } }
+
+.today-health:not(:has(.weight-tile, .today-reading)) > h2 { display: none; }
+.today-tile-health:not(:has(.weight-tile, .today-reading, dialog[open])) { display: contents; }
+.today-health:not(:has(.weight-tile, .today-reading)) { display: contents; }
+.today-health-layout:not(:has(.weight-tile, .today-reading)) { display: contents; }
+
+.dayline-schedule summary { min-height: 44px; padding-block: 12px; cursor: pointer; }

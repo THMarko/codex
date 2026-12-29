@@ -14,7 +14,7 @@ export default class MonthSlide extends Component<SlideProps> {
     const grid = this.grid.current;
     if (previous.month === this.props.month || !grid || reducedMotion() || typeof grid.animate !== 'function') return null;
 
-    // Snapshot only the compact month grid before React replaces its days.
+    // Snapshot the calendar date controls before React replaces them.
     const previousGrid = grid.cloneNode(true) as HTMLElement;
     previousGrid.querySelectorAll('button').forEach(button => { button.tabIndex = -1; });
     return { previousGrid, height: grid.offsetHeight, direction: this.props.month > previous.month ? 1 : -1 };

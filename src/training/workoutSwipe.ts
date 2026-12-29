@@ -1,10 +1,8 @@
-import type { PointerEvent, RefObject } from 'react';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { animateElement, easeOut, reducedMotion } from '../ui/motion';
 
 export type WorkoutDirection = 1 | -1;
 type Point = { x: number; y: number };
-type Gesture = { pointer: number; direction: WorkoutDirection; start: Point; active: boolean; offset: number };
 
 export function workoutEdge(x: number, width: number): WorkoutDirection | null {
   const inset = Math.min(34, width * .09);
@@ -21,65 +19,114 @@ export function commitsWorkoutSwipe(start: Point, point: Point, direction: Worko
   return horizontal >= Math.max(54, Math.min(width * .18, 92)) && horizontal > Math.abs(point.y - start.y) * 1.12;
 }
 
-export function useWorkoutSwipe(page: RefObject<HTMLElement | null>, enabled: boolean, canMove: (direction: WorkoutDirection) => boolean,
-  move: (direction: WorkoutDirection, offset: number) => void) {
-  const gesture = useRef<Gesture | null>(null);
-  const resetMotion = useRef<Animation | undefined>(undefined);
+type Gesture = {
+  identifier: number; direction: WorkoutDirection; start: Point; phase: 'wait' | 'drag' | 'scroll';
+  offset: number; scrollTop: number; button: HTMLButtonElement | null;
+};
 
-  function undoPreview() {
-    const element = page.current;
-    if (!element?.style.transform) return;
-    const from = element.style.transform;
-    element.style.removeProperty('transform');
-    resetMotion.current?.cancel();
-    resetMotion.current = animateElement(element, [{ transform: from }, { transform: 'none' }], { duration: 180, easing: easeOut });
-  }
+function findTouch(list: TouchList, identifier: number) {
+  return Array.from(list).find(touch => touch.identifier === identifier);
+}
+const pointOf = (touch: Touch): Point => ({ x: touch.clientX, y: touch.clientY });
 
-  function down(event: PointerEvent<HTMLDialogElement>) {
-    if (!enabled || event.pointerType !== 'touch' || !event.isPrimary || gesture.current
-      || (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [role="slider"]'))) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const direction = workoutEdge(event.clientX - bounds.left, bounds.width);
-    if (!direction) return;
-    resetMotion.current?.cancel();
-    gesture.current = { pointer: event.pointerId, direction, start: { x: event.clientX, y: event.clientY }, active: false, offset: 0 };
-  }
+export function useWorkoutSwipe(dialog: RefObject<HTMLDialogElement | null>, page: RefObject<HTMLElement | null>,
+  enabled: boolean, canMove: (direction: WorkoutDirection) => boolean, move: (direction: WorkoutDirection, offset: number) => void) {
+  const callbacks = useRef({ canMove, move });
+  useLayoutEffect(() => { callbacks.current = { canMove, move }; });
 
-  function drag(event: PointerEvent<HTMLDialogElement>) {
-    const current = gesture.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    if (!current.active) {
-      const next = workoutDrag(current.start, { x: event.clientX, y: event.clientY }, current.direction);
-      if (next === 'cancel') { gesture.current = null; return; }
-      if (next === 'wait') return;
-      current.active = true;
-      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Some browsers have already claimed this touch. */ }
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    const scroll = element?.querySelector<HTMLElement>('.glass-dialog-content');
+    if (!enabled || !element || !scroll) return;
+    let gesture: Gesture | null = null;
+    let resetMotion: Animation | undefined;
+
+    function undoPreview() {
+      const article = page.current;
+      const from = article?.style.transform;
+      if (!article || !from) return;
+      article.style.removeProperty('transform');
+      resetMotion?.cancel();
+      resetMotion = animateElement(article, [{ transform: from }, { transform: 'none' }], { duration: 180, easing: easeOut });
     }
-    const delta = Math.max(0, (event.clientX - current.start.x) * current.direction);
-    const travel = canMove(current.direction) ? Math.min(delta * .63, 130) : Math.min(delta * .14, 16);
-    current.offset = current.direction * travel;
-    if (page.current && !reducedMotion()) page.current.style.transform = 'translate3d(' + current.offset + 'px,0,0)';
-  }
 
-  function finish(event: PointerEvent<HTMLDialogElement>, cancelled = false) {
-    const current = gesture.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    gesture.current = null;
-    if (!cancelled && current.active && commitsWorkoutSwipe(current.start, { x: event.clientX, y: event.clientY },
-      current.direction, event.currentTarget.clientWidth)) {
-      page.current?.style.removeProperty('transform');
-      move(current.direction, reducedMotion() ? 0 : current.offset);
-    } else {
+    function start(event: TouchEvent) {
+      if (event.touches.length !== 1) {
+        gesture = null;
+        undoPreview();
+        return;
+      }
+      if (!element!.open || 'closing' in element!.dataset) return;
+      const touch = event.touches[0];
+      const bounds = element!.getBoundingClientRect();
+      const direction = workoutEdge(touch.clientX - bounds.left, bounds.width);
+      if (!direction || !event.cancelable) return;
+      const control = event.target instanceof Element ? event.target.closest('button, a, input, select, textarea, [role="slider"]') : null;
+      // Graph scrubbing and other controls retain their own touch handling.
+      const button = control instanceof HTMLButtonElement && control.classList.contains('latest-workout-back') ? control : null;
+      if (control && !button) return;
+      // Safari can claim the edge before a pointermove arrives. Cancel this touch at its origin.
+      event.preventDefault();
+      resetMotion?.cancel();
+      gesture = { identifier: touch.identifier, start: pointOf(touch), direction, phase: 'wait', offset: 0,
+        scrollTop: scroll!.scrollTop, button };
+    }
+
+    function drag(event: TouchEvent) {
+      const current = gesture;
+      const touch = current && findTouch(event.touches, current.identifier);
+      if (!current || !touch) return;
+      if (event.cancelable) event.preventDefault();
+      const point = pointOf(touch);
+      if (current.phase === 'wait') {
+        const next = workoutDrag(current.start, point, current.direction);
+        if (next === 'wait') return;
+        current.phase = next === 'drag' ? 'drag' : 'scroll';
+      }
+      if (current.phase === 'scroll') {
+        scroll!.scrollTop = current.scrollTop + current.start.y - point.y;
+        return;
+      }
+      const delta = Math.max(0, (point.x - current.start.x) * current.direction);
+      const travel = callbacks.current.canMove(current.direction) ? Math.min(delta * .63, 130) : Math.min(delta * .14, 16);
+      current.offset = current.direction * travel;
+      if (page.current && !reducedMotion()) page.current.style.transform = 'translate3d(' + current.offset + 'px,0,0)';
+    }
+
+    function end(event: TouchEvent) {
+      const current = gesture;
+      const touch = current && findTouch(event.changedTouches, current.identifier);
+      if (!current || !touch) return;
+      gesture = null;
+      if (event.cancelable) event.preventDefault();
+      const point = pointOf(touch);
+      if (current.phase === 'drag' && commitsWorkoutSwipe(current.start, point, current.direction, element!.clientWidth)) {
+        page.current?.style.removeProperty('transform');
+        callbacks.current.move(current.direction, reducedMotion() ? 0 : current.offset);
+      } else {
+        undoPreview();
+        // A touch captured over the visible Back button must still support a normal tap.
+        if (current.button && current.phase === 'wait' && Math.hypot(point.x - current.start.x, point.y - current.start.y) < 9
+          && current.button.contains(document.elementFromPoint(point.x, point.y))) current.button.click();
+      }
+    }
+
+    function cancel() {
+      gesture = null;
       undoPreview();
     }
-  }
 
-  return {
-    onPointerDownCapture: down, onPointerMoveCapture: drag, onPointerUpCapture: finish,
-    onPointerCancelCapture: (event: PointerEvent<HTMLDialogElement>) => finish(event, true),
-    onLostPointerCapture: (event: PointerEvent<HTMLDialogElement>) => {
-      // Taking explicit capture from a touched child first releases that child's implicit capture.
-      if (event.target === event.currentTarget) finish(event, true);
-    },
-  };
+    element.addEventListener('touchstart', start, { capture: true, passive: false });
+    element.addEventListener('touchmove', drag, { capture: true, passive: false });
+    element.addEventListener('touchend', end, { capture: true, passive: false });
+    element.addEventListener('touchcancel', cancel, true);
+    return () => {
+      element.removeEventListener('touchstart', start, true);
+      element.removeEventListener('touchmove', drag, true);
+      element.removeEventListener('touchend', end, true);
+      element.removeEventListener('touchcancel', cancel, true);
+      resetMotion?.cancel();
+      page.current?.style.removeProperty('transform');
+    };
+  }, [dialog, page, enabled]);
 }
