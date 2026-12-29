@@ -223,14 +223,27 @@ h1 { margin-top: 7px; font-size: clamp(46px, 5.4vw, 76px); line-height: 1.08; fo
 }
 .dashboard.view-lifestyle { grid-template-areas: "habits supplements" "habit-history habit-history"; align-items: start; }
 .supplements { grid-area: supplements; }
+.settings-page > .supplements { grid-area: auto; min-width: 0; }
 .supplements .tile-heading { flex-wrap: wrap; }
 .supplement-row + .supplement-row { border-top: 1px solid var(--line); }
-.supplement-reminder { padding: 0 0 10px 32px; }
-.supplement-reminder summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
-.supplement-reminder .habit-form { margin-top: 8px; padding-top: 8px; }
-.supplement-reminder .habit-form label { display: block; }
-.supplement-reminder .habit-form input { width: 100%; height: auto; margin-top: 6px; }
-.supplement-reminder .habit-actions { flex-wrap: wrap; }
+.supplement-row-heading { display: flex; align-items: center; gap: 8px; min-height: 46px; }
+.supplement-row-heading > label { flex: 1; min-width: 0; }
+.supplement-name { display: block; min-width: 0; overflow-wrap: anywhere; }
+.supplement-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border-radius: 10px;
+}
+.supplement-icon svg { width: 20px; height: 20px; }
+.supplement-edit { margin-inline-start: auto; color: var(--action-blue); }
+.supplement-edit[aria-expanded="true"] { background: var(--surface-secondary); }
+.supplement-editor { margin-top: 0; padding-block: 12px; gap: 10px; }
+.habit-list .supplement-editor label { display: grid; gap: 4px; min-width: 0; cursor: default; }
+.habit-list .supplement-editor label + label { border-top: 0; }
+.supplement-editor input { margin-top: 0; min-width: 0; }
+.supplement-time { display: flex; align-items: end; gap: 8px; }
+.supplement-time label { flex: 1; }
+.supplement-time button { min-height: 44px; color: var(--action-blue); }
+.supplement-editor .habit-actions { align-items: center; flex-wrap: wrap; }
+.supplement-delete { margin-inline-end: auto; color: #ff7370; }
 .supplement-due, .habit-list .supplement-due { color: #f4cf91; font-size: 14px; }
 .habit-tile .supplement-due:empty { position: absolute; }
 .card {

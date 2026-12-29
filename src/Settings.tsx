@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode } from 'react';
 import type { AccountArea } from './account/AccountGate';
+import Supplements from './Supplements';
 import { TrainingPreferencesForm } from './account/TrainingPreferences';
 import { destinationHref, type Destination } from './navigation/routes';
 import { TodayLayoutEditor } from './ui/TodayDashboard';
@@ -8,13 +9,15 @@ import { GymModeSettingsForm } from './training/programs/GymModeSettings';
 
 type Action = { label: string; terms: string; destination: Destination; content?: ReactNode };
 
-export default function Settings({ compact, account, navigate, query, setQuery, section }: {
+export default function Settings({ compact, account, navigate, query, setQuery, section, today, timeZone }: {
   compact: boolean;
   account: AccountArea;
   navigate: (destination: Destination) => void;
   query: string;
   setQuery: (value: string) => void;
   section?: string;
+  today: string;
+  timeZone?: string;
 }) {
   const local = (label: string, section: string, terms: string, content: ReactNode): Action =>
     ({ label, terms, destination: { view: 'Settings', section }, content });
@@ -29,7 +32,6 @@ export default function Settings({ compact, account, navigate, query, setQuery, 
     local('Training preferences', 'training', 'sport setup equipment focus experience engine manual assisted adaptive preset',
       account.trainingPreferences !== undefined ? <TrainingPreferencesForm account={account}
         key={JSON.stringify(account.trainingPreferences)} /> : <p>Training preferences are unavailable.</p>),
-    { label: 'Sport goals', terms: 'target progress plan training', destination: { view: 'Training', section: 'training-goals' } },
     { label: 'Together & privacy', terms: 'friends group invitations share membership leave', destination: { view: 'Together' } },
   ];
   const active = actions.find(action => action.destination.view === 'Settings' && action.destination.section === section);
@@ -61,5 +63,6 @@ export default function Settings({ compact, account, navigate, query, setQuery, 
           onClick={event => select(event, action.destination)}>{action.label}</a></li>)
       }</ul> : <p className="empty" role="status">No settings match “{query.trim()}”.</p>}
     </section>}
+    {section === 'account' && <Supplements day={today} today={today} timeZone={timeZone} manage profile />}
   </div>;
 }

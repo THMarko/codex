@@ -82,6 +82,16 @@
   max-inline-size: 52rem;
 }
 .app-shell .view-training > *, .app-shell .view-progress[data-section] > * { grid-area: auto; min-inline-size: 0; }
+.training-together-tile {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  inline-size: min(100%, max(9rem, calc((100% - var(--control-gap)) / 2))); min-block-size: 64px;
+  padding: 12px 16px; border-color: var(--line); border-radius: 16px;
+  background: var(--surface); color: var(--action-blue); font-weight: 600; text-decoration: none;
+}
+.training-together-tile::after {
+  content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.training-together-tile:is(:hover, :focus-visible) { background: var(--surface-secondary); }
 .workspace-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--control-gap); }
 .workspace-links a {
   display: flex; align-items: center; min-block-size: var(--control-target);

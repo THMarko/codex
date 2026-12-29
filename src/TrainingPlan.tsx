@@ -47,12 +47,12 @@ function createDraft(inputs: ReturnType<typeof readPlanInputs>) {
   };
 }
 
-export default function TrainingPlan({ onApproved, cloudAuthenticated, activePlan, activePlanError, completedPlans, today, onOpenCalendar, readOnly = false }: {
+export default function TrainingPlan({ onApproved, cloudAuthenticated, activePlan, activePlanError, readOnly = false }: {
   onApproved: () => void; cloudAuthenticated: boolean;
-  activePlan: ActivePlan | null; activePlanError: string; completedPlans: ReadonlySet<string>; today: string; onOpenCalendar: (day: string) => void; readOnly?: boolean;
+  activePlan: ActivePlan | null; activePlanError: string; readOnly?: boolean;
 }) {
   return cloudAuthenticated ? <CloudTrainingPlan onApproved={onApproved}
-    published={activePlan} readError={activePlanError} completedPlans={completedPlans} today={today} onOpenCalendar={onOpenCalendar} readOnly={readOnly} />
+    published={activePlan} readError={activePlanError} readOnly={readOnly} />
     : readOnly ? null : <LocalTrainingPlan onApproved={onApproved} />;
 }
 
@@ -96,7 +96,7 @@ function LocalTrainingPlan({ onApproved }: { onApproved: () => void }) {
       if (!saved) return;
       onApproved();
       setPageMessage(reviewed.plan.workouts.length + (reviewed.plan.workouts.length === 1
-        ? ' workout added to Calendar.' : ' workouts added to Calendar.'));
+        ? ' workout scheduled.' : ' workouts scheduled.'));
       void closeGlassDialog(dialog.current);
     } catch { setDialogMessage('Could not save the plan. Try approving it again.'); }
     finally {

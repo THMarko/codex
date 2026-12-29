@@ -7,7 +7,6 @@ import { readPersonalEvents } from '../PersonalEvents';
 import { readTrainingProfile } from '../planningProfile';
 import { readGoals } from '../trainingGoalsData';
 import { readEntries } from '../trainingJournal';
-import { cloudEntryId } from './sessionHistory';
 import { planSportLabels as sports, type ActivePlan } from './activePlan';
 import { userStorageChanged } from '../sync/storage';
 import { request } from '../account/api';
@@ -61,8 +60,8 @@ export function SegmentList({ steps }: { steps: readonly Step[] }) {
       : step.end.by === 'TIME' ? `${step.end.seconds / 60} min` : 'Open duration'}</>}</li>)}</ul>;
 }
 
-export default function CloudTrainingPlan({ onApproved, published, readError, completedPlans, today, onOpenCalendar, readOnly = false }: {
-  onApproved: () => void; published: ActivePlan | null; readError: string; completedPlans: ReadonlySet<string>; today: string; onOpenCalendar: (day: string) => void; readOnly?: boolean;
+export default function CloudTrainingPlan({ onApproved, published, readError, readOnly = false }: {
+  onApproved: () => void; published: ActivePlan | null; readError: string; readOnly?: boolean;
 }) {
   const [preview, setPreview] = useState<{ plan: Preview; inputs: PlanRequest; revisionId: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,7 +129,6 @@ export default function CloudTrainingPlan({ onApproved, published, readError, co
 
   const activeSports = [...new Set(context?.goals.map(goal => goal.sport))];
   const sessions = published?.sessions.filter(item => item.status !== 'skipped') ?? [];
-  const next = sessions.find(item => item.day >= today && !item.linkedActivityId && !completedPlans.has(cloudEntryId(item.id)));
   const durations = sessions.flatMap(item => item.workout?.durationRangeS ? [item.workout.durationRangeS] : []);
   const plannedMinutes = durations.length === sessions.length && durations.length
     ? [0, 1].map(index => Math.round(durations.reduce((sum, duration) => sum + duration[index], 0) / 60)) : null;
@@ -142,8 +140,6 @@ export default function CloudTrainingPlan({ onApproved, published, readError, co
     {published?.revisionId && (sessions.length > 0 ? <>
       <p>{sessions.length} {sessions.length === 1 ? 'workout' : 'workouts'} in the approved plan
         {plannedMinutes && <> · {plannedMinutes[0] === plannedMinutes[1] ? plannedMinutes[0] : plannedMinutes.join('–')} min planned</>}</p>
-      <button type="button" className="feature-shortcut"
-        onClick={() => onOpenCalendar((next ?? sessions[sessions.length - 1]).day)}>Open plan in Calendar</button>
     </> : <p>No scheduled workouts in the approved plan.</p>)}
     {readOnly && published && !published.revisionId && <p>No approved training plan yet.</p>}
     {!readOnly && published && !published.revisionId && context && (activeSports.length ? <details className="disclosure">

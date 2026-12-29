@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { GlassCheck } from './ui/Glass';
 import { completionFeedback } from './ui/motion';
 import { userStorage, userStorageChanged } from './sync/storage';
@@ -48,19 +48,20 @@ export function setSupplementTaken(day: string, id: string, taken: boolean) {
   else userStorage.removeItem(key);
 }
 
-export default function Supplements({ day, today, manage = false, calendar = false, timeZone }: {
-  day: string; today: string; manage?: boolean; calendar?: boolean; timeZone?: string;
+export default function Supplements({ day, today, manage = false, calendar = false, profile = false, timeZone }: {
+  day: string; today: string; manage?: boolean; calendar?: boolean; profile?: boolean; timeZone?: string;
 }) {
   const [items, setItems] = useState<Product[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const sectionId = useId();
   const [localTime, setLocalTime] = useState('');
   const canManage = manage && !calendar && day === today;
 
   function refresh() {
     try {
-      setItems(readSupplements(day, calendar));
+      setItems(readSupplements(day, calendar).filter(item => !profile || !item.stored?.archivedOn));
       setError('');
     } catch { setError('Could not read supplements.'); }
   }
@@ -69,7 +70,7 @@ export default function Supplements({ day, today, manage = false, calendar = fal
     refresh();
     window.addEventListener(userStorageChanged, refresh);
     return () => window.removeEventListener(userStorageChanged, refresh);
-  }, [calendar, day]);
+  }, [calendar, day, profile]);
 
   useEffect(() => {
     if (day !== today) return;
@@ -111,23 +112,6 @@ export default function Supplements({ day, today, manage = false, calendar = fal
     }
   }
 
-  function saveReminder(event: FormEvent<HTMLFormElement>, item: Product) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const turnOff = submitter instanceof HTMLButtonElement && submitter.value === 'off';
-    const time = turnOff ? '' : String(fields.get('time') ?? '');
-    if (!turnOff && !timeFormat.test(time)) {
-      setNotice('');
-      setError('Choose a reminder time.');
-      return;
-    }
-    update(item, product => {
-      const previous = product.timing ?? [{ effectiveOn: product.createdOn ?? '0001-01-01', time: product.reminder }];
-      return { ...product, reminder: time, timing: [...previous.filter(entry => entry.effectiveOn !== today), { effectiveOn: today, time }] };
-    }, turnOff ? 'Reminder turned off.' : 'Reminder saved.');
-  }
-
   function fieldsFor(form: HTMLFormElement) {
     const fields = new FormData(form);
     const clean = (key: string) => String(fields.get(key) ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
@@ -150,7 +134,18 @@ export default function Supplements({ day, today, manage = false, calendar = fal
     event.preventDefault();
     try {
       const { name, dosage } = fieldsFor(event.currentTarget);
-      if (validName(name, item.key) && update(item, product => ({ ...product, name, dosage }), 'Supplement updated.')) setEditing(null);
+      const time = String(new FormData(event.currentTarget).get('time') ?? '');
+      if (time && !timeFormat.test(time)) {
+        setError('Choose a valid reminder time.');
+        return;
+      }
+      if (!validName(name, item.key)) return;
+      if (update(item, product => {
+        const updated = { ...product, name, dosage };
+        if (time === item.reminder) return updated;
+        const history = product.timing ?? [{ effectiveOn: product.createdOn ?? '0001-01-01', time: product.reminder }];
+        return { ...updated, reminder: time, timing: [...history.filter(entry => entry.effectiveOn !== today), { effectiveOn: today, time }] };
+      }, 'Supplement updated.')) setEditing(null);
     } catch { setError('Could not save this supplement.'); }
   }
 
@@ -179,46 +174,59 @@ export default function Supplements({ day, today, manage = false, calendar = fal
 
   if (calendar && !items.length && !error) return null;
   const Heading = calendar ? 'h3' : 'h2';
-  return <section className={calendar ? 'supplements embedded' : 'card supplements'} aria-labelledby="supplements-title">
-    <div className="tile-heading"><Heading id="supplements-title">Vitamins &amp; supplements</Heading>
-      {items.length > 0 && day <= today && !error && <span className="date-range">{items.filter(item => item.taken).length} / {items.length} taken</span>}
+  return <section className={calendar ? 'supplements embedded' : 'card supplements'} aria-labelledby={sectionId}>
+    <div className="tile-heading"><Heading id={sectionId}>Vitamins &amp; supplements</Heading>
+      {!profile && items.length > 0 && day <= today && !error && <span className="date-range">{items.filter(item => item.taken).length} / {items.length} taken</span>}
     </div>
     {day > today ? <p className="empty">Record intake on or after this date.</p>
       : !items.length && !error && <p className="empty">No supplements scheduled.</p>}
     <div className="habit-list">{items.map(item => {
       const due = day === today && !item.taken && item.reminder && localTime >= item.reminder;
-      return <div className="supplement-row" key={item.key} data-complete={item.taken}>
-        <label>
-          <GlassCheck aria-label={item.name} checked={item.taken} disabled={day > today} onChange={event => mark(item.key, event.target.checked)} />
-          <span>{item.name}{item.stored?.dosage && <small>{item.stored.dosage}</small>}{item.reminder && !item.taken &&
-            <small className={due ? 'supplement-due' : undefined}>{due ? 'Due since ' : 'Reminder at '}{item.reminder}</small>}</span>
-        </label>
-        {canManage && !item.stored?.archivedOn && (editing === item.key ?
-          <form className="habit-form" key={item.raw} onSubmit={event => edit(event, item)}>
-            <label>Name<input name="name" required maxLength={150} defaultValue={item.name} /></label>
-            <label>Dose (optional)<input name="dose" maxLength={100} defaultValue={item.stored?.dosage} /></label>
-            <div className="habit-actions"><button className="primary" type="submit">Save supplement</button>
-              <button type="button" onClick={() => setEditing(null)}>Cancel</button></div>
-          </form> : <button type="button" className="goal-add" aria-label={'Edit ' + item.name}
-            onClick={() => setEditing(item.key)}>Edit</button>)}
-        {canManage && !item.stored?.archivedOn && <details className="supplement-reminder">
-          <summary>{item.reminder ? 'Edit reminder' : 'Set reminder'}</summary>
-          <form key={item.reminder} className="habit-form" onSubmit={event => saveReminder(event, item)}>
-            <p>Reminders appear on Today at the selected time.</p>
-            <label>Daily reminder time
-              <input type="time" step={60} name="time" defaultValue={item.reminder} aria-label={'Daily reminder time for ' + item.name} />
-            </label>
-            <div className="habit-actions">
-              {item.reminder && <button type="submit" name="action" value="off">Turn off</button>}
-              <button type="submit" className="primary">Save reminder</button>
-              <button type="button" onClick={() => {
-                if (window.confirm('Archive “' + item.name + '”? Earlier check-ins will stay in your calendar.')) {
-                  update(item, product => ({ ...product, archivedOn: today }), 'Supplement archived.');
-                }
-              }}>Archive supplement</button>
+      const selected = editing?.key === item.key ? editing : null;
+      const formId = sectionId + '-edit-' + item.key;
+      const description = <span className="supplement-name">{item.name}
+        {item.stored?.dosage && <small>{item.stored.dosage}</small>}
+        {item.reminder && (profile || !item.taken) &&
+          <small className={!profile && due ? 'supplement-due' : undefined}>{!profile && due ? 'Due since ' : 'Reminder at '}{item.reminder}</small>}
+      </span>;
+      return <div className="supplement-row" key={item.key} data-complete={!profile && item.taken}>
+        <div className="supplement-row-heading">
+          {profile ? description : <label>
+            <GlassCheck aria-label={item.name} checked={item.taken} disabled={day > today} onChange={event => mark(item.key, event.target.checked)} />
+            {description}
+          </label>}
+          {canManage && !item.stored?.archivedOn && <button type="button" className="supplement-icon supplement-edit"
+            aria-label={'Edit ' + item.name} aria-expanded={!!selected} aria-controls={selected ? formId : undefined}
+            onClick={() => setEditing(selected ? null : item)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m14.5 5.5 4 4M4 20l4.8-.9L20 7.9a1.7 1.7 0 0 0 0-2.4L18.5 4a1.7 1.7 0 0 0-2.4 0L4.9 15.2 4 20Z" />
+            </svg>
+          </button>}
+        </div>
+        {canManage && !item.stored?.archivedOn && selected &&
+          <form className="habit-form supplement-editor" id={formId} onSubmit={event => edit(event, selected)}>
+            <label>Name<input name="name" required maxLength={150} defaultValue={selected.name} /></label>
+            <div className="supplement-time">
+              <label>Daily reminder time (optional)<input type="time" step={60} name="time" defaultValue={selected.reminder} /></label>
+              {selected.reminder && <button type="button" onClick={event => {
+                const input = event.currentTarget.form?.elements.namedItem('time');
+                if (input instanceof HTMLInputElement) input.value = '';
+              }}>Clear time</button>}
             </div>
-          </form>
-        </details>}
+            <label>Dose (optional)<input name="dose" maxLength={100} defaultValue={selected.stored?.dosage} /></label>
+            <div className="habit-actions">
+              <button type="button" className="supplement-icon supplement-delete" aria-label={'Delete ' + item.name} onClick={() => {
+                if (window.confirm('Remove “' + selected.name + '” from your supplements? Earlier check-ins will stay in your calendar.') &&
+                  update(selected, product => ({ ...product, archivedOn: today }), 'Supplement removed.')) setEditing(null);
+              }}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
+                </svg>
+              </button>
+              <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="primary" type="submit">Save supplement</button>
+            </div>
+          </form>}
       </div>;
     })}</div>
     {canManage && <form className="habit-form" onSubmit={add}>

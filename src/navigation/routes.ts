@@ -11,7 +11,7 @@ const paths: Record<View, string> = {
 const sections: Partial<Record<View, readonly string[]>> = {
   'Workout setup': ['gym', 'focus', 'muscles', 'mode'],
   Today: ['habits', 'supplements'],
-  Training: ['strength', 'endurance', 'library', 'gym-profiles', 'training-profile', 'training-goals'],
+  Training: ['strength', 'endurance', 'library', 'gym-profiles', 'training-profile'],
   Progress: ['strength', 'habit-consistency', 'workout-history', 'weight'],
   Settings: ['appearance', 'training', 'gym', 'rest-timer', 'notifications', 'integrations', 'together-privacy', 'account'],
 };

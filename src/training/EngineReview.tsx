@@ -61,7 +61,7 @@ export default function EngineReview({ revision, changed, online, strengthRevisi
         <strong>{p.title} · {p.day}</strong>
         <p>{p.reason}</p>
         <p>{p.target ? 'Moving to ' + p.target + ' keeps the same workout on an available day.'
-          : 'No nearby available day passed the scheduling checks. Review the Calendar.'}</p>
+          : 'No nearby available day passed the scheduling checks.'}</p>
         <small>Based on current commitments. {review.wellnessDays} recent days have wellness observations.</small>
         {!readOnly && <div className="habit-actions">
           <button type="button" disabled={busy || !online} onClick={()=>setHidden(current=>[...current,p.revisionId+p.sessionId])}>Keep plan</button>

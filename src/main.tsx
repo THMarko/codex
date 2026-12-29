@@ -15,7 +15,6 @@ import MonthCalendar from './MonthCalendar';
 import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './PersonalEvents';
 import WorkoutCommitments, { workoutCommitments } from './WorkoutCommitments';
 import { addLocalDays, dancePrefix, dateKey, dateKeyInTimeZone, hasScheduledDance, readDancePlan, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
-import TrainingGoals from './TrainingGoals';
 import EngineReview from './training/EngineReview';
 import TrainingProfile from './TrainingProfile';
 import TrainingPlan from './TrainingPlan';
@@ -94,8 +93,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const progressHome = view === 'Progress' && !section;
   const strength = view === 'Training' && section === 'strength';
   const endurance = view === 'Training' && section === 'endurance';
-  function shortcut(label: string, destination: Destination) {
-    return <a className="feature-shortcut" href={destinationHref(destination)} onClick={event => {
+  function shortcut(label: string, destination: Destination, className = 'feature-shortcut') {
+    return <a className={className} href={destinationHref(destination)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       routes.navigate(destination);
@@ -602,10 +601,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         <li>{shortcut('Strength', { view: 'Training', section: 'strength' })}</li>
         <li>{shortcut('Endurance', { view: 'Training', section: 'endurance' })}</li>
         <li>{shortcut('Exercise library', { view: 'Training', section: 'library' })}</li>
-        <li>{shortcut('Sport goals', { view: 'Training', section: 'training-goals' })}</li>
-        <li>{shortcut('Calendar', { view: 'Calendar', day: today })}</li>
-        <li>{shortcut('Together', { view: 'Together' })}</li>
       </ul></nav>}
+      {trainingHome && shortcut('Together', { view: 'Together' }, 'card training-together-tile')}
       {isToday && !section && session.onboarding && session.userId && <FirstRun key={session.userId} owner={session.userId} />}
       {view === 'Calendar' && <MonthCalendar day={day} today={today} entries={visibleEntries} dancePlan={dancePlan} personalEvents={personalEvents.events}
         onChoose={choose} onOpenDay={openDay} />}
@@ -651,7 +648,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         <li>{shortcut('Workout history', { view: 'Progress', day, section: 'workout-history' })}</li>
         <li>{shortcut('Habit consistency', { view: 'Progress', day, section: 'habit-consistency' })}</li>
         <li>{shortcut('Weight history', { view: 'Progress', day, section: 'weight' })}</li>
-        <li>{shortcut('Sport goals', { view: 'Training', section: 'training-goals' })}</li>
       </ul></nav>}
       {view === 'Progress' && section === 'strength' && <StrengthProgress today={today} timeZone={session.timeZone}
         workouts={gymWorkout.history.filter(item => !duplicate.some(entry => entry.id === gymHistoryId(item.draft.id))).map(item => item.draft)}
@@ -683,8 +679,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
           return item && <RecordedWorkoutDetails session={item} workout={gymWorkout} owner={session.userId} />;
         }} />}
       {endurance && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
-        activePlan={activePlan.plan} activePlanError={activePlan.error} completedPlans={recordedPlans} today={today}
-        cloudAuthenticated={session.authenticated} onOpenCalendar={showCalendar} readOnly={compact} />}
+        activePlan={activePlan.plan} activePlanError={activePlan.error}
+        cloudAuthenticated={session.authenticated} readOnly={compact} />}
       {(strength || endurance) && <nav className="card" aria-label="Training setup"><ul className="workspace-links">
         <li>{shortcut('Training setup', { view: 'Training', section: 'training-profile' })}</li>
         {strength && <li>{shortcut('Gym profiles', { view: 'Training', section: 'gym-profiles' })}</li>}
@@ -699,17 +695,12 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         startWorkout={gymWorkout.ready && !gymWorkout.active.length ? () => startStrengthSetup() : undefined} />}
       {view === 'Training' && section === 'library' && <ExerciseLibrary owner={session.userId ?? 'local'} recent={gymWorkout.history.map(item => item.draft)}
         selected={routes.destination.exercise} navigate={routes.navigate} />}
-      {view === 'Training' && section === 'training-goals' && <TrainingGoals counts={entries.reduce<Record<string, number>>((counts, entry) => {
-        if (entry.day >= dateKey(addLocalDays(new Date(today + 'T12:00:00'), -27)) && entry.day <= today
-          && workoutStatus(entry) === 'Completed') counts[entry.sport] = (counts[entry.sport] ?? 0) + 1;
-        return counts;
-      }, {})} />}
       {(endurance || strength) && session.authenticated && <EngineReview online={account.online} revision={activePlan.plan?.revisionId}
         strengthRevision={gymWorkout.lastFinished?.draft.id + '/' + (gymWorkout.lastFinished?.draft.gymFinish ?? '')}
         changed={activePlan.refresh} readOnly={endurance && compact} />}
       {view === 'Training' && section === 'training-profile' && <TrainingProfile readOnly={compact} />}
       {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate}
-        section={section} query={settingsQuery} setQuery={setSettingsQuery} />}
+        section={section} query={settingsQuery} setQuery={setSettingsQuery} today={today} timeZone={session.timeZone} />}
       {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId} />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
         <div className="tile-heading">
