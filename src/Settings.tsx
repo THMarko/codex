@@ -9,8 +9,7 @@ import { GymModeSettingsForm } from './training/programs/GymModeSettings';
 
 type Action = { label: string; terms: string; destination: Destination; content?: ReactNode };
 
-export default function Settings({ compact, account, navigate, query, setQuery, section, today, timeZone }: {
-  compact: boolean;
+export default function Settings({ account, navigate, query, setQuery, section, today, timeZone }: {
   account: AccountArea;
   navigate: (destination: Destination) => void;
   query: string;
@@ -22,9 +21,9 @@ export default function Settings({ compact, account, navigate, query, setQuery, 
   const local = (label: string, section: string, terms: string, content: ReactNode): Action =>
     ({ label, terms, destination: { view: 'Settings', section }, content });
   const actions: Action[] = [
-    ...(compact ? [local('Appearance & layout', 'appearance', 'today tiles order visibility dashboard theme customize', <TodayLayoutEditor />)] : []),
+    local('Appearance & layout', 'appearance', 'today tiles order visibility dashboard customize', <TodayLayoutEditor />),
     local('Gym profiles', 'gym', 'equipment inventory home jungle switch select', <GymProfiles />),
-    local('Rest timer', 'rest-timer', 'seconds interval pause countdown auto sound haptics wake gym mode', <GymModeSettingsForm />),
+    local('Rest timer', 'rest-timer', 'seconds interval pre workout check in smart rest estimates gym mode', <GymModeSettingsForm />),
     { label: 'Daily checklist & supplements', terms: 'vitamins reminders notifications dose time alerts taken habits',
       destination: { view: 'Today', section: 'supplements' } },
     local('Sync & integrations', 'integrations', 'intervals icu provider export import wearable offline refresh status', account.integrations),

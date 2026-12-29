@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
-import { hasScheduledDance, sports, weekdays, type DancePlan, type TrainingEntry } from './journal';
+import { folkDance, hasScheduledDance, sports, weekdays, type DancePlan, type TrainingEntry } from './journal';
 import { calendarWorkoutStatus, completionPercent } from './training/calendarWorkout';
 import type { PersonalEvent } from './PersonalEvents';
 import MonthSlide from './ui/MonthSlide';
@@ -155,8 +155,7 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
     const dance = hasScheduledDance(key, today, weekday, dancePlan);
     const description = [fullDate.format(date)];
     const items = entriesByDate.get(key) ?? [];
-    const dayEntries = dance && !items.some(entry => entry.sport === 'Folk dance') ? [...items, { id: 'dance/' + key, day: key, sport: 'Folk dance', planned: true }] : items;
-    const segments = dayEntries.map(entry => {
+    const segments = items.filter(entry => entry.sport !== folkDance).map(entry => {
       const sport = sports.includes(entry.sport) ? entry.sport : 'Other';
       visibleSports.add(sport);
       const status = calendarWorkoutStatus(entry, today);
@@ -166,6 +165,11 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
       return <span key={entry.id} className="event-segment" data-sport={sport} data-workout-state={statusStyle[status]}
         style={measured ? { '--event-completion': measured } as CSSProperties : undefined} />;
     });
+    if (dance || items.some(entry => entry.sport === folkDance && !entry.skipped)) {
+      visibleSports.add(folkDance);
+      description.push(folkDance + ' calendar event');
+      segments.push(<span key="folk-dance" className="event-segment" data-sport={folkDance} />);
+    }
     const personalCount = personalCounts.get(key);
     if (personalCount) {
       showsPersonal = true;

@@ -14,10 +14,9 @@ import Together from './Together';
 import MonthCalendar from './MonthCalendar';
 import PersonalEvents, { readPersonalEvents, usePersonalEvents } from './PersonalEvents';
 import WorkoutCommitments, { workoutCommitments } from './WorkoutCommitments';
-import { addLocalDays, dancePrefix, dateKey, dateKeyInTimeZone, hasScheduledDance, readDancePlan, sports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
+import { addLocalDays, dancePrefix, dateKey, dateKeyInTimeZone, folkDance, hasScheduledDance, readDancePlan, workoutSports, weekdays, workoutStatus, type DancePlan, type TrainingEntry } from './journal';
 import EngineReview from './training/EngineReview';
 import TrainingProfile from './TrainingProfile';
-import TrainingPlan from './TrainingPlan';
 import WorkoutLogForm from './training/WorkoutLogForm';
 import LatestWorkout from './training/LatestWorkoutTile';
 import { completedWorkoutHistory, enteredWorkoutStart, workoutClock } from './training/latestWorkout';
@@ -92,7 +91,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const trainingHome = view === 'Training' && !section;
   const progressHome = view === 'Progress' && !section;
   const strength = view === 'Training' && section === 'strength';
-  const endurance = view === 'Training' && section === 'endurance';
   function shortcut(label: string, destination: Destination, className = 'feature-shortcut') {
     return <a className={className} href={destinationHref(destination)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -116,10 +114,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const activePlan = useActivePlan(session.userId);
   const imported = useIntervalsHistory(session.userId, today);
   const olderImports = useOlderWorkoutHistory(session.userId, today);
-  const [sport, setSport] = useState(sports[0]);
+  const [sport, setSport] = useState(workoutSports[0]);
   const [message, setMessage] = useState('');
-  const [logError, setLogError] = useState('');
-  const logDialog = useRef<HTMLDialogElement>(null);
   const openWeight = useRef<((origin: HTMLElement) => void) | null>(null);
   const [dancePlan, setDancePlan] = useState<DancePlan>({ defaults: [], dates: new Map() });
   const [scheduleError, setScheduleError] = useState('');
@@ -131,21 +127,22 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const [moving, setMoving] = useState<TrainingEntry | null>(null);
   const [newDay, setNewDay] = useState('');
   const [moveError, setMoveError] = useState('');
-  const scheduleDialog = useRef<HTMLDialogElement>(null);
-  const [scheduling, setScheduling] = useState<{ day: string; sport: string; startTime: string } | null>(null);
-  const [scheduleWorkoutError, setScheduleWorkoutError] = useState('');
   const editDialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState<TrainingEntry | null>(null);
   const [editError, setEditError] = useState('');
   const detailsDialog = useRef<HTMLDialogElement>(null);
   const detailsId = routes.destination.workout;
-  const { entries, gym: gymEntries, duplicate, completedPlans: recordedPlans } = useMemo(() =>
+  const { entries: calendarEntries, gym: recordedGym, duplicate, completedPlans: recordedPlans } = useMemo(() =>
     projectWorkouts(journalEntries, imported.workouts, activePlan.plan, gymWorkout.history.map(item => item.draft)),
     [journalEntries, imported.workouts, activePlan.plan, gymWorkout.history]);
-  const activeSession = gymWorkout.active[0];
+  const entries = useMemo(() => calendarEntries.filter(entry => entry.sport !== folkDance), [calendarEntries]);
+  const gymEntries = recordedGym.filter(entry => entry.sport !== folkDance);
+  const activeDraft = gymWorkout.active[0];
+  const activeDance = activeDraft && plannedSource(activeDraft.draft)?.sport === folkDance ? activeDraft : undefined;
+  const activeSession = activeDance ? undefined : activeDraft;
   const activeSource = activeSession && plannedSource(activeSession.draft);
-  const details = entries.find(entry => entry.id === detailsId) ?? olderImports.page.entries.find(entry => entry.id === detailsId);
-  const summarySession = gymWorkout.history.find(item => item.draft.id === routes.destination.sessionId);
+  const details = entries.find(entry => entry.id === detailsId) ?? olderImports.page.entries.find(entry => entry.id === detailsId && entry.sport !== folkDance);
+  const summarySession = gymWorkout.history.find(item => item.draft.id === routes.destination.sessionId && plannedSource(item.draft)?.sport !== folkDance);
   const activeSummary = gymWorkout.active.find(item => item.draft.id === routes.destination.sessionId && item.draft.gymWorkout?.training);
   const summaryEntry = summarySession && entries.find(entry => entry.id === gymHistoryId(summarySession.draft.id));
   useEffect(() => {
@@ -209,7 +206,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     const open = () => navigate('Gym');
     if (activeSession) { if (!entry || isActiveEntry(entry)) open(); return; }
     if (!entry) { startStrengthSetup(); return; }
-    if (!entry.planned || entry.skipped || entry.day !== today) return;
+    if (!entry.planned || entry.skipped || entry.day !== today || entry.sport === folkDance) return;
     const cloud = activePlan.plan?.sessions.find(item => item.id === entry.cloudSessionId);
     if (entry.sport === 'Strength training') { startStrengthSetup(entry.id); return; }
     const target = cloud?.workout?.durationRangeS?.[0];
@@ -235,9 +232,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   useEffect(() => {
     if (moving) openGlassDialog(moveDialog.current);
   }, [moving]);
-  useEffect(() => {
-    if (scheduling) openGlassDialog(scheduleDialog.current);
-  }, [scheduling]);
   useEffect(() => {
     if (editing) openGlassDialog(editDialog.current);
   }, [editing]);
@@ -314,10 +308,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const monday = addLocalDays(selected, -((selected.getDay() + 6) % 7));
   const week = weekdays.map((_, index) => addLocalDays(monday, index));
   const oldestWorkout = historyStart(today);
-  const visibleEntries = view === 'Calendar' ? entries.filter(entry => entry.day >= oldestWorkout || entry.gym || !entry.imported) : entries;
-  const daily = visibleEntries.filter(entry => entry.day === day);
-  const plannedDance = !recordedPlans.has('dance/' + day) && !daily.some(entry => entry.sport === 'Folk dance')
-    && hasScheduledDance(day, today, weekdays[(selected.getDay() + 6) % 7], dancePlan);
+  const visibleEntries = view === 'Calendar' ? calendarEntries.filter(entry => entry.day >= oldestWorkout || entry.gym || !entry.imported) : entries;
+  const daily = visibleEntries.filter(entry => entry.day === day && entry.sport !== folkDance);
+  const dayHasDance = view === 'Calendar' && (hasScheduledDance(day, today, weekdays[(selected.getDay() + 6) % 7], dancePlan)
+    || visibleEntries.some(entry => entry.day === day && entry.sport === folkDance && !entry.skipped));
   const weekKeys = week.map(dateKey);
   const weekly = entries.filter(entry => weekKeys.includes(entry.day));
   function choose(value: string) {
@@ -343,19 +337,13 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     selectedButton?.focus({ preventScroll: true });
     selectedButton?.closest('.month-calendar')?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
-  function saveWorkout(date: string, type: string, planned: boolean, startTime = '') {
-    const startedAt = planned ? undefined : enteredWorkoutStart(date, startTime);
-    writeEntry({ day: date, sport: type, planned, startedAt, ...(planned && startTime ? { scheduledTime: startTime } : {}) });
-    refresh();
-    setMessage(type + (planned ? ' scheduled.' : ' saved.'));
-    if (!planned) completionFeedback();
-  }
-
-  function logToday(startTime: string) {
+  function saveCompletedWorkout(startTime: string) {
     try {
-      saveWorkout(today, sport, false, startTime);
-      void closeGlassDialog(logDialog.current);
-    } catch (error) { setLogError(error instanceof RangeError ? error.message : 'Could not save this workout. Try again.'); }
+      writeEntry({ day, sport, startedAt: enteredWorkoutStart(day, startTime) });
+      refresh();
+      setMessage(sport + ' saved.');
+      completionFeedback();
+    } catch (error) { setMessage(error instanceof RangeError ? error.message : 'Could not save this workout. Try again.'); }
   }
 
   function currentCommitments(date: string) {
@@ -371,36 +359,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     return false;
   }
 
-  function save(startTime: string, planned = day > today) {
-    if (view !== 'Calendar' || (planned && day < today)) return;
-    try {
-      if (planned && currentCommitments(day).length) {
-        personalEvents.refresh();
-        refreshSchedule();
-        setScheduleWorkoutError('');
-        setScheduling({ day, sport, startTime });
-        return;
-      }
-      saveWorkout(day, sport, planned, startTime);
-    } catch (error) { setMessage(error instanceof RangeError ? error.message : 'Could not save this workout. Try again.'); }
-  }
-
-  function confirmSchedule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!scheduling) return;
-    if (scheduling.day < today) {
-      setScheduleWorkoutError('Choose today or a future date to schedule this workout.');
-      return;
-    }
-    try {
-      if (!confirmCommitments(scheduling.day, scheduleCommitments)) {
-        setScheduleWorkoutError('The programs for this date changed. Review them before confirming.');
-        return;
-      }
-      saveWorkout(scheduling.day, scheduling.sport, true, scheduling.startTime);
-      void closeGlassDialog(scheduleDialog.current);
-    } catch { setScheduleWorkoutError('Could not save this workout.'); }
-  }
   function remove(entry: TrainingEntry) {
     try {
       removeEntry(entry.id);
@@ -463,7 +421,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     const fields = new FormData(event.currentTarget);
     const sport = String(fields.get('sport') ?? '');
     const note = String(fields.get('note') ?? '').trim();
-    if (!sports.includes(sport) || note.length > 500) return;
+    if (!workoutSports.includes(sport) || note.length > 500) return;
     try {
       const startInput = fields.get('start');
       const time = editing.startedAt && workoutClock(new Date(editing.startedAt));
@@ -496,12 +454,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     } catch { setMoveError('Could not move this workout.'); }
   }
 
-  const dayCommitments = day > today ? workoutCommitments(day, today, personalEvents.events, dancePlan) : [];
   const moveCommitments = newDay ? workoutCommitments(newDay, today, personalEvents.events, dancePlan) : [];
-  const scheduleCommitments = scheduling ? workoutCommitments(scheduling.day, today, personalEvents.events, dancePlan) : [];
   const isToday = view === 'Today';
   const completedHistory = useMemo(() => completedWorkoutHistory(mergeMatchedWorkouts([
-    ...new Map([...olderImports.page.entries, ...entries].map(entry => [entry.id, entry])).values(),
+    ...new Map([...olderImports.page.entries.filter(entry => entry.sport !== folkDance), ...entries].map(entry => [entry.id, entry])).values(),
   ]), today), [entries, olderImports.page.entries, today]);
   const completed = weekly.filter(entry => workoutStatus(entry) === 'Completed');
   const historyNotice = session.intervalsConfigured && !imported.loaded
@@ -543,6 +499,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     </StrengthShell>;
   }
   if (view === 'Workout summary' && summarySession?.draft.gymWorkout?.training) return strengthSummary(summarySession, true);
+  if ((view === 'Gym' || view === 'Workout setup') && activeDance) return <StrengthShell back={training}>
+    <h1>Workout unavailable</h1><button type="button" className="strength-next" onClick={() => navigate('Calendar')}>Open Calendar</button>
+  </StrengthShell>;
   if (view === 'Gym' && owner && !activeSession && gymWorkout.ready) return <StrengthShell back={training}>
     <h1>Strength training</h1>
     <button type="button" className="strength-next" onClick={() => startStrengthSetup()}>Start Workout</button>
@@ -580,15 +539,11 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         </time>}
         <h1 id="greeting">{view}</h1>
       </div>
-      {view === 'Calendar' && <label className="date-control">
-        <span>Go to date</span>
-        <input type="date" min="0001-01-01" max="9999-12-31" value={day} onChange={e => choose(e.target.value)} />
-      </label>}
     </section>
 
     <div ref={page} data-section={section} className={'dashboard view-' + view.toLowerCase()}>
-      {(trainingHome || strength) && (gymWorkout.active.length > 0 || gymWorkout.error) && <section className="card strength-programs">
-        {gymWorkout.active.length > 0 && <button type="button" className="goal-add" onClick={() => navigate('Gym')}>Resume workout</button>}
+      {(trainingHome || strength) && (activeSession || gymWorkout.error) && <section className="card strength-programs">
+        {activeSession && <button type="button" className="goal-add" onClick={() => navigate('Gym')}>Resume workout</button>}
         {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
       </section>}
       {(trainingHome || strength) && canStartStrength && owner && <section className="card strength-programs">
@@ -599,7 +554,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         shortcut('Workout testing preview', { view: 'Workout testing' })}
       {trainingHome && <nav className="card" aria-label="Training areas"><ul className="workspace-links">
         <li>{shortcut('Strength', { view: 'Training', section: 'strength' })}</li>
-        <li>{shortcut('Endurance', { view: 'Training', section: 'endurance' })}</li>
         <li>{shortcut('Exercise library', { view: 'Training', section: 'library' })}</li>
       </ul></nav>}
       {trainingHome && shortcut('Together', { view: 'Together' }, 'card training-together-tile')}
@@ -609,19 +563,13 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {isToday && <TodayDashboard compact={compact} section={routes.destination.section}
         dayline={(tiles, defaultLayout) => <Dayline owner={session.userId} rotationRevision={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
           startProgram={() => startStrengthSetup()} tiles={tiles} showWeek={defaultLayout} today={today} timeZone={session.timeZone}
-          entries={plannedDance
-            ? [...entries, { id: 'dance/' + today, sport: 'Folk dance', planned: true, day: today }] : entries}
-          events={personalEvents.events} active={activeSession} ready={gymWorkout.ready && !gymWorkout.saving}
+          entries={entries}
+          events={personalEvents.events} active={activeSession} ready={gymWorkout.ready && !gymWorkout.saving && !activeDance}
           scheduleKnown={!!activePlan.plan || !session.authenticated} error={gymWorkout.error}
           upcoming={entries.filter(entry => entry.planned && entry.day > today && entry.id !== activeSource?.entryId).sort((a, b) => a.day.localeCompare(b.day))[0]}
           weeklyCount={completed.length} weeklySets={gymEntries.filter(entry => weekKeys.includes(entry.day)).reduce((sum, entry) => sum + (entry.gym?.setCount ?? 0), 0)}
-          start={startFromRow} resume={() => navigate('Gym')} details={openDetails} calendar={showCalendar}
-          log={origin => { setLogError(''); openGlassDialog(logDialog.current, origin); }}
-          manage={() => routes.navigate({ view: 'Today', section: 'supplements' })} />}
-        openSettings={() => { setSettingsQuery(''); routes.navigate({ view: 'Settings', section: 'appearance' }); }} log={origin => {
-        setLogError('');
-        openGlassDialog(logDialog.current, origin);
-      }} weigh={origin => openWeight.current?.(origin)} panels={{
+          start={startFromRow} resume={() => navigate('Gym')} details={openDetails} calendar={showCalendar} />}
+        openSettings={() => { setSettingsQuery(''); routes.navigate({ view: 'Settings', section: 'appearance' }); }} weigh={origin => openWeight.current?.(origin)} panels={{
         greeting: <p className="today-greeting">{session.displayName ? 'Hello, ' + session.displayName + '.' : 'Good to see you.'}</p>,
         calendar: null, workout: null,
         health: <TodayHealth today={today} evidence={imported.today}
@@ -669,7 +617,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         {(historyLimit < completedHistory.length || session.strengthSync && archiveCursor !== null || olderImports.hasMore) &&
           <button type="button" className="goal-add" onClick={() => void earlierWorkouts()}>Show earlier workouts</button>}
         {historyNoticeText && <p role="status">{historyNoticeText}</p>}
-        {duplicate.length > 0 && <details><summary>Workouts needing review</summary><ul className="session-list">{duplicate.map(entry =>
+        {duplicate.some(entry => entry.sport !== folkDance) && <details><summary>Workouts needing review</summary><ul className="session-list">{duplicate.filter(entry => entry.sport !== folkDance).map(entry =>
           <li key={entry.id}>{entry.cloudTitle}<button type="button" className="goal-add" onClick={() => openDetails(entry.id)}>Details</button></li>)}</ul></details>}
       </section>}
       {view === 'Progress' && section === 'weight' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
@@ -678,10 +626,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
           const item = gymWorkout.history.find(row => gymHistoryId(row.draft.id) === entry.id);
           return item && <RecordedWorkoutDetails session={item} workout={gymWorkout} owner={session.userId} />;
         }} />}
-      {endurance && <TrainingPlan onApproved={() => { refresh(); void activePlan.refresh(); }}
-        activePlan={activePlan.plan} activePlanError={activePlan.error}
-        cloudAuthenticated={session.authenticated} readOnly={compact} />}
-      {(strength || endurance) && <nav className="card" aria-label="Training setup"><ul className="workspace-links">
+      {strength && <nav className="card" aria-label="Training setup"><ul className="workspace-links">
         <li>{shortcut('Training setup', { view: 'Training', section: 'training-profile' })}</li>
         {strength && <li>{shortcut('Gym profiles', { view: 'Training', section: 'gym-profiles' })}</li>}
         {strength && <li>{shortcut('Exercise library', { view: 'Training', section: 'library' })}</li>}
@@ -690,16 +635,17 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {view === 'Training' && section === 'gym-profiles' && <div className="card"><GymProfiles /></div>}
       {strength && <StrengthPrograms owner={session.userId} online={account.online} readOnly={false}
         plannerContext={{ today, preferences: account.trainingPreferences, history: gymWorkout.history.map(item => item.draft),
-          imported: imported.workouts, wellness: imported.today, approved: activePlan.plan?.sessions ?? [], journal: journalEntries }} starting={gymWorkout.saving}
+          imported: imported.workouts.filter(item => item.sport !== 'FOLK_DANCE'), wellness: imported.today,
+          approved: activePlan.plan?.sessions ?? [], journal: journalEntries.filter(item => item.sport !== folkDance) }} starting={gymWorkout.saving}
         recentRotationAdvance={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
         startWorkout={gymWorkout.ready && !gymWorkout.active.length ? () => startStrengthSetup() : undefined} />}
       {view === 'Training' && section === 'library' && <ExerciseLibrary owner={session.userId ?? 'local'} recent={gymWorkout.history.map(item => item.draft)}
         selected={routes.destination.exercise} navigate={routes.navigate} />}
-      {(endurance || strength) && session.authenticated && <EngineReview online={account.online} revision={activePlan.plan?.revisionId}
+      {strength && session.authenticated && <EngineReview online={account.online} revision={activePlan.plan?.revisionId}
         strengthRevision={gymWorkout.lastFinished?.draft.id + '/' + (gymWorkout.lastFinished?.draft.gymFinish ?? '')}
-        changed={activePlan.refresh} readOnly={endurance && compact} />}
+        changed={activePlan.refresh} />}
       {view === 'Training' && section === 'training-profile' && <TrainingProfile readOnly={compact} />}
-      {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate}
+      {view === 'Settings' && <Settings account={account} navigate={routes.navigate}
         section={section} query={settingsQuery} setQuery={setSettingsQuery} today={today} timeZone={session.timeZone} />}
       {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId} />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
@@ -708,13 +654,13 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
             {selected.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </h2>
         </div>
-        {plannedDance && <div className="planned">
-          <strong>Folk dance</strong><span>{day < today ? 'Unconfirmed' : 'Planned'}</span>
-          {day === today && <button type="button" className="goal-add"
-            disabled={!gymWorkout.ready || gymWorkout.saving || (!!activeSession && activeSource?.entryId !== 'dance/' + day)}
-            onClick={() => startFromRow({ id: 'dance/' + day, day, sport: 'Folk dance', planned: true })}>
-            {activeSource?.entryId === 'dance/' + day ? 'Resume' : 'Start'}</button>}
-        </div>}
+        {dayHasDance && <ul className="session-list calendar-dance"><li>
+          <div className="session-copy"><strong>{folkDance}</strong><small>Calendar event</small></div>
+        </li></ul>}
+        {activeDance && <p className="schedule-conflict">A previous folk dance recording is still open.{' '}
+          <button type="button" className="goal-add" disabled={gymWorkout.saving}
+            onClick={() => { if (window.confirm('Close the previous folk dance recording?')) gymWorkout.discard(activeDance, () => {}); }}>Close recording</button>
+        </p>}
         {daily.length ? <ul className="session-list">{daily.map(entry =>
           <li key={entry.id} data-status={workoutStatus(entry)}><div className="session-copy"><strong>{entry.cloudTitle || entry.sport}</strong>
             <small className="session-state">{isActiveEntry(entry) ? 'In progress' : calendarWorkoutStatus(entry, today)}
@@ -726,7 +672,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
             <div className="session-actions">
               <button type="button" aria-haspopup={entry.gym ? undefined : 'dialog'} onClick={() => openDetails(entry.id)}>Details</button>
               {(isActiveEntry(entry) || entry.planned && entry.day === today) && <button type="button"
-                disabled={!gymWorkout.ready || gymWorkout.saving || (!!activeSession && !isActiveEntry(entry))}
+                disabled={!gymWorkout.ready || gymWorkout.saving || !!activeDance || (!!activeSession && !isActiveEntry(entry))}
                 onClick={() => startFromRow(entry)}>{isActiveEntry(entry) ? 'Resume' : 'Start'}</button>}
               {!entry.cloud && !entry.imported && !entry.gym && !isActiveEntry(entry) && <>
               {entry.planned && entry.day <= today && <button type="button"
@@ -746,18 +692,11 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
           </li>)}</ul> :
           day < oldestWorkout ? <p className="empty">No saved workouts for this date.</p> :
           day <= today ? <p className="empty">{historyNotice || 'No sessions logged for this day.'}</p> :
-          !plannedDance && <p className="empty">No sessions scheduled for this day.</p>}
-        {compact && day >= today && <details className="dayline-schedule"><summary>Plan a workout</summary>
-          <WorkoutLogForm key={day} sport={sport} onSportChange={setSport} onSubmit={time => save(time, true)} planned />
-        </details>}
-        {!compact && day >= oldestWorkout && <>
-          {dayCommitments.length > 0 && <div className="schedule-conflict"><WorkoutCommitments commitments={dayCommitments} /></div>}
-          <WorkoutLogForm sport={sport} onSportChange={setSport} onSubmit={save} planned={day > today} />
-        </>}
+          !dayHasDance && <p className="empty">No sessions scheduled for this day.</p>}
+        {!compact && day >= oldestWorkout && day <= today &&
+          <WorkoutLogForm sport={sport} onSportChange={setSport} onSubmit={saveCompletedWorkout} />}
         <p className="status" role="status">{message || activePlan.error || (session.intervalsConfigured && imported.failed && 'Imported workouts could not be refreshed.')}</p>
         <PersonalEvents day={day} {...personalEvents} onChoose={choose} readOnly={compact} />
-        <DailyHabits key={day} day={day} today={today} calendar />
-        <Supplements key={day} day={day} today={today} calendar timeZone={session.timeZone} />
         <button type="button" className="back-to-month" onClick={backToCalendar}>Back to calendar dates</button>
       </section>}
 
@@ -783,18 +722,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       </> : <p className="empty">This workout is no longer available.</p>}
       <div className="weight-actions"><button type="button" onClick={() => void closeGlassDialog(detailsDialog.current)}>Close</button></div>
     </GlassDialog>
-    <GlassDialog ref={scheduleDialog} className="weight-dialog move-workout" aria-labelledby="schedule-workout-title" onClose={() => setScheduling(null)}>
-      <h2 id="schedule-workout-title">Confirm scheduled workout</h2>
-      {scheduling && <form onSubmit={confirmSchedule}>
-        <p><strong>{scheduling.sport}</strong><br />{workoutDate.format(Date.parse(scheduling.day))}</p>
-        <WorkoutCommitments commitments={scheduleCommitments} />
-        {scheduleWorkoutError && <p role="alert">{scheduleWorkoutError}</p>}
-        <div className="weight-actions">
-          <button type="button" autoFocus onClick={() => void closeGlassDialog(scheduleDialog.current)}>Cancel</button>
-          <button type="submit" className="primary">{scheduleCommitments.length ? 'Schedule anyway' : 'Confirm schedule'}</button>
-        </div>
-      </form>}
-    </GlassDialog>
     <GlassDialog ref={moveDialog} className="weight-dialog move-workout" aria-labelledby="move-workout-title" onClose={() => setMoving(null)}>
       <h2 id="move-workout-title">Move workout</h2>
       {moving && <form onSubmit={confirmMove}>
@@ -817,7 +744,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       <h2 id="edit-workout-title">Edit workout</h2>
       {editing && <form key={editing.id} onSubmit={saveWorkoutDetails}>
         <label>Sport type<select name="sport" defaultValue={editing.sport} autoFocus>
-          {sports.map(name => <option key={name}>{name}</option>)}
+          {workoutSports.map(name => <option key={name}>{name}</option>)}
         </select></label>
         {!editing.planned && !editing.skipped && <label>Start time (optional)<input type="time" step={60} name="start"
           defaultValue={editing.startedAt ? workoutClock(new Date(editing.startedAt)) : undefined} /></label>}
@@ -828,12 +755,6 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
           <button type="submit" className="primary">Save changes</button>
         </div>
       </form>}
-    </GlassDialog>
-    <GlassDialog ref={logDialog} className="weight-dialog" aria-labelledby="log-workout-title">
-      <h2 id="log-workout-title">Log workout</h2>
-      <WorkoutLogForm sport={sport} onSportChange={setSport} onSubmit={logToday}
-        onCancel={() => void closeGlassDialog(logDialog.current)} />
-      {logError && <p role="alert">{logError}</p>}
     </GlassDialog>
     {(view === 'Calendar' || syncStatus === 'Sync failed') && <footer role="status">{syncStatus}</footer>}
   </main>;

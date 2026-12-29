@@ -1,6 +1,6 @@
 import type { ImportedWorkout } from '../../apps/backend/src/intervals';
 import { planSportLabels } from './activePlan';
-import { dateKey, workoutStatus, type TrainingEntry } from '../journal';
+import { dateKey, folkDance, workoutStatus, type TrainingEntry } from '../journal';
 
 export function workoutStart(workout: TrainingEntry) {
   const value = workout.startedAt ?? workout.imported?.started_at;
@@ -18,7 +18,7 @@ export function importedWorkoutEntry(workout: ImportedWorkout): TrainingEntry {
 export function completedWorkoutHistory(entries: readonly TrainingEntry[], today: string, now = Date.now()) {
   const timed: { entry: TrainingEntry; time: number }[] = [], dateOnly: TrainingEntry[] = [];
   for (const entry of entries) {
-    if (workoutStatus(entry) !== 'Completed' || entry.cloud || entry.day > today) continue;
+    if (entry.sport === folkDance || workoutStatus(entry) !== 'Completed' || entry.cloud || entry.day > today) continue;
     const startedAt = workoutStart(entry);
     if (!startedAt) dateOnly.push(entry);
     else {

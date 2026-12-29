@@ -8,7 +8,7 @@ import { workoutStart } from '../training/latestWorkout';
 import { userStorageChanged } from '../sync/storage';
 import { completionFeedback } from './motion';
 import type { Tile } from './TodayDashboard';
-import { dateKeyInTimeZone } from '../journal';
+import { dateKeyInTimeZone, folkDance } from '../journal';
 import type { StrengthRotation } from '../../packages/user-sync/src/strengthProgram';
 import { cachedGymPrograms, cacheGymPrograms, readRotation } from '../training/programs/programApi';
 import './dayline.css';
@@ -19,15 +19,18 @@ type Props = {
   tiles: readonly Tile[]; showWeek: boolean; today: string; timeZone?: string; entries: TrainingEntry[]; events: PersonalEvent[]; active?: LocalWorkout;
   upcoming?: TrainingEntry; ready: boolean; scheduleKnown: boolean; error: string; weeklyCount: number; weeklySets: number;
   start: (entry?: TrainingEntry) => void; resume: () => void; details: (id: string) => void;
-  calendar: (date: string) => void; manage: () => void; log: (origin: HTMLElement) => void;
+  calendar: (date: string) => void;
 };
 
 export default function Dayline({ owner, startProgram, rotationRevision, tiles, showWeek, today, timeZone, entries, events, active, upcoming, ready, scheduleKnown, error,
-  weeklyCount, weeklySets, start, resume, details, calendar, manage, log }: Props) {
+  weeklyCount, weeklySets, start, resume, details, calendar }: Props) {
   const [checklist, setChecklist] = useState<{ habits: ReturnType<typeof readHabits>; products: ReturnType<typeof readSupplements> }>({ habits: [], products: [] });
+  const showWorkouts = tiles.includes('workout');
+  const hasChecklist = tiles.includes('habits') || tiles.includes('supplements');
+  const visibleActive = showWorkouts ? active : undefined;
   const [rotation, setRotation] = useState(() => owner ? cachedGymPrograms(owner).rotation : null);
   useEffect(() => {
-    if (!owner) return;
+    if (!owner || !showWorkouts) return;
     const currentOwner = owner;
     const lifetime = new AbortController();
     let generation = 0;
@@ -45,9 +48,10 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
     void refresh();
     window.addEventListener('online', refresh, { signal: lifetime.signal });
     return () => lifetime.abort();
-  }, [owner, rotationRevision]);
+  }, [owner, rotationRevision, showWorkouts]);
   const [notice, setNotice] = useState('');
   useEffect(() => {
+    if (!hasChecklist) return;
     function refresh() {
       try { setChecklist({ habits: readHabits(today), products: readSupplements(today) }); setNotice(''); }
       catch { setNotice('Could not read your checklist.'); }
@@ -55,17 +59,17 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
     refresh();
     window.addEventListener(userStorageChanged, refresh);
     return () => window.removeEventListener(userStorageChanged, refresh);
-  }, [today]);
+  }, [today, hasChecklist]);
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const rows: Row[] = [];
   const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const activeSource = active?.draft.gymWorkout;
+  const activeSource = visibleActive?.draft.gymWorkout;
   const scheduledId = activeSource?.mode === 'scheduled' ? activeSource.schedule.entryId : undefined;
   const activeRow = entries.find(entry => entry.id === scheduledId);
   const workouts = (tiles.includes('workout') ? entries : []).filter(entry => !entry.skipped && entry.day === today && entry.id !== scheduledId && !(scheduledId && entry.cloudSessionId && scheduledId === 'cloud-plan/' + entry.cloudSessionId));
-  const carried = active && dateKeyInTimeZone(new Date(active.draft.startedAt), timeZone) < today;
-  if (active) rows.push({ id: 'active', title: active.draft.title, detail: carried ? 'In progress · Started ' + dateFormat.format(Date.parse(dateKeyInTimeZone(new Date(active.draft.startedAt), timeZone))) : 'In progress', active: true,
-    time: carried ? undefined : activeRow?.scheduledTime ?? clock.format(new Date(active.draft.startedAt)), action: <button onClick={resume}>Resume</button> });
+  const carried = visibleActive && dateKeyInTimeZone(new Date(visibleActive.draft.startedAt), timeZone) < today;
+  if (visibleActive) rows.push({ id: 'active', title: visibleActive.draft.title, detail: carried ? 'In progress · Started ' + dateFormat.format(Date.parse(dateKeyInTimeZone(new Date(visibleActive.draft.startedAt), timeZone))) : 'In progress', active: true,
+    time: carried ? undefined : activeRow?.scheduledTime ?? clock.format(new Date(visibleActive.draft.startedAt)), action: <button onClick={resume}>Resume</button> });
   for (const entry of workouts) {
     const timestamp = workoutStart(entry);
     rows.push({ id: entry.id, title: entry.cloudTitle || entry.sport, detail: entry.planned ? 'Planned workout' : (entry.completionRatio !== undefined || entry.gym?.partial) ? 'Partially completed workout' : 'Completed workout',
@@ -91,7 +95,7 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
   for (const habit of tiles.includes('habits') ? checklist.habits : []) {
     if (habit.id !== 'Supplements' || !checklist.products.length || habit.checked) check(habit.id, habit.name, habit.checked, false);
   }
-  for (const event of events.filter(item => tiles.includes('calendar') && item.day === today)) rows.push({ id: event.id, title: event.name, detail: 'Calendar event' });
+  for (const event of events.filter(item => tiles.includes('calendar') && item.day === today && item.name.trim().toLowerCase() !== folkDance.toLowerCase())) rows.push({ id: event.id, title: event.name, detail: 'Calendar event' });
 
   const timed = rows.filter(row => row.time).sort((a, b) => a.time!.localeCompare(b.time!) || a.id.localeCompare(b.id));
   const anytime = rows.filter(row => !row.time && !row.active);
@@ -102,14 +106,17 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
       <div className="dayline-item"><div><small>{row === next && !row.active ? 'Up next · ' : ''}{row.detail}</small><strong>{row.title}</strong></div>{row.action}</div>
     </li>)}</ol>;
   }
-  return <section className="dayline" aria-label="Dayline">
-    <header><h2>Dayline</h2>{tiles.includes('calendar') && <button onClick={() => calendar(today)}>Open Calendar <span aria-hidden="true">↗</span></button>}</header>
+  const title = tiles.length === 1
+    ? { calendar: 'Calendar', workout: 'Workouts', habits: 'Daily habits', supplements: 'Supplements' }[tiles[0] as 'calendar' | 'workout' | 'habits' | 'supplements']
+    : 'Dayline';
+  return <section className="dayline" aria-label={title}>
+    <header><h2>{title}</h2>{tiles.includes('calendar') && <button onClick={() => calendar(today)}>Open Calendar <span aria-hidden="true">↗</span></button>}</header>
     {tiles.includes('workout') && !active && !programDay && !workouts.some(entry => entry.planned) && <div className="dayline-start">
       <div><small>{workouts.length ? 'Training' : scheduleKnown ? 'Rest day' : 'Training schedule unavailable'}</small>
         <strong>{workouts.length ? 'Another workout' : 'Freestyle workout'}</strong></div>
       <button disabled={!ready} onClick={() => start()}>Start workout</button>
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {showWorkouts && error && <p role="alert">{error}</p>}
     {carried && list(rows.filter(row => row.active))}
     {timed.length > 0 && list(timed)}
     {anytime.length > 0 && <section aria-label="Anytime today"><h3>Anytime today</h3>{list(anytime)}</section>}
@@ -117,6 +124,5 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
     {upcoming && tiles.includes('workout') && <button className="dayline-upcoming" onClick={() => calendar(upcoming.day)}>
       Next workout · {dateFormat.format(Date.parse(upcoming.day))} · {upcoming.cloudTitle || upcoming.sport} ↗</button>}
     {showWeek && <div className="dayline-week"><h3>This week</h3><p>{weeklyCount} {weeklyCount === 1 ? 'workout' : 'workouts'} · {weeklySets} recorded {weeklySets === 1 ? 'set' : 'sets'}</p></div>}
-    <footer><button onClick={event => log(event.currentTarget)}>Log completed workout</button><button onClick={manage}>Manage checklist</button></footer>
   </section>;
 }

@@ -1,4 +1,4 @@
-import { sports } from '../journal';
+import { workoutSports } from '../journal';
 
 type Props = {
   sport: string;
@@ -12,7 +12,7 @@ export default function WorkoutLogForm({ sport, onSportChange, onSubmit, planned
   return <form className={onCancel ? 'workout-log-dialog-form' : 'training-form'}
     onSubmit={event => { event.preventDefault(); onSubmit(String(new FormData(event.currentTarget).get('start') ?? '')); }}>
     <label>Training type<select autoFocus={!!onCancel} value={sport} onChange={event => onSportChange(event.target.value)}>
-      {sports.map(name => <option key={name}>{name}</option>)}
+      {workoutSports.map(name => <option key={name}>{name}</option>)}
     </select></label>
     <label>{planned ? 'Planned time (optional)' : 'Start time (optional)'}<input type="time" name="start" step={60} /></label>
     {onCancel && <div className="weight-actions">

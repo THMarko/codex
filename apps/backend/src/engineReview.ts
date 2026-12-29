@@ -27,7 +27,7 @@ export async function readEngineReview(db: Supabase, today: string) {
     readPublishedPlan(db),
     db.data<Decision[]>('decisions?' + ownerQuery({ select: 'id,known_at,revision_id,status,diff', order: 'known_at.desc,id.desc', limit: '40' })),
     db.data<{ local_date: string; moving_s: number | null; activity_sources: { provider_deleted_at: string | null }[] }[]>
-      ('activities?' + ownerQuery({ select: 'local_date,moving_s,activity_sources(provider_deleted_at)', dedupe_status: 'eq.distinct',
+      ('activities?' + ownerQuery({ select: 'local_date,moving_s,activity_sources(provider_deleted_at)', dedupe_status: 'eq.distinct', sport: 'neq.FOLK_DANCE',
         local_date: 'gte.' + shift(today, -89), order: 'local_date.desc', limit: '1000' })),
     db.data<{ sleep_seconds: number | null; resting_hr_bpm: number | null }[]>('daily_wellness?' + ownerQuery({
       select: 'sleep_seconds,resting_hr_bpm', provider: 'eq.intervals_icu', local_date: 'gte.' + sevenDays, limit: '7' })),
@@ -79,7 +79,7 @@ export async function readEngineReview(db: Supabase, today: string) {
           && row.day >= shift(date,-1) && row.day <= shift(date,1)))));
     proposals.push({ sessionId: session.id, day: session.day, title: session.title, revisionId: plan.revisionId,
       reason: recovery ? 'An early strength session loaded the same muscles. Review the recovery gap before this workout.'
-        : 'The approved workout now overlaps a calendar commitment or the protected day before folk dance.',
+        : 'The approved workout now overlaps a calendar commitment or a protected recovery day.',
       target: target ?? null });
   }
   const observed = activity.filter(row => !row.activity_sources?.length

@@ -1,6 +1,8 @@
 import { userStorage } from './sync/storage';
 
 export const sports = ['Run', 'Walk', 'Hike', 'Strength training', 'Folk dance', 'Indoor cycling', 'Indoor swimming', 'Mobility', 'Other'];
+export const folkDance = 'Folk dance';
+export const workoutSports = sports.filter(sport => sport !== folkDance);
 export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export const dancePrefix = 'forth.folk-dance.';

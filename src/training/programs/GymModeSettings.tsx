@@ -42,12 +42,9 @@ export function useGymModeSettings() {
 }
 
 const toggles = [
-  ['checkIn', 'Pre-workout check-in'],
   ['restTimer', 'Rest timer'],
+  ['checkIn', 'Pre-workout check-in'],
   ['smartRest', 'Smart rest estimates'],
-  ['sound', 'Rest completion sound'],
-  ['haptics', 'Haptic feedback'],
-  ['keepAwake', 'Keep screen awake during a workout'],
 ] as const;
 
 export function GymModeSettingsForm() {
@@ -62,16 +59,6 @@ export function GymModeSettingsForm() {
       <input type="checkbox" checked={settings[key]} onChange={event => save({ ...settings, [key]: event.currentTarget.checked })} />
       {label}
     </label>)}
-    {settings.checkIn && <fieldset>
-      <legend>Check-in questions</legend>
-      {checkInFields.map(field => <label className="gym-exercise-complete" key={field}>
-        <input type="checkbox" checked={settings.questions.includes(field)}
-          onChange={event => save({ ...settings, questions: event.currentTarget.checked
-            ? [...settings.questions, field] : settings.questions.filter(question => question !== field) })} />
-        {field[0].toUpperCase() + field.slice(1)}
-      </label>)}
-    </fieldset>}
-    {(settings.sound || settings.haptics || settings.keepAwake) && <p>Device cues work in supported browsers while Gym Mode is open.</p>}
     {error && <p role="alert">Gym Mode settings could not be saved.</p>}
   </div>;
 }

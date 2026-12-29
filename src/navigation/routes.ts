@@ -11,7 +11,7 @@ const paths: Record<View, string> = {
 const sections: Partial<Record<View, readonly string[]>> = {
   'Workout setup': ['gym', 'focus', 'muscles', 'mode'],
   Today: ['habits', 'supplements'],
-  Training: ['strength', 'endurance', 'library', 'gym-profiles', 'training-profile'],
+  Training: ['strength', 'library', 'gym-profiles', 'training-profile'],
   Progress: ['strength', 'habit-consistency', 'workout-history', 'weight'],
   Settings: ['appearance', 'training', 'gym', 'rest-timer', 'notifications', 'integrations', 'together-privacy', 'account'],
 };
@@ -38,7 +38,7 @@ export function destinationFor(pathname: string, search = ''): Destination {
     return isRouteDate(date) ? { view: 'Calendar', day: date } : { view: 'Today', section: 'habits' };
   }
   if (path === '/profile') return { view: 'Settings', section: 'account' };
-  if (path === '/training/endurance') return { view: 'Training', section: 'endurance' };
+  if (path === '/training/endurance') return { view: 'Training' };
   const view = (Object.keys(paths) as View[]).find(name => paths[name] === path) ?? 'Today';
   const section = parameters.get('section') ?? '';
   if (view === 'Settings' && section === 'notifications') return { view: 'Today', section: 'supplements' };

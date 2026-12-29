@@ -7,7 +7,7 @@
   font: 400 1rem/1.4 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.dayline header, .dayline-start, .dayline-item, .dayline footer {
+.dayline header, .dayline-start, .dayline-item {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .dayline header { margin-bottom: 12px; }
@@ -57,7 +57,6 @@
 .dayline-week h3 { margin: 0 0 4px; }
 .dayline-week p { color: #d3dbe7; }
 .dayline-upcoming { text-align: left; margin-top: 8px; }
-.dayline footer { flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
 .app-shell:has(.dayline) .overview { padding-block: 12px 8px; }
 .app-shell:has(.dayline) .overview h1 { font: 660 clamp(2rem,5vw,3rem)/1.15 system-ui,sans-serif; letter-spacing: -.04em; }
 .app-shell:has(.dayline) .dateline { font-family: system-ui,sans-serif; letter-spacing: .02em; text-transform: none; }
