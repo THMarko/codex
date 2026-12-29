@@ -164,10 +164,20 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
     else if (step === 'mode') go(selection.focus === 'custom' ? 'muscles' : 'focus', true);
     else go(step === 'muscles' ? 'focus' : 'gym', true);
   };
-  function locationCard(id: string, name: string, equipment: string[], subtitle?: string) {
+  function locationCard(id: string, name: string, equipment: string[] = [], subtitle?: string) {
+    const gymName = name.trim().toLowerCase();
+    const home = !subtitle && gymName === 'home';
+    const jungle = !subtitle && (gymName === 'jungle gym' || gymName === 'jungle');
     return <button key={id} className="strength-choice" type="button" aria-pressed={selection.gym === id}
-      onClick={() => change({ ...selection, gym: id })}><strong>{name}</strong>
-      <small>{[subtitle, equipment.length ? equipment.join(' · ') : 'Equipment unconfirmed'].filter(Boolean).join(' · ')}</small></button>;
+      onClick={() => change({ ...selection, gym: id })}><strong className="strength-gym-name">
+        {(home || jungle) && <svg className={home ? 'strength-home-icon' : 'strength-jungle-icon'} aria-hidden="true"
+          viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          {home ? <path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9" />
+            : <path d="M2 10v4m3-7v10m3-10v10m0-5h8m0-5v10m3-10v10m3-7v4" />}
+        </svg>}
+        {name}
+      </strong>
+      {subtitle && <small>{subtitle} · {equipment.length ? equipment.join(' · ') : 'Equipment unconfirmed'}</small>}</button>;
   }
 
   return <StrengthShell back={back} step={step} backwards={backwards} footer={step === 'gym' ? <button className="strength-next" disabled={!gym || adding}
@@ -177,7 +187,7 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
     {step === 'gym' && <>
       <h1>Where are you training?</h1><p>Select your training location.</p>
       <h2>My Gyms</h2><div className="strength-options">{personal.map(item =>
-        locationCard(item.id, item.name, workoutGymSnapshot(item)?.equipment ?? []))}</div>
+        locationCard(item.id, item.name))}</div>
       {adding ? <GymEditor gym={newGym} close={() => setAdding(false)} done={() => {
         const before = new Set(personal.map(item => item.id));
         const added = readStrengthWorkspace().gyms.find(item => !before.has(item.id));

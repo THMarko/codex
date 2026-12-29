@@ -31,6 +31,11 @@ body:has(.strength-session) { background: #080808; }
   border-radius: 20px; background: var(--strength-card); color: var(--strength-text); text-align: left;
   transition: color 180ms, background-color 180ms; overflow-wrap: anywhere; }
 .strength-choice strong { font-size: 18px; }
+.strength-gym-name { display: flex; align-items: center; gap: 10px; }
+.strength-gym-name svg { width: 22px; height: 22px; flex: 0 0 22px; }
+.strength-home-icon { color: #0a84ff; }
+.strength-jungle-icon { color: #ffd60a; }
+.strength-choice[aria-pressed=true] .strength-jungle-icon { color: #8a6500; }
 .strength-choice small, .strength-queue small { font-size: 13px; }
 .strength-choice[aria-pressed=true] { background: var(--strength-text); color: #080808; border-color: var(--strength-text); }
 .strength-choice[aria-pressed=true] small { color: #424247; }
