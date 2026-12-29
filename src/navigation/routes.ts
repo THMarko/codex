@@ -1,14 +1,15 @@
 export const primaryViews = ['Today', 'Training', 'Calendar', 'Progress'] as const;
 export type PrimaryView = typeof primaryViews[number];
-export type View = PrimaryView | 'Together' | 'Settings' | 'Gym' | 'Workout summary';
+export type View = PrimaryView | 'Together' | 'Settings' | 'Gym' | 'Workout setup' | 'Workout testing' | 'Workout summary';
 export type Destination = { view: View; day?: string; section?: string; exercise?: string; sessionId?: string; workout?: string };
 
 const paths: Record<View, string> = {
   Today: '/', Training: '/training', Progress: '/progress', Together: '/together',
-  Calendar: '/calendar', Settings: '/settings', Gym: '/gym', 'Workout summary': '/gym/summary',
+  Calendar: '/calendar', Settings: '/settings', Gym: '/gym', 'Workout setup': '/gym/setup', 'Workout testing': '/gym/testing', 'Workout summary': '/gym/summary',
 };
 
 const sections: Partial<Record<View, readonly string[]>> = {
+  'Workout setup': ['gym', 'focus', 'muscles', 'mode'],
   Today: ['habits', 'supplements'],
   Training: ['strength', 'endurance', 'library', 'gym-profiles', 'training-profile', 'training-goals'],
   Progress: ['strength', 'habit-consistency', 'workout-history', 'weight'],
@@ -19,7 +20,7 @@ const exerciseIdFormat = /^[a-z0-9_:-]{1,150}$/i;
 const sessionIdFormat = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function isWorkoutDetail(view: View, value: string) {
-  return (view === 'Today' || view === 'Calendar' || view === 'Progress' || view === 'Training')
+  return (view === 'Today' || view === 'Calendar' || view === 'Progress' || view === 'Training' || view === 'Workout setup')
     && value.length <= 300 && /^(?:forth\.(?:session|approved-plan)\.|intervals\/|cloud-plan\/).+/.test(value);
 }
 

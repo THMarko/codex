@@ -26,7 +26,11 @@ import { calendarWorkoutStatus, completionPercent } from './training/calendarWor
 import TrainingVolume from './training/TrainingVolume';
 import ExerciseLibrary from './training/exercises/ExerciseLibrary';
 import StrengthPrograms from './training/programs/StrengthPrograms';
-import { GymStart } from './training/programs/GymStart';
+import { StrengthSetup, type SetupStep } from './training/programs/StrengthSetup';
+import { StrengthActive } from './training/programs/StrengthActive';
+import { StrengthSummary } from './training/programs/StrengthSummary';
+import { StrengthDemo, StrengthShell } from './training/programs/strengthUi';
+import { readStrengthRun } from './training/programs/strengthRun';
 import { GymTemplateManager } from './training/programs/GymTemplateManager';
 import { RecordedWorkoutDetails, WorkoutSummary } from './training/WorkoutSummary';
 import { cloudEntryId, gymHistoryId, mergeMatchedWorkouts, plannedSource, projectWorkouts } from './training/sessionHistory';
@@ -98,7 +102,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     }}>{label}</a>;
   }
   const gymWorkout = useGymWorkout(session.userId, session.timeZone);
-  const canStartFreestyle = compact && gymWorkout.ready && gymWorkout.active.length === 0;
+  const canStartStrength = gymWorkout.ready && gymWorkout.active.length === 0;
   const [archiveCursor, setArchiveCursor] = useState<string | null | undefined>();
   const [historyNoticeText, setHistoryNoticeText] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -143,10 +147,11 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const activeSource = activeSession && plannedSource(activeSession.draft);
   const details = entries.find(entry => entry.id === detailsId) ?? olderImports.page.entries.find(entry => entry.id === detailsId);
   const summarySession = gymWorkout.history.find(item => item.draft.id === routes.destination.sessionId);
+  const activeSummary = gymWorkout.active.find(item => item.draft.id === routes.destination.sessionId && item.draft.gymWorkout?.training);
   const summaryEntry = summarySession && entries.find(entry => entry.id === gymHistoryId(summarySession.draft.id));
   useEffect(() => {
     const id = routes.destination.sessionId;
-    if (!id || summarySession || !gymWorkout.ready || !session.strengthSync || !account.online) {
+    if (!id || summarySession || activeSummary || !gymWorkout.ready || !session.strengthSync || !account.online) {
       setSummaryLoading(false);
       return;
     }
@@ -156,7 +161,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       if (!request.signal.aborted) setSummaryLoading(false);
     });
     return () => request.abort();
-  }, [account.online, gymWorkout.loadRecord, gymWorkout.ready, routes.destination.sessionId, session.strengthSync, summarySession?.draft.id]);
+  }, [account.online, gymWorkout.loadRecord, gymWorkout.ready, routes.destination.sessionId, session.strengthSync, summarySession?.draft.id, activeSummary?.draft.id]);
 
   useEffect(() => () => archiveRequest.current?.abort(), []);
 
@@ -198,17 +203,21 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   function isActiveEntry(entry: TrainingEntry) {
     return !!activeSource && (activeSource.entryId === entry.id || (!!entry.cloudSessionId && activeSource.entryId === cloudEntryId(entry.cloudSessionId)));
   }
+  function startStrengthSetup(workout?: string) {
+    routes.navigate({ view: 'Workout setup', section: 'gym', workout });
+  }
   function startFromRow(entry?: TrainingEntry) {
     const open = () => navigate('Gym');
     if (activeSession) { if (!entry || isActiveEntry(entry)) open(); return; }
-    if (!entry) { gymWorkout.startFreestyle(open); return; }
+    if (!entry) { startStrengthSetup(); return; }
     if (!entry.planned || entry.skipped || entry.day !== today) return;
     const cloud = activePlan.plan?.sessions.find(item => item.id === entry.cloudSessionId);
+    if (entry.sport === 'Strength training') { startStrengthSetup(entry.id); return; }
     const target = cloud?.workout?.durationRangeS?.[0];
     gymWorkout.startScheduled({
       entryId: entry.id, date: entry.day, sport: entry.sport,
       ...(cloud && activePlan.plan?.revisionId ? { planRevision: activePlan.plan.revisionId } : {}),
-      ...(entry.sport !== 'Strength training' && typeof target === 'number' && Number.isSafeInteger(target) && target > 0 && target <= 86_400
+      ...(typeof target === 'number' && Number.isSafeInteger(target) && target > 0 && target <= 86_400
         ? { minimumDurationS: target } : {}),
     }, entry.cloudTitle || entry.sport, open);
   }
@@ -504,6 +513,42 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const shortDate = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' });
 
   const activeReadings = daily.flatMap(entry => entry.imported?.moving_s == null ? [] : [entry.imported.moving_s]);
+  const owner = session.userId;
+  const training = () => routes.navigate({ view: 'Training' }, true);
+  const activeRoute = () => routes.navigate({ view: 'Gym' }, true);
+  const strengthSummary = (item: NonNullable<typeof activeSession>, historical = false) => owner && <StrengthSummary key={item.draft.id}
+    session={item} workout={gymWorkout} owner={owner} resume={historical ? routes.back : activeRoute}
+    saved={() => { void activePlan.refresh(); training(); }} plan={activePlan.plan} today={today} historical={historical} />;
+
+  if (view === 'Workout testing') return <StrengthDemo back={training} />;
+  if (view === 'Workout setup' && owner) {
+    if (activeSession) return <main className="app-shell"><h1>Workout in progress</h1>
+      <button className="goal-add" onClick={activeRoute}>Resume workout</button></main>;
+    const step = (section ?? 'gym') as SetupStep;
+    return <StrengthSetup key={owner} owner={owner} day={today} step={step} backwards={routes.backwards}
+      go={(next, backwards) => routes.navigate({ ...routes.destination, section: next }, true, backwards)} leave={training} open={activeRoute}
+      plan={activePlan.plan} personalSchedule={journalEntries} completed={recordedPlans} requested={routes.destination.workout} online={account.online} workout={gymWorkout}
+      goal={account.trainingPreferences?.focus === 'Build muscle' ? 'Build muscle' : account.trainingPreferences?.focus === 'Improve endurance'
+        ? 'Muscular endurance' : 'Build strength'} />;
+  }
+  if (view === 'Gym' && owner && activeSession?.draft.gymWorkout?.training) {
+    if (readStrengthRun(owner, activeSession.draft).pending) return strengthSummary(activeSession);
+    return <StrengthActive key={activeSession.draft.id} owner={owner} workout={gymWorkout} session={activeSession}
+      back={training} review={sessionId => routes.navigate({ view: 'Workout summary', sessionId }, true)} />;
+  }
+  if (view === 'Workout summary' && activeSummary && owner) {
+    if (readStrengthRun(owner, activeSummary.draft).pending) return strengthSummary(activeSummary);
+    return <StrengthShell back={training} step="summary">
+      <h1>Workout in progress</h1>
+      <button type="button" className="strength-next" onClick={activeRoute}>Resume workout</button>
+    </StrengthShell>;
+  }
+  if (view === 'Workout summary' && summarySession?.draft.gymWorkout?.training) return strengthSummary(summarySession, true);
+  if (view === 'Gym' && owner && !activeSession && gymWorkout.ready) return <StrengthShell back={training}>
+    <h1>Strength training</h1>
+    <button type="button" className="strength-next" onClick={() => startStrengthSetup()}>Start Workout</button>
+    {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
+  </StrengthShell>;
   if (view === 'Gym') return <GymWorkoutView workout={gymWorkout} owner={session.userId} syncStatus={account.workoutSyncStatus}
     leave={routes.back} onFinished={sessionId => routes.navigate({ view: 'Workout summary', sessionId }, true)} />;
   if (view === 'Workout summary') return <WorkoutSummary workout={gymWorkout} session={summarySession} owner={session.userId}
@@ -547,11 +592,12 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         {gymWorkout.active.length > 0 && <button type="button" className="goal-add" onClick={() => navigate('Gym')}>Resume workout</button>}
         {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
       </section>}
-      {(trainingHome || strength) && canStartFreestyle && session.userId && <section className="card strength-programs">
-        <button type="button" className="goal-add" disabled={gymWorkout.saving}
-          onClick={() => gymWorkout.startFreestyle(() => navigate('Gym'))}>Start freestyle workout</button>
-        <GymStart owner={session.userId} busy={gymWorkout.saving} onStart={choice => gymWorkout.startSelected(choice, () => navigate('Gym'))} />
+      {(trainingHome || strength) && canStartStrength && owner && <section className="card strength-programs">
+        <button type="button" className="strength-entry" disabled={gymWorkout.saving} onClick={() => startStrengthSetup()}>Start Workout</button>
       </section>}
+      {strength && (import.meta.env.DEV || ['localhost', '127.0.0.1'].includes(location.hostname) ||
+        location.hostname.endsWith('.forth-9bt.pages.dev')) &&
+        shortcut('Workout testing preview', { view: 'Workout testing' })}
       {trainingHome && <nav className="card" aria-label="Training areas"><ul className="workspace-links">
         <li>{shortcut('Strength', { view: 'Training', section: 'strength' })}</li>
         <li>{shortcut('Endurance', { view: 'Training', section: 'endurance' })}</li>
@@ -565,7 +611,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         onChoose={choose} onOpenDay={openDay} />}
       {isToday && <TodayDashboard compact={compact} section={routes.destination.section}
         dayline={(tiles, defaultLayout) => <Dayline owner={session.userId} rotationRevision={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
-          startProgram={rotation => gymWorkout.start(rotation, () => navigate('Gym'))} tiles={tiles} showWeek={defaultLayout} today={today} timeZone={session.timeZone}
+          startProgram={() => startStrengthSetup()} tiles={tiles} showWeek={defaultLayout} today={today} timeZone={session.timeZone}
           entries={plannedDance
             ? [...entries, { id: 'dance/' + today, sport: 'Folk dance', planned: true, day: today }] : entries}
           events={personalEvents.events} active={activeSession} ready={gymWorkout.ready && !gymWorkout.saving}
@@ -650,7 +696,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         plannerContext={{ today, preferences: account.trainingPreferences, history: gymWorkout.history.map(item => item.draft),
           imported: imported.workouts, wellness: imported.today, approved: activePlan.plan?.sessions ?? [], journal: journalEntries }} starting={gymWorkout.saving}
         recentRotationAdvance={gymWorkout.lastFinished?.draft.gymFinish === 'advanced' ? gymWorkout.lastFinished.draft.id : undefined}
-        startWorkout={gymWorkout.ready && !gymWorkout.active.length ? rotation => gymWorkout.start(rotation, () => navigate('Gym')) : undefined} />}
+        startWorkout={gymWorkout.ready && !gymWorkout.active.length ? () => startStrengthSetup() : undefined} />}
       {view === 'Training' && section === 'library' && <ExerciseLibrary owner={session.userId ?? 'local'} recent={gymWorkout.history.map(item => item.draft)}
         selected={routes.destination.exercise} navigate={routes.navigate} />}
       {view === 'Training' && section === 'training-goals' && <TrainingGoals counts={entries.reduce<Record<string, number>>((counts, entry) => {
@@ -658,7 +704,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
           && workoutStatus(entry) === 'Completed') counts[entry.sport] = (counts[entry.sport] ?? 0) + 1;
         return counts;
       }, {})} />}
-      {endurance && session.authenticated && <EngineReview online={account.online} revision={activePlan.plan?.revisionId} changed={activePlan.refresh} readOnly={compact} />}
+      {(endurance || strength) && session.authenticated && <EngineReview online={account.online} revision={activePlan.plan?.revisionId}
+        strengthRevision={gymWorkout.lastFinished?.draft.id + '/' + (gymWorkout.lastFinished?.draft.gymFinish ?? '')}
+        changed={activePlan.refresh} readOnly={endurance && compact} />}
       {view === 'Training' && section === 'training-profile' && <TrainingProfile readOnly={compact} />}
       {view === 'Settings' && <Settings account={account} compact={compact} navigate={routes.navigate}
         section={section} query={settingsQuery} setQuery={setSettingsQuery} />}

@@ -39,7 +39,7 @@ function EquipmentPicker({ choose, close }: { choose: (type: EquipmentChoice) =>
   </section>;
 }
 
-function GymEditor({ gym, close, done }: { gym: GymProfile; close: () => void; done: () => void }) {
+export function GymEditor({ gym, close, done }: { gym: GymProfile; close: () => void; done: () => void }) {
   const [rows, setRows] = useState<EquipmentRow[]>(() => gym.equipment.map(item => ({ ...item, key: crypto.randomUUID() })));
   const [picker, setPicker] = useState<{ row?: string } | null>(null);
   const pickerOrigin = useRef<HTMLButtonElement>(null);

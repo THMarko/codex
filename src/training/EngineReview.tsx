@@ -4,7 +4,7 @@ import { workoutRequest } from '../account/api';
 import { intervalsHistoryChanged } from './intervalsHistory';
 
 type Review = Awaited<ReturnType<typeof readEngineReview>>;
-export default function EngineReview({ revision, changed, online, readOnly = false }: { revision?: string | null; changed: () => Promise<void>; online: boolean; readOnly?: boolean }) {
+export default function EngineReview({ revision, changed, online, strengthRevision, readOnly = false }: { revision?: string | null; strengthRevision?: string; changed: () => Promise<void>; online: boolean; readOnly?: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
   const [hidden, setHidden] = useState<string[]>([]);
@@ -28,7 +28,7 @@ export default function EngineReview({ revision, changed, online, readOnly = fal
     window.addEventListener(intervalsHistoryChanged,load);
     const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
     return () => { controller?.abort(); window.removeEventListener(intervalsHistoryChanged,load); clearInterval(timer); };
-  }, [revision, refresh, online]);
+  }, [revision, refresh, online, strengthRevision]);
   async function submit(path: string, payload: object) {
     if (busy || !online) return;
     setBusy(true);
@@ -50,6 +50,8 @@ export default function EngineReview({ revision, changed, online, readOnly = fal
         {review.plannedMinutes && <small>{review.plannedMinutes.join('–')} min</small>}</div>}
       {review.recent > 0 && <div><dt>Past 7 days</dt><dd>{review.recent} logged</dd>
         {review.movingCount > 0 && <small>{Math.round(review.movingSeconds / 60)} min recorded across {review.movingCount} workouts</small>}</div>}
+      {review.strengthLogged > 0 && <div><dt>Strength this week</dt><dd>{review.strengthLogged} logged</dd></div>}
+      {review.consistency?.value != null && <div><dt>Planned training consistency</dt><dd>{Math.round(review.consistency.value)}%</dd></div>}
       {review.matches + review.skipped > 0 && <div><dt>Approved block</dt><dd>{review.matches} matched, {review.skipped} skipped</dd></div>}
     </dl>
     {review.restricted && <p role="status">A training restriction is active. Review your plan before making changes.</p>}

@@ -6,8 +6,8 @@ import { saveGymTemplate, templateFromGymWorkout } from './gymTemplates';
 import { gymHistoryComparison } from './gymPerformance';
 import { SetInput, targetKey } from './GymSetForm';
 
-export function GymWorkoutHistory({ session, workout }: {
-  session: LocalWorkout; workout: ReturnType<typeof useGymWorkout>;
+export function GymWorkoutHistory({ session, workout, showMetrics = true }: {
+  session: LocalWorkout; showMetrics?: boolean; workout: ReturnType<typeof useGymWorkout>;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -53,7 +53,7 @@ export function GymWorkoutHistory({ session, workout }: {
     }
   }
   return <section aria-label="Gym workout summary">
-    <dl className="workout-totals">
+    {showMetrics && <dl className="workout-totals">
       <div><dt>Duration</dt><dd>{minutes} min</dd></div>
       <div><dt>Exercises recorded</dt><dd>{new Set(actual.map(set => set.exerciseId)).size}</dd></div>
       <div><dt>Recorded sets</dt><dd>{sets.length}</dd></div>
@@ -62,8 +62,8 @@ export function GymWorkoutHistory({ session, workout }: {
       {volume > 0 && <div><dt>Logged load volume</dt><dd>{volume.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg</dd></div>}
       {!!draft.gymAdjustments?.skippedExercises?.length && <div><dt>Skipped exercises</dt><dd>{draft.gymAdjustments.skippedExercises.length}</dd></div>}
       {skipped.length > 0 && <div><dt>Skipped sets</dt><dd>{skipped.length}</dd></div>}
-      </dl>
-    {comparison.records.length > 0 && <ul aria-label="Personal bests in saved history">{comparison.records.map(item =>
+      </dl>}
+    {showMetrics && comparison.records.length > 0 && <ul aria-label="Personal bests in saved history">{comparison.records.map(item =>
       <li key={item.name + '/' + item.reps}>{item.name} · {item.kg} kg for {item.reps} reps · Personal best</li>)}</ul>}
     {blocked && <div>
       <p>Finish the other active workout before syncing this saved draft.</p>

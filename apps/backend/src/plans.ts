@@ -184,11 +184,11 @@ export async function buildPlan(db: Supabase, timeZone: string, raw: unknown) {
   return (await preparePlan(db, timeZone, raw)).plan;
 }
 
-type RevisionRow = { id: string; input_fingerprint: string; starts_on: string; ends_before: string };
+type RevisionRow = { id: string; input_fingerprint: string; starts_on: string; ends_before: string; approved_at: string };
 type SessionRow = { logical_session_id: string; local_date: string; start_time_local?: string | null; sport: PlanSport; title: string; workout: unknown; status: 'scheduled' | 'skipped' };
 
 async function getRevision(db: Supabase, revisionId?: string) {
-  const params = new URLSearchParams({ select: 'id,input_fingerprint,starts_on,ends_before', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
+  const params = new URLSearchParams({ select: 'id,input_fingerprint,starts_on,ends_before,approved_at', user_id: `eq.${db.owner}`, status: 'eq.published', limit: '1' });
   if (revisionId) params.set('id', `eq.${revisionId}`);
   else params.set('is_active', 'eq.true');
   return (await db.data<RevisionRow[]>(`plan_revisions?${params}`))[0];
@@ -205,7 +205,7 @@ export async function readPublishedPlan(db: Supabase) {
     select: 'logical_session_id,activity_id' });
   const matches = rows.length ? await db.data<{ logical_session_id: string; activity_id: string }[]>('activity_matches?' + matchQuery) : [];
   const bySession = new Map(matches.map(match => [match.logical_session_id, match.activity_id]));
-  return { revisionId: revision.id, startsOn: revision.starts_on, endsBefore: revision.ends_before, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
+  return { revisionId: revision.id, startsOn: revision.starts_on, endsBefore: revision.ends_before, approvedAt: revision.approved_at, sessions: rows.map(row => ({ id: row.logical_session_id, day: row.local_date,
     sport: row.sport, title: row.title, workout: row.workout, status: row.status,
     ...(row.start_time_local ? { scheduledTime: row.start_time_local.slice(0, 5) } : {}), linkedActivityId: bySession.get(row.logical_session_id) ?? null })) };
 }

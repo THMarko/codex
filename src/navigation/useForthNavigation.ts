@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { destinationFor, destinationHref, isRouteDate, type Destination } from './routes';
 
 type Entry = { id: string; owner: string; href: string; scroll?: number; focus?: string; internalBack: boolean };
-type Location = { destination: Destination; entry: Entry };
+type Location = { destination: Destination; entry: Entry; backwards?: boolean };
 
 function currentLocation(owner: string): Location {
   const destination = destinationFor(location.pathname, location.search);
@@ -41,7 +41,7 @@ export function useForthNavigation(owner: string) {
     }
 
     function onBack() {
-      const next = currentLocation(owner);
+      const next = { ...currentLocation(owner), backwards: true };
       live.current = next;
       setCurrent(next);
     }
@@ -75,7 +75,7 @@ export function useForthNavigation(owner: string) {
     } else window.scrollTo({ top: 0, behavior: 'instant' });
   }, [current.entry.id]);
 
-  function navigate(destination: Destination, replace = false) {
+  function navigate(destination: Destination, replace = false, backwards = false) {
     const href = destinationHref(destination);
     const previous = live.current;
     if (href === previous.entry.href) return;
@@ -89,7 +89,7 @@ export function useForthNavigation(owner: string) {
       history.replaceState({ forth: previousEntry }, '', location.href);
       history.pushState({ forth: entry }, '', href);
     }
-    const next = { destination, entry };
+    const next = { destination, entry, backwards };
     live.current = next;
     setCurrent(next);
   }
@@ -116,5 +116,5 @@ export function useForthNavigation(owner: string) {
     else navigate({ view: 'Today' }, true);
   }
 
-  return { destination: current.destination, navigate, selectDate, back, previousDate: (view: 'Calendar' | 'Progress') => dates.current[view] };
+  return { destination: current.destination, backwards: current.backwards, navigate, selectDate, back, previousDate: (view: 'Calendar' | 'Progress') => dates.current[view] };
 }

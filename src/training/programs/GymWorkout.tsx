@@ -1,3 +1,4 @@
+import type { StrengthResult, StrengthSetup } from '../../../packages/user-sync/src/strengthSession';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { completedGymExercises, extraGymSetTargets, gymRestAfterSet, gymSetKey, gymSetMetric, nextGymSet, updateGymSets,
   type GymExerciseCompletion, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
@@ -125,13 +126,13 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     }
   }
 
-  function startSession(id: string, source: GymWorkoutSource, open: () => void, options?: GymStartSelection['options']) {
+  function startSession(id: string, source: GymWorkoutSource, open: () => void, options?: GymStartSelection['options'] & { training?: StrengthSetup }) {
     if (active.length) { open(); return; }
     const { currentGym } = readStrengthWorkspace();
     const gym = options ? options.gym : workoutGymSnapshot(currentGym);
     void save({ id, status: 'active', title: source.day.name, notes: '', startedAt: new Date().toISOString(),
       finishedAt: null, timeZone: timeZoneName(timeZone) ?? timeZoneName(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC',
-      gymWorkout: { ...source, gym, ...(options?.checkIn ? { checkIn: options.checkIn } : {}) } }, 0, open);
+      gymWorkout: { ...source, gym, ...(options?.checkIn ? { checkIn: options.checkIn } : {}), ...(options?.training ? { training: options.training } : {}) } }, 0, open);
   }
 
   function start(rotation: StrengthRotation, open: () => void, options?: GymStartSelection['options']) {
@@ -157,6 +158,21 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     if (selection.planned) start(selection.planned, open, selection.options);
     else if (selection.source) startSession(crypto.randomUUID(), selection.source, open, selection.options);
     else startFreestyle(open, selection.options);
+  }
+
+  function startStrength(source: GymWorkoutSource, id: string, gym: WorkoutGym, training: StrengthSetup, open: () => void) {
+    startSession(id, source, open, { gym, training });
+  }
+
+  function finishStrength(workout: LocalWorkout, finishedAt: string, result: StrengthResult, leave: () => void) {
+    return save({ ...workout.draft, status: 'completed', finishedAt, strengthResult: result }, workout.revision, leave);
+  }
+
+  function undoStrengthSet(workout: LocalWorkout, set: GymSet) {
+    const { exerciseId, groupId, number } = set;
+    const gymSets = workout.draft.gymSets?.filter(item => gymSetKey(item) !== gymSetKey(set));
+    const gymCompleted = workout.draft.gymCompleted?.filter(id => id !== exerciseId);
+    return save({ ...workout.draft, gymSets, gymCompleted }, workout.revision, undefined, { undoSet: { exerciseId, groupId, number } });
   }
 
   function discard(workout: LocalWorkout, leave: () => void) {
@@ -204,12 +220,12 @@ export function useGymWorkout(owner: string | null, timeZone?: string) {
     catch { setError('The pending workout could not be retried.'); }
   }
 
-  return { owner, active, loadRecord, loadArchive, lastFinished, conflicts, retryActiveStart, history, pendingByWorkout, finishReview, ready, saving, error, review, start, startScheduled, startFreestyle, startSelected, discard, finish, record, correct, completeExercise, adjust };
+  return { owner, active, loadRecord, loadArchive, lastFinished, conflicts, retryActiveStart, startStrength, finishStrength, undoStrengthSet, history, pendingByWorkout, finishReview, ready, saving, error, review, start, startScheduled, startFreestyle, startSelected, discard, finish, record, correct, completeExercise, adjust };
 }
 
 export function gymFinishMessage(draft: WorkoutDraft, review: boolean) {
   if (review) return 'Saved on this device. This workout needs sync review.';
-  if (draft.gymWorkout?.mode === 'scheduled' || draft.gymWorkout?.mode === 'freestyle') {
+  if (draft.gymWorkout?.mode === 'scheduled' || draft.gymWorkout?.mode === 'freestyle' || draft.gymWorkout?.mode === 'custom') {
     return draft.gymFinish ? 'Workout synced.' : 'Saved on this device.';
   }
   switch (draft.gymFinish) {
@@ -243,10 +259,10 @@ function ExtraSetInput({ choices, preferredExercise, planned, session, workout, 
   </div>;
 }
 
-function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save, library, recent = [] }: {
+export function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save, library, recent = [], alternatives = [] }: {
   exercise?: PlannedExercise; replacement?: GymReplacement; gym?: WorkoutGym | null; saving: boolean;
   library: ReturnType<typeof useExerciseCatalog>;
-  close?: () => void; recent?: GymReplacement[]; save: (replacement: GymReplacement | null) => void;
+  close?: () => void; recent?: GymReplacement[]; alternatives?: readonly string[]; save: (replacement: GymReplacement | null) => void;
 }) {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<Exercise | null>(null);
@@ -261,10 +277,12 @@ function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save
     [catalog, exercises]);
   const confirmed = new Set(gym?.equipment);
   const available = (item: Pick<Exercise, 'equipment' | 'requiredEquipment'>) => canPerformExercise(item, confirmed);
+  const alternativeRank = new Map(alternatives.map((id, index) => [id, index]));
   const matchingRecents = recent.filter(item => !gymOnly || available(catalogExercise(catalog, item.exerciseId) ?? item));
   const hits = searchExercises(index, { query, muscle: '', equipment, type: '' })
     .filter(item => item.id !== exercise?.exerciseId && item.id !== replacement?.exerciseId && (!gymOnly || available(item)))
-    .sort((left, right) => Number(available(right)) - Number(available(left)));
+    .sort((left, right) => Number(available(right)) - Number(available(left)) ||
+      (alternativeRank.get(left.id) ?? alternatives.length) - (alternativeRank.get(right.id) ?? alternatives.length));
 
   const title = exercise ? 'Swap exercise' : 'Add exercise';
   return <section className="card gym-swap" aria-label={title}>
@@ -447,7 +465,7 @@ export function GymWorkoutView({ workout, owner, leave, onFinished, syncStatus }
     </section>}
     {workout.review && !startConflict && <p role="status">These workouts need sync review. Your local drafts are still available.</p>}
     {snapshot && session && !timedWorkout(session.draft) && <>
-      {(snapshot.mode === 'freestyle' || snapshot.mode === 'scheduled')
+      {(snapshot.mode === 'freestyle' || snapshot.mode === 'scheduled' || snapshot.mode === 'custom')
         ? snapshot.gym && <p>{snapshot.gym.name}</p>
         : snapshot.mode === 'template' ? <p>{snapshot.templateName} · Template{snapshot.gym ? ' · ' + snapshot.gym.name : ''}</p>
         : <p>{snapshot.programName} · Version {snapshot.programRevision}{snapshot.gym ? ` · ${snapshot.gym.name}` : ''}</p>}

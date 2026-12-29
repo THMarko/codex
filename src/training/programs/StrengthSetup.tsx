@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react';
+import { muscleGroups, trainingModes, type MuscleGroup, type TrainingMode } from '../../../packages/user-sync/src/strengthSession';
+import { canPerformExercise } from '../../../packages/user-sync/src/gymProfile';
+import type { GroupDashboard, SharedGymProfile } from '../../../packages/user-sync/src/together';
+import type { GymWorkoutSource, WorkoutGym } from '../../../packages/user-sync/src/workoutSession';
+import type { ProgramDay, StrengthGoal, StrengthRotation } from '../../../packages/user-sync/src/strengthProgram';
+import { exerciseGroups, generateSession, sessionAlternatives, strengthFocusGroups, type SessionExercise } from '../../../packages/engine-core/src/strengthSession';
+import { workoutRequest } from '../../account/api';
+import { GymEditor } from '../exercises/GymProfiles';
+import { exerciseMeasurement } from '../exercises/catalog';
+import { readStrengthWorkspace, useStrengthWorkspace, workoutGymSnapshot } from '../exercises/strengthWorkspace';
+import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
+import type { TrainingEntry } from '../../journal';
+import type { ActivePlan } from '../activePlan';
+import { cachedGymPrograms, readRotation } from './programApi';
+import type { useGymWorkout } from './GymWorkout';
+import { StrengthShell, readLocal, writeLocal } from './strengthUi';
+
+export const setupSteps = ['gym', 'focus', 'muscles', 'mode'] as const;
+export type SetupStep = typeof setupSteps[number];
+type Shared = SharedGymProfile & { group: string; groupName: string };
+type Selection = { gym?: string; focus?: 'planned' | 'custom'; muscles: MuscleGroup[]; mode?: TrainingMode };
+const empty: Selection = { muscles: [] };
+const descriptions: Record<TrainingMode, string> = {
+  'AI Assisted': 'Adapt targets using your recent workouts, training goal and equipment.',
+  Guided: 'Follow a structured routine with set targets and demonstrations.',
+  Manual: 'Choose exercises and control sets, weights and repetitions.',
+  Free: 'Track your active time. Log exercises and sets if you want.',
+};
+const newGym = { id: '', name: '', complete: false, archived: false, equipment: [] };
+type PlanRow = ActivePlan['sessions'][number];
+type ScheduledOption = { entryId: string; day: string; title?: string; revisionId?: string; definition?: PlanRow };
+
+function plannedMuscles(row?: PlanRow): MuscleGroup[] {
+  const definition = row?.workout;
+  const focus = definition && 'strengthFocus' in definition ? definition.strengthFocus : undefined;
+  return strengthFocusGroups(focus);
+}
+
+export function StrengthSetup({ owner, day, step, backwards, go, leave, open, plan, personalSchedule, completed, workout, goal, requested, online }: {
+  owner: string; day: string; step: SetupStep; backwards?: boolean; go: (step: SetupStep, backwards?: boolean) => void; leave: () => void; open: () => void;
+  plan: ActivePlan | null; personalSchedule: readonly TrainingEntry[]; completed: Set<string>; workout: ReturnType<typeof useGymWorkout>;
+  goal: StrengthGoal; requested?: string; online: boolean;
+}) {
+  const key = 'forth.strength.setup.' + owner;
+  const lastKey = 'forth.strength.gym.' + owner;
+  const [selection, setSelection] = useState<Selection>(() => readLocal(key, empty));
+  const [shared, setShared] = useState<Shared[]>([]);
+  const [sharedState, setSharedState] = useState('Loading shared gyms…');
+  const [attempt, setAttempt] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [rotation, setRotation] = useState<StrengthRotation | null>(() => cachedGymPrograms(owner).rotation);
+  const workspace = useStrengthWorkspace();
+  const library = useExerciseCatalog(true);
+
+  useEffect(() => {
+    if (!online) { setShared([]); setSharedState('Connect to verify shared gyms.'); return; }
+    const request = new AbortController();
+    setSharedState('Loading shared gyms…');
+    void workoutRequest<GroupDashboard>('together', undefined, request.signal).then(async ({ groups }) => {
+      const results = await Promise.allSettled(groups.map(async group => {
+        const { profiles } = await workoutRequest<{ profiles: SharedGymProfile[] }>('together/gyms?' +
+          new URLSearchParams({ group: group.id }), undefined, request.signal);
+        return profiles.filter(profile => !profile.profileId).map(profile => ({ ...profile, group: group.id, groupName: group.name }));
+      }));
+      if (request.signal.aborted) return;
+      setShared(results.flatMap(result => result.status === 'fulfilled' ? result.value : []));
+      setSharedState(results.some(result => result.status === 'rejected') ? 'Some shared gyms could not be verified.' : '');
+    }).catch(() => { if (!request.signal.aborted) { setShared([]); setSharedState('Shared gyms could not be loaded.'); } });
+    void readRotation(owner, request.signal).then(value => { if (!request.signal.aborted) setRotation(value); }).catch(() => {});
+    return () => request.abort();
+  }, [owner, online, attempt]);
+
+  function change(next: Selection) {
+    setSelection(next); writeLocal(key, next); setApproved(false);
+  }
+  function clear() { writeLocal(key, empty); }
+  const personal = workspace.gyms.filter(gym => !gym.archived);
+  const last = readLocal(lastKey, '');
+  personal.sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  const sharedOptions = [...shared].sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  const personalGym = personal.find(gym => gym.id === selection.gym);
+  const sharedGym = shared.find(gym => gym.id === selection.gym);
+  const gym = workoutGymSnapshot(personalGym ?? (sharedGym && { ...sharedGym.profile, id: sharedGym.id, archived: false }));
+  const available = new Set(gym?.equipment);
+  const candidates: (ScheduledOption & { time?: string })[] = [];
+  if (plan?.revisionId) for (const row of plan.sessions) {
+    const entryId = 'cloud-plan/' + row.id;
+    if (row.sport === 'STRENGTH' && !row.status && !row.linkedActivityId && !completed.has(entryId) && row.day >= day) {
+      candidates.push({ entryId, day: row.day, title: row.title, time: row.scheduledTime, revisionId: plan.revisionId, definition: row });
+    }
+  }
+  for (const row of personalSchedule) {
+    if (row.sport === 'Strength training' && row.planned && !row.skipped && !completed.has(row.id) && row.day >= day) {
+      candidates.push({ entryId: row.id, day: row.day, title: row.cloudTitle || row.sport, time: row.scheduledTime });
+    }
+  }
+  candidates.sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? '').localeCompare(b.time ?? ''));
+  const scheduled = candidates.find(row => row.entryId === requested) ?? candidates[0];
+  const legacyRotationDay = !scheduled && !plan?.sessions.some(row => row.sport === 'STRENGTH')
+    ? rotation?.program.draft.days.find(item => item.id === rotation.nextDayId) : undefined;
+  const planName = scheduled?.title || legacyRotationDay?.name || 'Strength training';
+  const catalog = useMemo(() => [
+    ...(library.catalog?.exercises.map(item => ({ ...item, measurement: exerciseMeasurement(item) })) ?? []),
+    ...workspace.exercises.filter(item => !item.archived),
+  ], [library.catalog, workspace.exercises]);
+  const catalogMap = new Map<string, SessionExercise>();
+  for (const item of catalog) {
+    catalogMap.set(item.id, item);
+    for (const id of item.legacyIds ?? []) catalogMap.set(id, item);
+  }
+  const plannedTarget = legacyRotationDay && catalog.length
+    ? [...new Set(legacyRotationDay.exercises.flatMap(item => {
+      const match = catalogMap.get(item.exerciseId);
+      return match ? exerciseGroups(match, true) : [];
+    }))] : plannedMuscles(scheduled?.definition);
+  const target = selection.focus === 'custom' ? selection.muscles : plannedTarget;
+  const ready = !!gym && !!selection.mode && workout.ready && !workout.saving && (selection.focus === 'custom' ? target.length > 0 : !!(scheduled || legacyRotationDay));
+  const rotationRoutine = selection.focus === 'planned' ? legacyRotationDay : undefined;
+  const unavailable = rotationRoutine?.exercises.filter(item =>
+    !canPerformExercise(catalogMap.get(item.exerciseId) ?? item, available)) ?? [];
+  const mode = selection.mode;
+  const generated = mode && catalog.length && gym && (mode === 'Guided' || mode === 'AI Assisted') && !rotationRoutine
+    ? generateSession({ id: 'preview', name: 'Strength training', muscles: target, mode, goal, gymId: gym.id,
+      available, catalog, history: workout.history.map(item => item.draft) }, () => 'preview') : undefined;
+  const requiresApproval = !!mode && mode !== 'Free' && mode !== 'Manual' &&
+    (!!unavailable.length || !!(generated && generated.unavailable.length));
+  const canStart = ready && (!requiresApproval || approved) &&
+    (mode === 'Free' || mode === 'Manual' || !!library.catalog);
+
+  function start(mode: TrainingMode, gym: WorkoutGym) {
+    const id = crypto.randomUUID();
+    const name = selection.focus === 'planned' ? planName.trim().slice(0, 80) : target.length === 1 ? target[0] + ' workout' : 'Custom strength workout';
+    const history = workout.history.map(item => item.draft);
+    let source: GymWorkoutSource;
+    if (rotation && rotationRoutine && !unavailable.length && (mode === 'Guided' || mode === 'AI Assisted')) {
+      source = { day: rotationRoutine, programId: rotation.program.programId, programRevision: rotation.program.revision,
+        programName: rotation.program.draft.name, rotationRevision: rotation.selectionRevision };
+    } else {
+      let routine: ProgramDay = generateSession({ id, name, muscles: target, mode, goal, gymId: gym.id, available, catalog, history },
+        () => crypto.randomUUID()).day;
+      if (rotationRoutine && (mode === 'Guided' || mode === 'AI Assisted')) {
+        routine = { id, name, exercises: rotationRoutine.exercises.flatMap(item => {
+          const match = catalogMap.get(item.exerciseId);
+          if (canPerformExercise(match ?? item, available)) return [item];
+          const alternative = match && sessionAlternatives(catalog, exerciseGroups(match, true), available, match).find(candidate => candidate.measurement === item.measurement);
+          return alternative ? [{ ...item, exerciseId: alternative.id, name: alternative.name, equipment: alternative.equipment,
+            sets: item.sets.map(set => ({ ...set, loadKg: undefined })) }] : [];
+        }) };
+      }
+      source = selection.focus === 'planned' && scheduled
+        ? { mode: 'scheduled', day: routine, schedule: { entryId: scheduled.entryId, date: scheduled.day,
+          sport: 'Strength training', ...(scheduled.revisionId ? { planRevision: scheduled.revisionId } : {}) } }
+        : { mode: 'custom', day: routine };
+    }
+    workout.startStrength(source, id, gym, { mode, muscles: target, ...(sharedGym ? { sharedGroup: sharedGym.group } : {}) }, () => {
+      clear(); writeLocal(lastKey, gym.id); open();
+    });
+  }
+
+  const back = () => {
+    if (step === 'gym') leave();
+    else if (step === 'mode') go(selection.focus === 'custom' ? 'muscles' : 'focus', true);
+    else go(step === 'muscles' ? 'focus' : 'gym', true);
+  };
+  function locationCard(id: string, name: string, equipment: string[], subtitle?: string) {
+    return <button key={id} className="strength-choice" type="button" aria-pressed={selection.gym === id}
+      onClick={() => change({ ...selection, gym: id })}><strong>{name}</strong>
+      <small>{[subtitle, equipment.length ? equipment.join(' · ') : 'Equipment unconfirmed'].filter(Boolean).join(' · ')}</small></button>;
+  }
+
+  return <StrengthShell back={back} step={step} backwards={backwards} footer={step === 'gym' ? <button className="strength-next" disabled={!gym || adding}
+    onClick={() => go('focus')}>Continue</button> : step === 'muscles' ? <button className="strength-next" disabled={!selection.muscles.length}
+    onClick={() => go('mode')}>Continue</button> : step === 'mode' ? <button className="strength-next" disabled={!canStart}
+    onClick={() => { if (mode && gym && canStart) start(mode, gym); }}>{workout.saving ? 'Starting…' : 'Start Training'}</button> : undefined}>
+    {step === 'gym' && <>
+      <h1>Where are you training?</h1><p>Select your training location.</p>
+      <h2>My Gyms</h2><div className="strength-options">{personal.map(item =>
+        locationCard(item.id, item.name, workoutGymSnapshot(item)?.equipment ?? []))}</div>
+      {adding ? <GymEditor gym={newGym} close={() => setAdding(false)} done={() => {
+        const before = new Set(personal.map(item => item.id));
+        const added = readStrengthWorkspace().gyms.find(item => !before.has(item.id));
+        if (added) change({ ...selection, gym: added.id });
+        setAdding(false);
+      }} /> : <button type="button" className="strength-neutral" onClick={() => setAdding(true)}>Add a new gym</button>}
+      <h2>Shared via Together</h2>
+      {sharedOptions.length > 0 ? <div className="strength-options">{sharedOptions.map(item =>
+        locationCard(item.id, item.profile.name, workoutGymSnapshot({ ...item.profile, id: item.id, archived: false })?.equipment ?? [], item.groupName))}</div>
+        : <p role="status">{sharedState || 'No gyms have been shared with you.'}</p>}
+      {online && sharedState.includes('could not') && <button className="strength-neutral" type="button" onClick={() => setAttempt(value => value + 1)}>Retry shared gyms</button>}
+    </>}
+    {step === 'focus' && <>
+      <h1>What are we training today?</h1>
+      {scheduled && scheduled.day > day && <p>Today is a rest day for strength training.</p>}
+      {scheduled || legacyRotationDay ? <button className="strength-choice" onClick={() => { change({ ...selection, focus: 'planned' }); go('mode'); }}>
+        <strong>{scheduled && scheduled.day > day ? 'Start next workout now' : 'Follow my plan'}</strong>
+        <small>{planName}{scheduled ? ' · ' + scheduled.day : ' · Next in your rotation'}</small>
+        {plannedTarget.length > 0 && <small>{plannedTarget.join(' · ')}</small>}
+      </button> : <p>No strength workout is scheduled.</p>}
+      <button className="strength-choice" onClick={() => { change({ ...selection, focus: 'custom' }); go('muscles'); }}>
+        <strong>Custom Workout</strong><small>Choose the muscle groups you want to train.</small>
+      </button>
+    </>}
+    {step === 'muscles' && <>
+      <h1>Choose your focus.</h1><p>Select one or more muscle groups.</p>
+      <div className="strength-muscles">{muscleGroups.map(muscle => <button className="strength-choice" type="button" key={muscle}
+        aria-pressed={selection.muscles.includes(muscle)} onClick={() => change({ ...selection, muscles: selection.muscles.includes(muscle)
+          ? selection.muscles.filter(item => item !== muscle) : [...selection.muscles, muscle] })}>{muscle}
+        {selection.muscles.includes(muscle) && <span aria-hidden="true">✓</span>}</button>)}</div>
+    </>}
+    {step === 'mode' && <>
+      <h1>Train your way.</h1>
+      <p>{selection.focus === 'planned' && planName + ' · '}{target.join(' · ') || 'Strength training'}</p>
+      <div className="strength-options">{trainingModes.map(item => <button type="button" key={item}
+        className={'strength-choice' + (item === 'AI Assisted' ? ' strength-ai' : '')} aria-pressed={mode === item}
+        onClick={() => change({ ...selection, mode: item })}><strong>{item}</strong><small>{descriptions[item]}</small></button>)}</div>
+      {requiresApproval && <section className="strength-approval">
+        <h2>Review equipment changes</h2>
+        {unavailable.length > 0 && <p>Equipment is unconfirmed for {unavailable.map(item => item.name).join(', ')}.
+          The Engine will use compatible alternatives where available.</p>}
+        {!!generated?.unavailable.length && <p>No confirmed exercise for {generated.unavailable.join(', ')} at this gym.</p>}
+        <label><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} />Use this adjusted workout</label>
+      </section>}
+      {mode && mode !== 'Manual' && mode !== 'Free' && !library.catalog && <p role="status">{library.failed
+        ? <button type="button" className="strength-neutral" onClick={library.retry}>Retry exercise catalog</button> : 'Opening the exercise catalog…'}</p>}
+      {workout.error && <p role="alert">{workout.error}</p>}
+    </>}
+  </StrengthShell>;
+}

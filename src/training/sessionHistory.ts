@@ -1,3 +1,4 @@
+import { strengthSessionStats } from '../../packages/engine-core/src/strengthSession';
 import type { ImportedWorkout } from '../../apps/backend/src/intervals';
 import type { WorkoutDraft } from '../../packages/user-sync/src/workoutSession';
 import { dateKeyInTimeZone, type TrainingEntry } from '../journal';
@@ -24,14 +25,15 @@ function incompleteRotation(draft: WorkoutDraft) {
 
 export function recordedWorkout(draft: WorkoutDraft): TrainingEntry {
   const schedule = plannedSource(draft);
-  const elapsedS = Math.max(0, (Date.parse(draft.finishedAt ?? draft.startedAt) - Date.parse(draft.startedAt)) / 1000);
+  const elapsedS = draft.strengthResult ? draft.strengthResult.durationMs / 1000
+    : Math.max(0, (Date.parse(draft.finishedAt ?? draft.startedAt) - Date.parse(draft.startedAt)) / 1000);
   return {
     id: gymHistoryId(draft.id),
     day: dateKeyInTimeZone(new Date(draft.startedAt), draft.timeZone),
     sport: schedule?.sport ?? 'Strength training',
     cloudTitle: draft.title,
     startedAt: draft.startedAt,
-    gym: { setCount: draft.gymSets?.length ?? 0, synced: !!draft.gymFinish, elapsedS, partial: draft.gymFinish === 'partial' || incompleteRotation(draft) },
+    gym: { setCount: draft.gymSets?.length ?? 0, synced: !!draft.gymFinish, elapsedS, partial: draft.gymWorkout?.training ? strengthSessionStats(draft).incomplete > 0 : draft.gymFinish === 'partial' || incompleteRotation(draft) },
     ...(schedule?.entryId.startsWith('cloud-plan/') ? { cloudSessionId: schedule.entryId.slice(11) } : {}),
     ...(schedule?.minimumDurationS && elapsedS < schedule.minimumDurationS ? { completionRatio: elapsedS / schedule.minimumDurationS } : {}),
   };
