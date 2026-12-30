@@ -157,12 +157,18 @@ export function performanceTrend(exercise: GymExercise, actuals: readonly GymAct
 
 export function lighterMuscles(exercises: readonly GymExercise[], actuals: readonly GymActual[], day: number, policy: GymPolicy) {
   const triggers = new Map<string,string[]>();
+  const confirmed = new Set<string>();
+  const inPreviousWeek = actuals.filter(actual=>dayNumber(actual.day)<weeklyMonday(day));
   for (const exercise of exercises) {
     const trend = performanceTrend(exercise, actuals, policy);
     if (trend.state!=='DECLINING' || !trend.latestDay || day-dayNumber(trend.latestDay) >= policy.adaptation.blockDays) continue;
+    if (dayNumber(trend.latestDay)>=weeklyMonday(day)) {
+      const previous=performanceTrend(exercise,inPreviousWeek,policy);
+      if (previous.state==='DECLINING' && previous.latestDay!==trend.latestDay) for (const muscle of exercise.primary) confirmed.add(muscle);
+    }
     for (const muscle of exercise.primary) triggers.set(muscle,[...(triggers.get(muscle) ?? []),exercise.id]);
   }
-  return [...triggers].filter(([, ids])=>ids.length>=2).map(([muscle])=>muscle).sort(compareText);
+  return [...triggers].filter(([muscle, ids])=>ids.length>=2 || confirmed.has(muscle)).map(([muscle])=>muscle).sort(compareText);
 }
 
 export function muscleLevels(experience: Level, actuals: readonly GymActual[], vectors: ReadonlyMap<string,Exposure>, policy: GymPolicy, date: number) {
@@ -194,9 +200,13 @@ export function muscleLevels(experience: Level, actuals: readonly GymActual[], v
         comparable>=k && confidence>=policy.skill.confidence && (1-confidence)*initial + confidence*2*evidence>=score };
     }
     const current = evaluate(date+1,initial);
-    const previous = evaluate(weeklyMonday(date),initial);
-    result[muscle] = {level:levels[initial+Number(current.eligible && previous.eligible)],confidence:current.confidence,
-      sessions:current.sessions,weeks:current.weeks,comparable:current.comparable};
+    const week = weeklyMonday(date);
+    const previous = evaluate(week,initial);
+    const promoted = current.eligible && previous.eligible;
+    const confirmedIntermediate = initial===0 && evaluate(week-14,0).eligible && evaluate(week-7,0).eligible;
+    const advancedFromHistory = confirmedIntermediate && evaluate(week,1).eligible && evaluate(date+1,1).eligible;
+    const effective = advancedFromHistory ? 2 : initial+Number(promoted);
+    result[muscle] = {level:levels[effective],confidence:current.confidence,sessions:current.sessions,weeks:current.weeks,comparable:current.comparable};
   }
   return result;
 }

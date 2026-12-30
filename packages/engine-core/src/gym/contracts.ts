@@ -16,6 +16,7 @@ export type GymExercise = ExerciseEquipmentNeeds & {
 export type GymProfile = {
   experience: Level; goals: readonly GymGoal[]; priorityMuscles: readonly string[]; absMode: AbsMode;
   favorite?: readonly string[]; avoid?: readonly string[]; durationMinutes?: number;
+  routineReplacements?: Readonly<Record<string,string>>; swapDeclines?: readonly PreferenceEvent[];
 };
 export type GymSetEvidence = {
   id: string; exerciseId: string; working: boolean; completed: boolean; reps: number | null;
@@ -37,7 +38,7 @@ export type TrainingExercise = {
 export type GymPlan = {
   id: string; date: string; mode: TrainingMode; state: 'PLANNED' | 'STARTED' | 'COMPLETED' | 'SKIPPED';
   intent: 'PLAN_DAY' | 'CUSTOM'; target: readonly string[]; items: readonly TrainingExercise[];
-  pinned?: boolean; generated?: boolean; selfManagedAbs?: boolean;
+  pinned?: boolean; generated?: boolean; selfManagedAbs?: boolean; routineSince?: string;
 };
 export type GymInput = {
   userId: string; date: string; cutoff: string; id: string; seed: number; catalogVersion: string;

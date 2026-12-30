@@ -11,8 +11,8 @@ import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { WorkoutExercisePicker, type LocalWorkout, type useGymWorkout } from './GymWorkout';
 import { FinishDialog, formatStrengthTime, HoldFinish, StrengthShell } from './strengthUi';
 import { readStrengthRun, strengthElapsed, writeStrengthRun, type StrengthRun } from './strengthRun';
-import { gymEngineEnabled, gymInput, planFromDay } from './gymEngineBridge';
-import { rankSwapCandidates } from '../../../packages/engine-core/src/gym/planner';
+import { gymEngineEnabled, gymEngineProfile, gymInput, planFromDay, saveGymEnginePreference } from './gymEngineBridge';
+import { permanentSwapSuggestion, rankSwapCandidates } from '../../../packages/engine-core/src/gym/planner';
 
 type Row = ReturnType<typeof strengthSessionStats>['exercises'][number];
 
@@ -128,6 +128,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
+  const [settledPreference, setSettledPreference] = useState('');
   const library = useExerciseCatalog(true);
   const workspace = useStrengthWorkspace();
   const stats = strengthSessionStats(draft);
@@ -141,15 +142,29 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const history = workout.history.map(entry => entry.draft);
   const gym = draft.gymWorkout?.gym;
   const modernSwap = picker==='swap' && !!training.engine && !!gym && !!library.catalog && !!exercise;
-  const ranked = modernSwap ? (() => {
+  const swapInput = modernSwap ? (() => {
     const date = new Intl.DateTimeFormat('sv-SE',{timeZone:draft.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(draft.startedAt));
     const input=gymInput({id:draft.id,owner,date,cutoff:training.engine!.cutoff,gym:gym!,
       exercises:[...library.catalog!.exercises,...workspace.exercises.filter(item=>!item.archived)],
       catalogVersion:training.engine!.catalogVersion, mode:training.mode,groups:training.muscles,intent:'CUSTOM',history:workout.history,
       equipmentWeights:workspace.gyms.find(item=>item.id===gym!.id)?.equipment});
     const plan=planFromDay(draft.gymWorkout!.day,date,training.mode,'CUSTOM',input.target);
-    return rankSwapCandidates(input,plan,exercise!.exerciseId);
-  })() : [];
+    return {input,plan};
+  })() : null;
+  const ranked=swapInput && exercise ? rankSwapCandidates(swapInput.input,swapInput.plan,exercise.exerciseId) : [];
+  const repeated=swapInput && exercise ? permanentSwapSuggestion(swapInput.input,exercise.exerciseId) : null;
+  const knownPreference=gymEngineProfile().routineReplacements;
+  const offer=repeated && exercise && repeated!==knownPreference?.[exercise.exerciseId] && repeated!==settledPreference && ranked.some(item=>item.exerciseId===repeated)
+    ? (catalogExercise(library.catalog,repeated) ?? workspace.exercises.find(item=>item.id===repeated)) : undefined;
+  function rememberSwap(accept:boolean) {
+    if (!exercise || !offer || !swapInput) return;
+    try {
+      saveGymEnginePreference(profile=>accept ? {...profile,routineReplacements:{...profile.routineReplacements,[exercise.exerciseId]:offer.id}} :
+        {...profile,swapDeclines:[...(profile.swapDeclines ?? []),{id:crypto.randomUUID(),workoutId:draft.id,day:swapInput.input.date,
+          exerciseId:offer.id,originalId:exercise.exerciseId,kind:'SWAP_DECLINED' as const}].slice(-30)});
+      setSettledPreference(offer.id);
+    } catch {setError('Exercise preference could not be saved.');}
+  }
   const alternatives = modernSwap ? ranked.map(item=>item.exerciseId) : picker === 'swap' && reference && gym && training.mode === 'AI Assisted'
     ? sessionAlternatives(library.catalog?.exercises.map(item => ({ ...item, measurement: exerciseMeasurement(item) })) ?? [],
       exerciseGroups(reference, true), new Set(gym.equipment), { ...reference, measurement: exerciseMeasurement(reference) }).map(item => item.id)
@@ -286,8 +301,8 @@ export function StrengthActive({ session, workout, owner, back, review }: {
               onClick={() => workout.adjust(session, { kind: 'restore', slot })}>Restore</button>
               : <button type="button" className="strength-set-tick" aria-label={(set && !edited ? 'Undo' : set ? 'Save changes to' : 'Complete') + ' set ' + (index + 1)}
                 disabled={workout.saving} onClick={() => set && !edited ? void workout.undoStrengthSet(session, set)
-                  : submit(target, set, value || (recommend ? String(suggestion?.reps ?? target.group.minimum ?? '') : ''),
-                    edited?.load ?? (weight || (recommend ? String(suggestion?.kg ?? target.group.loadKg ?? '') : '')))}>
+                  : submit(target, set, value || (recommend && !training.engine ? String(suggestion?.reps ?? target.group.minimum ?? '') : ''),
+                    edited?.load ?? (weight || (recommend && !training.engine ? String(suggestion?.kg ?? target.group.loadKg ?? '') : '')))}>
                 {set && !edited ? <span aria-hidden="true">✓</span> : set ? 'Save' : 'Done'}</button>}</td>
           </tr>;
         })}</tbody>
@@ -319,6 +334,9 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       disabled={workout.saving} exerciseName={row => draft.gymAdjustments?.swaps[row.exercise.id]?.name ?? row.exercise.name} reorder={order => { if (exercise) select(exercise.id); workout.adjust(session, { kind: 'reorder', order }); }} />}
     {!item && <p>Log an exercise when you are ready.</p>}
     {!picker && <button type="button" className="strength-neutral" onClick={() => setPicker('add')}>Add exercise</button>}
+    {offer && <section className="strength-up-next"><p>Use {offer.name} in future generated workouts?</p>
+      <div className="strength-actions"><button type="button" className="strength-neutral" onClick={()=>rememberSwap(true)}>Use in future</button>
+        <button type="button" className="strength-neutral" onClick={()=>rememberSwap(false)}>Keep current routine</button></div></section>}
     {picker && <WorkoutExercisePicker key={picker + '/' + exercise?.id} gym={gym} saving={workout.saving} library={library} alternatives={alternatives}
       restrictAlternatives={modernSwap} recommended={ranked.find(item=>item.recommended)?.exerciseId}
       exercise={picker === 'swap' ? exercise : undefined} replacement={picker === 'swap' ? replacement : undefined}

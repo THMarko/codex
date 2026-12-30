@@ -8,7 +8,9 @@ import type { StrengthPlannerContext } from './StrengthPlanGenerator';
 import { newProgramDay, ProgramEditor } from './ProgramEditor';
 import { readPrograms, readRotation, saveProgram } from './programApi';
 import './program-builder.css';
+import { gymEngineEnabled } from './gymEngineBridge';
 
+const GymProgramGenerator = lazy(() => import('./GymProgramGenerator'));
 const StrengthPlanGenerator = lazy(() => import('./StrengthPlanGenerator').then(module => ({ default: module.StrengthPlanGenerator })));
 
 function cached(key: string): unknown {
@@ -277,7 +279,9 @@ export default function StrengthPrograms({ owner, online, readOnly, startWorkout
           {!generating && <button type="button" className="goal-add" onClick={() => setGenerating(true)}>AI Generated</button>}
         </div>}
         {!readOnly && !draft && generating && <Suspense fallback={<p role="status">Opening program generator…</p>}>
-          <StrengthPlanGenerator context={plannerContext} close={() => setGenerating(false)} reviewDraft={reviewGenerated} />
+          {gymEngineEnabled ? <GymProgramGenerator owner={owner} context={{today:plannerContext.today,history:plannerContext.history}}
+            close={() => setGenerating(false)} reviewDraft={reviewGenerated} /> :
+            <StrengthPlanGenerator context={plannerContext} close={() => setGenerating(false)} reviewDraft={reviewGenerated} />}
         </Suspense>}
         {!readOnly && draft && <div className="strength-actions">
           <button type="button" className="goal-add" disabled={!!saving} onClick={() => {

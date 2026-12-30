@@ -195,7 +195,7 @@ export function generateGymSession(input:GymInput):GymResult {
     return pack('USER_CONTROLLED',input.routine,['PRESERVED_ROUTINE']);
   if (input.mode==='Manual' || input.mode==='Free') return pack('USER_CONTROLLED',null,[]);
   const previous=new Map(input.routine?.items.map(item=>[item.exerciseId,item]));
-  const previousDay=input.routine ? dayNumber(input.routine.date) : null;
+  const previousDay=input.routine ? dayNumber(input.routine.routineSince ?? input.routine.date) : null;
   const routineStable=previousDay!==null && context.date-previousDay<policy.novelty.days;
   const targetSet=new Set(context.target);
   const pool:Option[]=[];

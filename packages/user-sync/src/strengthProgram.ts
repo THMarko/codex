@@ -19,7 +19,7 @@ export const strengthSplits = ['Full body', 'Upper / Lower', 'Push / Pull / Legs
 export type StrengthGoal = typeof strengthGoals[number];
 export type StrengthSplit = typeof strengthSplits[number];
 export type StrengthGeneration = {
-  version: string; generatedAt: string; goals: StrengthGoal[]; split: StrengthSplit; edited?: true;
+  version: string; generatedAt: string; goals: (StrengthGoal | 'Weight management' | 'General fitness')[]; split: StrengthSplit; edited?: true;
 };
 export type ProgramDraft = { name: string; days: ProgramDay[]; generation?: StrengthGeneration };
 export type ProgramVersion = { programId: string; revision: number; savedAt: string; draft: ProgramDraft };
@@ -56,11 +56,12 @@ function items(value: unknown, limit: number): value is { id: string }[] {
 
 function readGeneration(value: unknown): StrengthGeneration {
   const generation = value as StrengthGeneration | null;
+  const choices = generation?.version==='strength-plan-3' ? [...strengthGoals,'Weight management','General fitness'] : strengthGoals;
   if (!generation || typeof generation.version !== 'string' || !/^strength-plan-[0-9]+$/.test(generation.version)
     || generation.version.length > 32 || typeof generation.generatedAt !== 'string'
     || !Number.isFinite(Date.parse(generation.generatedAt)) || new Date(generation.generatedAt).toISOString() !== generation.generatedAt
-    || !Array.isArray(generation.goals) || generation.goals.length < 1 || generation.goals.length > strengthGoals.length
-    || new Set(generation.goals).size !== generation.goals.length || !Array.from(generation.goals).every(goal => strengthGoals.includes(goal))
+    || !Array.isArray(generation.goals) || generation.goals.length < 1 || generation.goals.length > choices.length
+    || new Set(generation.goals).size !== generation.goals.length || !Array.from(generation.goals).every(goal => (choices as readonly string[]).includes(goal))
     || !strengthSplits.includes(generation.split) || (generation.edited !== undefined && generation.edited !== true)) {
     throw new Error('The generated program metadata is invalid.');
   }

@@ -11,6 +11,8 @@ const {gymPolicy,parameterCounts,PARAMETER_REGISTRY}=await server.ssrLoadModule(
 const {muscleVector,getProgression,knownActuals,workingSets,performanceTrend}=await server.ssrLoadModule('/packages/engine-core/src/gym/history.ts');
 const {syntheticCatalog,simulateGymScenario,replayEngineRevision}=await server.ssrLoadModule('/packages/engine-core/src/gym/lab.ts');
 const {handleApi}=await server.ssrLoadModule('/apps/backend/src/index.ts');
+const {generateGymDay}=await server.ssrLoadModule('/src/training/programs/gymEngineBridge.ts');
+const {workoutDraft}=await server.ssrLoadModule('/packages/user-sync/src/workoutSession.ts');
 const {gymLabAvailable,handleGymLab}=await server.ssrLoadModule('/apps/backend/src/gymLab.ts');
 
 const date='2026-12-28';
@@ -41,6 +43,16 @@ test('Q01–Q02 Q06–Q15 Q46 Q49: deterministic goals, independent doses, equip
   assert.ok(validatePlan({...actual.plan,items:[...actual.plan.items,actual.plan.items[0]]},base).includes('DUPLICATE_EXERCISE'));
   assert.ok(validatePlan({...actual.plan,items:[{...actual.plan.items[0],sets:-1}]},base).includes('DOSE_RANGE'));
   assert.ok(validatePlan({...actual.plan,items:[{...actual.plan.items[0],loadKg:60}]},base).includes('UNSUPPORTED_LOAD'));
+});
+
+test('generated prescriptions round-trip through the actual workout storage contract',()=>{
+  let next=0;
+  const id='08000000-0000-4000-8000-000000000000';
+  const generated=generateGymDay({...base,id},'Generated workout',()=>id.slice(0,-4)+String(++next).padStart(4,'0'));
+  const draft=workoutDraft({id,status:'active',startedAt:'2026-12-28T12:01:00.000Z',finishedAt:null,timeZone:'Europe/Budapest',title:generated.day.name,notes:'',
+    gymWorkout:{mode:'custom',day:generated.day,gym:{id,name:'Gym',equipment},training:{mode:'AI Assisted',muscles:['Chest','Legs'],engine:generated.engine}}});
+  assert.equal(draft?.gymWorkout?.training?.engine?.version,'gym-1.0.0');
+  assert.ok(draft.gymWorkout.day.exercises.every(exercise=>exercise.sets.every(set=>set.type==='Working' && set.restSeconds===0)));
 });
 
 test('Q09 Q11 Q25 Q28: direct and indirect exposure, confirmed working sets and as-of corrections',()=>{

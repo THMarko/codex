@@ -22,6 +22,11 @@ const legacyGoals: Record<StrengthGoal,GymGoal> = {
   'Athletic performance':'ATHLETICISM','Personal record':'STRENGTH',
 };
 
+export function saveGymEnginePreference(update:(profile:GymProfile)=>GymProfile) {
+  const stored=JSON.parse(userStorage.getItem(gymModeSettingsKey) ?? '{}') ?? {};
+  userStorage.setItem(gymModeSettingsKey,JSON.stringify({...stored,engine:update(gymEngineProfile())}));
+}
+
 export function gymEngineProfile(goal?: StrengthGoal): GymProfile {
   let saved: Partial<GymProfile> = {};
   try { saved = JSON.parse(userStorage.getItem(gymModeSettingsKey) ?? '{}')?.engine ?? {}; } catch { /* An unreadable preference is unset. */ }
@@ -31,6 +36,10 @@ export function gymEngineProfile(goal?: StrengthGoal): GymProfile {
     goals: Array.isArray(saved.goals) ? gymGoals.filter(item=>saved.goals!.includes(item)) : goal ? [legacyGoals[goal]] : [],
     absMode: saved.absMode==='SELF_AT_END' ? 'SELF_AT_END' : 'ENGINE_WEEKLY',
     priorityMuscles:strings(saved.priorityMuscles), favorite:strings(saved.favorite), avoid:strings(saved.avoid),
+    ...(saved.routineReplacements && typeof saved.routineReplacements==='object' ? {routineReplacements:Object.fromEntries(
+      Object.entries(saved.routineReplacements).filter(([key,value])=>key.length<=150 && typeof value==='string' && value.length<=150).slice(-50))} : {}),
+    ...(Array.isArray(saved.swapDeclines) ? {swapDeclines:saved.swapDeclines.filter(event=>event?.kind==='SWAP_DECLINED' &&
+      typeof event.day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(event.day)).slice(-30)} : {}),
     ...(Number.isInteger(saved.durationMinutes) && saved.durationMinutes!>0 && saved.durationMinutes!<=1440 ? {durationMinutes:saved.durationMinutes} : {}),
   };
 }
@@ -121,12 +130,12 @@ export function gymInput(source:BridgeInput):GymInput {
       groups.includes(muscle)||exerciseGroups({primaryMuscles:[muscle],secondaryMuscles:[]}).some(group=>groups.includes(group))))];
   }
   const targets=resolve(source.groups);
-  const preferences=source.history.flatMap(({draft})=>Object.entries(draft.gymAdjustments?.swaps ?? {}).flatMap(([slot,replacement])=>{
+  const preferences=[...(saved.swapDeclines ?? []),...source.history.flatMap(({draft})=>Object.entries(draft.gymAdjustments?.swaps ?? {}).flatMap(([slot,replacement])=>{
     const original=draft.gymWorkout?.day.exercises.find(item=>item.id===slot)?.exerciseId;
     return draft.status==='completed' && draft.finishedAt && original ? [{
       id:draft.id+'/'+slot,workoutId:draft.id,day:localDay(draft.startedAt,draft.timeZone),exerciseId:replacement.exerciseId,kind:'SWAP' as const,originalId:original,
     }] : [];
-  }));
+  }))];
   const actuals=engineActuals(source.history,catalog);
   const prior=source.history.find(({draft})=>draft.status==='completed' && !!draft.gymWorkout?.training?.engine &&
     draft.gymWorkout.training.muscles.length===source.groups.length && source.groups.every(group=>draft.gymWorkout!.training!.muscles.includes(group)));
@@ -137,7 +146,22 @@ export function gymInput(source:BridgeInput):GymInput {
   if (prior && source.mode==='AI Assisted') {
     const draft=prior.draft;
     const snapshot=draft.gymWorkout!;
-    input.routine=planFromDay(snapshot.day,localDay(draft.startedAt,draft.timeZone),source.mode,source.intent,targets);
+    const routine=planFromDay(snapshot.day,localDay(draft.startedAt,draft.timeZone),source.mode,source.intent,targets);
+    const signature=(day:ProgramDay)=>day.exercises.map(item=>item.exerciseId).sort().join('|');
+    const identity=signature(snapshot.day);
+    const dates=source.history.flatMap(({draft:logged})=>logged.status==='completed' && logged.gymWorkout?.training?.engine &&
+      signature(logged.gymWorkout.day)===identity ? [localDay(logged.startedAt,logged.timeZone)] : []).sort();
+    routine.routineSince=dates[0];
+    const options=new Map(catalog.map(item=>[item.id,item]));
+    const wanted=saved.routineReplacements ?? {};
+    const selected=new Set(routine.items.map(item=>item.exerciseId));
+    routine.items=routine.items.map(item=>{
+      const replacement=Object.hasOwn(wanted,item.exerciseId)?options.get(wanted[item.exerciseId]):undefined;
+      if (!replacement || selected.has(replacement.id) || saved.avoid?.includes(replacement.id)) return item;
+      selected.add(replacement.id);
+      return {...item,exerciseId:replacement.id,loadKg:null,progression:'BASELINE'};
+    });
+    input.routine=routine;
   }
   return input;
 }
@@ -159,8 +183,8 @@ export function generateGymDay(input:GymInput,name:string,newId:()=>string) {
     const source=exercises.get(item.exerciseId)!;
     return {id:newId(),exerciseId:item.exerciseId,name:source.name,equipment:source.equipment,
       measurement:source.measurement ?? 'Reps',priority:source.isolation?'Accessory':'Primary',
-      sets:[{id:newId(),type:'Working',count:item.sets,minimum:item.reps[0],maximum:item.reps[1],...(item.loadKg!==null?{loadKg:item.loadKg}:{})}]};
+      sets:[{id:newId(),type:'Working',count:item.sets,minimum:item.reps[0],maximum:item.reps[1],restSeconds:0,...(item.loadKg!==null?{loadKg:item.loadKg}:{})}]};
   })};
-  return {day,status:result.status,engine:{version:engineVersion,schemaVersion,configVersion:result.configVersion,
+  return {day,plan:result.plan,status:result.status,engine:{version:engineVersion,schemaVersion,configVersion:result.configVersion,
     catalogVersion:result.catalogVersion,seed:result.seed,cutoff:input.cutoff,selfManagedAbs:!!result.plan?.selfManagedAbs} satisfies GymEngineStamp};
 }

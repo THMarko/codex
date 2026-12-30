@@ -26,7 +26,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q01 | Kész | Mind a hat cél elérhető a Settings és a core felületen. |
 | Q02 | Kész | Azonos súlyok, sorrendfüggetlen célhalmaz, üres célból general. |
 | Q03 | Kész | Beállított szintből induló, saját naplóból számolt proxy. |
-| Q04 | Részben | Az egyes izmok külön állapotot és keretet kapnak. Az egymásra épülő többszöri szintlépés történeti állapota további ellenőrzést igényel. |
+| Q04 | Kész | Az izmok külön állapotot és keretet kapnak, a szintlépéshez két heti értékelés kell. |
 | Q05 | Kész | Több kiemelt izom, részhalmazra érvényes bónusz. |
 | Q06 | Kész | 6–8 gyakorlat az elsődleges keresésben, validált részterv megengedett. |
 | Q07 | Kész | 2–4 generált munkasorozat. |
@@ -46,7 +46,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q21 | Kész | Az új motor nem olvas RIR-t. |
 | Q22 | Kész | Ismeretlen kezdősúly esetén üres kalibrációs érték. |
 | Q23 | Részben | Stagnálási megfigyelés és konzervatív HOLD; a tartósan teljesített, alulcélzott volumen növelését külön kell validálni. |
-| Q24 | Részben | Két releváns gyakorlat együttes romlása alapján legfeljebb hétnapos könnyítés. Az egygyakorlatos ismételt heti trigger nincs lezárva. |
+| Q24 | Kész | Legfeljebb hétnapos könnyítés két érintett gyakorlat vagy ugyanazon gyakorlat következő heti, újabb adattal igazolt romlása alapján. |
 | Q25 | Kész | Módfüggetlen, megfigyelt actual normalizálás. |
 | Q26 | Részben | Átfedés és újraértékelés a core-ban, aktualizált volumen a következő generálásnál. Tartós jövőbeli automatikus újraírás nincs lezárva. |
 | Q27 | Kész | Deduplikált Free választások és tudatos cserék adnak preferenciajelet. |
@@ -54,7 +54,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q29 | Kész | Katalogizált izom, mozgásminta, elérhető eszköz, cél, preferencia és napló számít. |
 | Q30 | Kész | Az egyetlen küszöböt elérő első hely kap Recommended jelzést. |
 | Q31 | Kész | Az explicit alternatíva rep- és sorozatcélja a naplóhoz menthető. |
-| Q32 | Részben | 3/6 és elutasítás a core-ban. A tartós csere felületi jóváhagyása még hiányzik. |
+| Q32 | Kész | A 3/6 ismétlésből szabályos jelöltnél explicit felületi jóváhagyás vagy elutasítás menthető. |
 | Q33 | Kész | A gym core bemenetében nincs regenerációs modell. |
 | Q34 | Kész | A gym core nem kapcsolódik Intervals.icu-hoz. |
 | Q35 | Kész | Önálló gym határ. |
