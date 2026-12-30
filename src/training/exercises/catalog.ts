@@ -1,8 +1,10 @@
 import { programMeasurement, type ProgramMeasurement } from '../../../packages/user-sync/src/strengthProgram';
+import { exerciseHungarianName, exerciseMuscleHashtags, muscleHashtagLabels } from './hungarianExerciseTags';
 
 export type Exercise = {
   id: string;
   name: string;
+  hungarianName?: string;
   aliases: string[];
   primaryMuscles: string[];
   secondaryMuscles: string[];
@@ -49,22 +51,46 @@ export function normalizeExerciseSearch(value: string) {
 }
 
 export function indexExercises(exercises: readonly Exercise[]) {
-  return exercises.map(exercise => ({
-    exercise,
-    search: [exercise.name, ...exercise.aliases].map(normalizeExerciseSearch),
-    muscles: [...new Set([...exercise.primaryMuscles, ...exercise.secondaryMuscles].map(muscleGroup))],
-  }));
+  return exercises.map(exercise => {
+    const names = [exercise.name, exerciseHungarianName(exercise), ...exercise.aliases].map(normalizeExerciseSearch);
+    const tags = new Set(exerciseMuscleHashtags(exercise).map(normalizeExerciseSearch));
+    return {
+      exercise, names, tags, search: [...names, ...tags],
+      muscles: [...new Set([...exercise.primaryMuscles, ...exercise.secondaryMuscles].map(muscleGroup))],
+    };
+  });
 }
+
+const muscleQueries = new Map([...muscleHashtagLabels].map(label => [normalizeExerciseSearch(label), normalizeExerciseSearch(label)]));
+muscleQueries.set('felso mell', 'felsomell');
+muscleQueries.set('also mell', 'alsomell');
+muscleQueries.set('hatso vall', 'hatso delta');
 
 export function searchExercises(
   index: ReturnType<typeof indexExercises>,
   filters: { query: string; muscle: string; equipment: string; type: string },
 ): Exercise[] {
-  const terms = normalizeExerciseSearch(filters.query).split(' ').filter(Boolean);
-  return index.filter(({ exercise, search, muscles }) =>
+  const hashtags: string[] = [];
+  const query = normalizeExerciseSearch(filters.query.replace(/(?:^|\s)#([\p{L}\p{M}\p{N}_-]+)/gu, (_, value: string) => {
+    hashtags.push(normalizeExerciseSearch(value));
+    return ' ';
+  }));
+  const exactMuscle = muscleQueries.get(query);
+  const terms = exactMuscle ? [] : query.split(' ').filter(Boolean);
+  const matched = index.filter(({ exercise, names, tags, search, muscles }) =>
     (!filters.muscle || muscles.includes(filters.muscle)) &&
     (!filters.equipment || exercise.equipment === filters.equipment || !!exercise.requiredEquipment?.includes(filters.equipment)) &&
     (!filters.type || exercise.type === filters.type) &&
+    (!exactMuscle || tags.has(exactMuscle)) &&
+    hashtags.every(tag => {
+      const muscle = muscleQueries.get(tag);
+      return muscle ? tags.has(muscle) : [...names, ...tags].some(value => value.startsWith(tag));
+    }) &&
     terms.every(term => search.some(value => value.includes(term))),
-  ).map(({ exercise }) => exercise);
+  );
+  if (query && !exactMuscle) {
+    const rank = ({ names }: (typeof index)[number]) => names.includes(query) ? 0 : names.some(name => name.startsWith(query)) ? 1 : 2;
+    matched.sort((first, second) => rank(first) - rank(second));
+  }
+  return matched.map(({ exercise }) => exercise);
 }

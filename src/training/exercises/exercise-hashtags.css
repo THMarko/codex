@@ -1,0 +1,32 @@
+.exercise-hashtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  margin-block: 6px;
+}
+.exercise-hashtags > span, .exercise-hashtag-filters > button {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 7px;
+  color: var(--muted);
+  font: inherit;
+  font-size: .8rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.exercise-hashtag-filters { gap: 6px; }
+.exercise-hashtag-filters > button {
+  min-height: 44px;
+  padding-inline: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.exercise-hashtag-filters > button[aria-pressed="true"] {
+  border-color: currentColor;
+  color: inherit;
+}
+.library-results .exercise-hashtags, .exercise-detail .exercise-hashtags { margin-block-end: 2px; }
+.gym-swap .exercise-search-result { width: 100%; text-align: start; margin-block: 0; }
+.gym-swap .exercise-search-result .exercise-hashtags { margin-block-end: 2px; }

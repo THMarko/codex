@@ -8,6 +8,7 @@ import ExerciseMuscleMap from './ExerciseMuscleMap';
 import CustomExerciseEditor from './CustomExerciseEditor';
 import { availableAtGym, useStrengthWorkspace, type CustomExercise } from './strengthWorkspace';
 import { useExerciseCatalog } from './useExerciseCatalog';
+import { ExerciseHashtags, MuscleHashtagFilters } from './ExerciseHashtags';
 import './exercise-library.css';
 import './muscle-map.css';
 import './strength-workspace.css';
@@ -21,6 +22,7 @@ function ExerciseDetails({ exercise, availability }: { exercise: Exercise | Cust
   return <section className="exercise-detail" id="exercise-detail" tabIndex={-1} aria-labelledby="exercise-detail-title">
     <h2 id="exercise-detail-title">{exercise.name}</h2>
     <p>{exercise.equipment} · {exercise.type}{custom ? ' · Custom' : ''}</p>
+    <ExerciseHashtags exercise={exercise} />
     {exercise.requiredEquipment && exercise.requiredEquipment.length > 0 && <p>Requires {exercise.requiredEquipment.join(' · ')}</p>}
     {availability && <p>{availability}</p>}
     <ExerciseDemo exerciseId={exercise.id} name={exercise.name} shares={exercise.muscleShares} />
@@ -105,8 +107,9 @@ function Catalog({ catalog, recent, owner, selected, navigate }: LibraryView & {
       availability={currentGym ? (availableAtGym(details, currentGym) ? 'Available at ' : 'Equipment not confirmed at ') + currentGym.name : undefined} /> : <p role="status">This exercise is unavailable.</p>)}
     <div hidden={!!selected}>
     <h2 id="exercise-library-title">Exercise library</h2>
-    <label className="library-search">Search exercises<input type="search" value={filters.query}
+    <label className="library-search">Search exercises<input type="search" value={filters.query} placeholder="Fekvenyomás, #vádli, push-up"
       onChange={event => filter('query', event.target.value)} /></label>
+    <MuscleHashtagFilters query={filters.query} onChange={query => filter('query', query)} />
     {recents.length > 0 && <div className="gym-recent"><h3>Recent exercises</h3>{recents.map(item =>
       <button className="goal-add" type="button" key={item.exerciseId} onClick={() => {
         setSource('all'); setGymFilter(false); setFilters({ ...initialFilters, query: item.name }); setPage(1);
@@ -144,6 +147,7 @@ function Catalog({ catalog, recent, owner, selected, navigate }: LibraryView & {
       return <li key={exercise.id}><a className="feature-shortcut" id={'exercise-result-' + exercise.id}
         href={destinationHref(destination)} onClick={event => openExercise(event, destination)}>
         <span>{exercise.name}</span><small>{exercise.equipment} · {exercise.type}</small>
+        <ExerciseHashtags exercise={exercise} />
       </a></li>;
     })}</ul>
     {pages > 1 && <nav className="exercise-pages" aria-label="Exercise result pages">
