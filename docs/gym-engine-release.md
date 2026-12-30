@@ -11,9 +11,9 @@ A kiindulópont a FORTH Pages éles forrásának Git-commitja, `b6d2509`. A Desk
 | Tervező, validátor és csere | [planner.ts](../packages/engine-core/src/gym/planner.ts), `generateGymSession`, `generateGymWeek`, `validatePlan`, `rankSwapCandidates`, `evaluateCompletedWorkout` |
 | Training és preferenciák | [StrengthSetup](../src/training/programs/StrengthSetup.tsx), [StrengthActive](../src/training/programs/StrengthActive.tsx), [GymEnginePreferences](../src/training/programs/GymEnginePreferences.tsx) |
 | Kiszolgáló és offline napló | [workoutSessions.ts](../apps/backend/src/workoutSessions.ts), meglévő owner-scoped workout sync és műveleti nyugta |
-| Migráció | [edzésterv-pillanatkép és RLS](../supabase/migrations/20261230125953_forth_gym_engine_revisions.sql), [explicit csere dózisvalidálása](../supabase/migrations/20261230130147_forth_gym_swap_dose_validation.sql) |
+| Migráció | [edzésterv-pillanatkép és RLS](../supabase/migrations/20261230125953_forth_gym_engine_revisions.sql), [explicit csere dózisvalidálása](../supabase/migrations/20261230130147_forth_gym_swap_dose_validation.sql), [Free edzés utáni rotáció](../supabase/migrations/20261230164406_forth_gym_free_replanned_rotation.sql) |
 | Lab és replay | [lab.ts](../packages/engine-core/src/gym/lab.ts), [backend gate](../apps/backend/src/gymLab.ts), [felület](../src/training/programs/GymEngineLab.tsx) |
-| Ellenőrzések | [Node tesztek](../tests/forthGymEngine.test.mjs), [Staging SQL](../supabase/tests/forth_gym_engine_revision_test.sql) |
+| Ellenőrzések | [Node tesztek](../tests/forthGymEngine.test.mjs), [Staging revízióteszt](../supabase/tests/forth_gym_engine_revision_test.sql), [Staging rotációs teszt](../supabase/tests/forth_gym_free_replanned_rotation_test.sql) |
 
 A motorazonosító `gym-1.0.0`, a séma `1`, az alap policy `gym-policy-1`. A `gym-policy-1-compact` a Labban elérhető összehasonlító konfiguráció. A táblázatba kerülő edzéspéldány a kezdő pillanatképet, a kiválasztott verziókat és a szerveroldali ujjlenyomatot őrzi. A százalékok, súlyok és céltartományok a specifikáció mérnöki kiinduló értékei.
 
@@ -38,7 +38,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q13 | Kész | Gyakorlatonkénti soft géparány. |
 | Q14 | Kész | A meglévő gym eszközlistája szűr, működik szabad súlyos esetben. |
 | Q15 | Kész | Smith és kábel gépként számolódik. |
-| Q16 | Részben | Kanonikus többtermes előzmények és összevethető szabadsúlyos súlyadat; eltérő vagy ismeretlen gépkonvencióból nincs automatikus emelés. |
+| Q16 | Kész | Kanonikus, többtermes előzmények. A gépskála-azonosító bekerül az edzés pillanatképébe. Gépi súlyprogresszióhoz mindkét terem igazolt, egyező skálája kell. |
 | Q17 | Kész | Kedvenc és kerülendő gyakorlatok a meglévő user-scoped beállításokban. |
 | Q18 | Kész | Explicit csere és meglévő gyakorlatléptetés. |
 | Q19 | Részben | A korábbi elfogadott rutin előnyt kap. A teljes 28 napos változatossági történethez tartós rotációs napló kell. |
@@ -48,7 +48,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q23 | Részben | Stagnálási megfigyelés és konzervatív HOLD; a tartósan teljesített, alulcélzott volumen növelését külön kell validálni. |
 | Q24 | Kész | Legfeljebb hétnapos könnyítés két érintett gyakorlat vagy ugyanazon gyakorlat következő heti, újabb adattal igazolt romlása alapján. |
 | Q25 | Kész | Módfüggetlen, megfigyelt actual normalizálás. |
-| Q26 | Részben | Átfedés és újraértékelés a core-ban, aktualizált volumen a következő generálásnál. Tartós jövőbeli automatikus újraírás nincs lezárva. |
+| Q26 | Kész | Igazolt Free átfedésnél az AI Assisted következő, érintetlen generált programnapja csökkentett sorozatcéllal indulhat. A módosítás saját revízióban, naplórevíziónként egyszer kerül mentésre. A Guided, pinned és megkezdett napok védettek. |
 | Q27 | Kész | Deduplikált Free választások és tudatos cserék adnak preferenciajelet. |
 | Q28 | Részben | A core ismeri az ismeretlen mérést. A jelenlegi napló felülete számot kér a befejezett sorozathoz. |
 | Q29 | Kész | Katalogizált izom, mozgásminta, elérhető eszköz, cél, preferencia és napló számít. |
@@ -68,9 +68,9 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q43 | Kész | Az új motor nem adaptál Together eseményeket. |
 | Q44 | Kész | Tiszta determinisztikus core és korlátos beam keresés, külső AI alapértelmezetten kikapcsolva. |
 | Q45 | Kész | Belső okok a mérnöki kimenetben, a Training az edzést és használható állapotot mutatja. |
-| Q46 | Részben | Független eszköz-, dózis-, egyediség-, idő- és volumenvizsgálat. A mozgásredundancia a rangsorban szerepel. |
+| Q46 | Kész | Független eszköz-, izom-, dózis-, egyediség-, idő- és volumenvizsgálat, mozgásmintánkénti számolással és a tényleges legnagyobb redundancia rögzítésével. |
 | Q47 | Kész a kódban | Staging-owner és feature flag szükséges, szintetikus 1–90 nap, háttérszál, JSON export. |
-| Q48 | Részben | Verziózott pillanatkép, fixture-replay és két policy összevetése. Élő teljes input visszajátszása és felületi visszaállítása még hiányzik. |
+| Q48 | Részben | Verziózott pillanatkép, fixture-replay és két policy összevetése. A Training programelőzményekből régebbi tervet új verzióként lehet visszaállítani. A teljes korábbi élő input visszajátszása nyitott. |
 | Q49 | Kész | Offline számítás a meglévő cache-ből, a hálózati művelet meglévő idempotens sorba kerül. |
 | Q50 | Kész | Progressziót igazolt teljesítmény, dózis, idő, megvalósíthatóság és ritka változatosság korlátozza. |
 

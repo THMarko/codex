@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
-import { findGymEquipment, gymEquipmentLabel, gymEquipmentType,
+import { findGymEquipment, gymEquipmentLabel, gymEquipmentType, gymMachines,
   type GymEquipment, type GymProfile } from '../../../packages/user-sync/src/gymProfile';
 import { readStrengthWorkspace, saveGymProfile, saveGymSettings, useStrengthWorkspace } from './strengthWorkspace';
 import './strength-workspace.css';
@@ -60,7 +60,8 @@ export function GymEditor({ gym, close, done }: { gym: GymProfile; close: () => 
       setRows(current => current.map(item => {
         if (item.key !== picker.row) return item;
         const previous = gymEquipmentType(item);
-        return { ...item, type, label: previous === type || previous === 'Machine' ? item.label : '' };
+        return { ...item, type, label: previous === type || previous === 'Machine' ? item.label : '',
+          comparisonKey: previous === type ? item.comparisonKey : undefined };
       }));
     } else if (picker && rows.length < 50) {
       const row = { key: crypto.randomUUID(), type, label: '' };
@@ -82,6 +83,7 @@ export function GymEditor({ gym, close, done }: { gym: GymProfile; close: () => 
         name: form.get('name'), complete: form.has('complete'), archived: form.has('archived'),
         equipment: rows.map(({ key, type, label }) => ({ type, label,
           minKg: form.get(key + '-minKg'), maxKg: form.get(key + '-maxKg'), stepKg: form.get(key + '-stepKg'),
+          comparisonKey: form.get(key + '-comparisonKey'),
         })),
       });
       done();
@@ -106,6 +108,9 @@ export function GymEditor({ gym, close, done }: { gym: GymProfile; close: () => 
               .map(([field, label, min]) => <label key={field}>{label}<input name={`${item.key}-${field}`} type="number"
                 min={min} max={2000} step="0.01" inputMode="decimal" defaultValue={item[field]} /></label>)}
           </div>
+          {(gymMachines as readonly string[]).includes(gymEquipmentType(item)) && <label>Machine scale ID (optional)
+            <input key={item.type} name={item.key+'-comparisonKey'} maxLength={48} defaultValue={item.comparisonKey} />
+            <small>Use the same ID only for machines with comparable kg settings.</small></label>}
           <div className="strength-actions">
             <button type="button" className="goal-add" aria-label={'Change ' + title} aria-expanded={editing}
               onClick={event => editing ? closePicker() : openPicker(event, item.key)}>Change equipment</button>

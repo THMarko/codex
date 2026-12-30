@@ -1,7 +1,7 @@
 import { canPerformExercise, type ExerciseEquipmentNeeds } from '../../user-sync/src/gymProfile';
 import { gymSessionDay, orderedGymExercises } from '../../user-sync/src/gymAdjustment';
 import { gymLoggedVolume, gymSetKey, gymSetType } from '../../user-sync/src/gymSet';
-import type { MuscleGroup, TrainingMode } from '../../user-sync/src/strengthSession';
+import { applyGymVolumeAdjustment, type MuscleGroup, type TrainingMode } from '../../user-sync/src/strengthSession';
 import type { PlannedExercise, ProgramDay, ProgramMeasurement, StrengthGoal } from '../../user-sync/src/strengthProgram';
 import type { WorkoutDraft } from '../../user-sync/src/workoutSession';
 
@@ -32,7 +32,9 @@ export function sessionAlternatives(catalog: readonly SessionExercise[], groups:
 }
 
 export function recordedExerciseOrder(draft: WorkoutDraft) {
-  const day = draft.gymWorkout && gymSessionDay(draft.gymWorkout.day, draft.gymAdjustments?.added);
+  const snapshot=draft.gymWorkout;
+  const prescription=snapshot && (applyGymVolumeAdjustment(snapshot.day,snapshot.training?.engine?.adaptation) ?? snapshot.day);
+  const day = prescription && gymSessionDay(prescription, draft.gymAdjustments?.added);
   return day ? orderedGymExercises(day, draft.gymAdjustments?.order) : [];
 }
 

@@ -61,6 +61,8 @@ export const PARAMETER_REGISTRY: readonly Parameter[] = [
     swapRank:'weighted similarity, pattern, goal, equipment, history and preference', utility:'weighted coverage, goals, continuity, ratio, efficiency and redundancy' }).map(([id, formula]) =>
     ({ id, group:'derived' as const, contract:'finite ratio, count or nullable evidence', formula, consumer:'planning and adaptation',
       provenance:'Gym master specification', paramVersion:active.version, hard:false, decision:true })),
+  { id:'movementQuality', group:'derived', contract:'counts with nullable 0–1 pair redundancy', formula:'classified movements and max weighted pair similarity',
+    consumer:'independent diagnostics', provenance:'Gym master specification', paramVersion:active.version, hard:false, decision:false },
   ...['plan','diagnostics','status','engineVersion','schemaVersion'].map(id => ({ id, group:'output' as const, contract:'GymResult',
     consumer:'Training or Engine Lab', provenance:'engine evaluation', paramVersion:active.version, hard:false, decision:false })),
 ];

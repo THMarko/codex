@@ -15,7 +15,7 @@ import type { ActivePlan } from '../activePlan';
 import { cachedGymPrograms, readRotation } from './programApi';
 import type { useGymWorkout } from './GymWorkout';
 import { StrengthShell, readLocal, writeLocal } from './strengthUi';
-import { generateGymDay, gymEngineEnabled, gymInput } from './gymEngineBridge';
+import { futureVolumeAdjustment, generateGymDay, gymEngineEnabled, gymInput } from './gymEngineBridge';
 import type { GymEngineStamp } from '../../../packages/user-sync/src/strengthSession';
 
 export const setupSteps = ['gym', 'focus', 'muscles', 'mode'] as const;
@@ -129,7 +129,15 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
   const version = library.catalog?.metadata.version;
   const targetKey = target.join('/');
   const equipmentWeights = personalGym?.equipment ?? sharedGym?.profile.equipment;
-  const equipmentKey = JSON.stringify(equipmentWeights ?? []);
+  const equipmentKey = JSON.stringify([equipmentWeights ?? [], gym?.machineScales ?? []]);
+  const generatedRotation = rotation?.program.draft.generation;
+  const rotationStamp = useMemo(() => {
+    if (!gymEngineEnabled || mode!=='AI Assisted' || !rotationRoutine || unavailable.length || !gym || !version ||
+      generatedRotation?.version!=='strength-plan-3' || generatedRotation.edited || step!=='mode') return undefined;
+    const input=gymInput({id:rotationRoutine.id,owner,date:day,cutoff:new Date().toISOString(),gym,exercises:catalog,
+      catalogVersion:version,mode,groups:target,intent:'PLAN_DAY',history,goal,equipmentWeights});
+    return futureVolumeAdjustment(input,rotationRoutine,history);
+  },[mode,rotationRoutine,unavailable.length,gym?.id,version,generatedRotation,step,owner,day,catalog,targetKey,history,goal,equipmentKey]);
   const preview = useMemo(() => {
     if (!modern || !mode || !gym || !version || !targetKey || step !== 'mode') return undefined;
     return generateGymDay(gymInput({ id:'preview', owner, date:day, cutoff:new Date().toISOString(), gym,
@@ -151,6 +159,7 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
     let source: GymWorkoutSource;
     let engine: GymEngineStamp | undefined;
     if (rotation && rotationRoutine && !unavailable.length && (mode === 'Guided' || mode === 'AI Assisted')) {
+      if (mode==='AI Assisted') engine=rotationStamp;
       source = { day: rotationRoutine, programId: rotation.program.programId, programRevision: rotation.program.revision,
         programName: rotation.program.draft.name, rotationRevision: rotation.selectionRevision };
     } else {

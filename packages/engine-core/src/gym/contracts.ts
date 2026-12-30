@@ -52,5 +52,6 @@ export type GymResult = {
   status: 'VALID' | 'PARTIAL_VALIDATED' | 'NO_FEASIBLE_PLAN' | 'INVALID' | 'USER_CONTROLLED';
   plan: GymPlan | null;
   engineVersion: string; schemaVersion: number; configVersion: string; catalogVersion: string; seed: number;
-  diagnostics: { issues: string[]; nodes: number; minutes: number; machineRatio: number | null; volume: Exposure; lighter: string[] };
+  diagnostics: { issues: string[]; nodes: number; minutes: number; machineRatio: number | null; volume: Exposure; lighter: string[];
+    movementCounts: Record<string,number>; maximumRedundancy: number | null };
 };

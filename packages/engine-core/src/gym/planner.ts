@@ -2,7 +2,7 @@ import { canPerformExercise } from '../../../user-sync/src/gymProfile';
 import { compareText, dayNumber, localDate } from '../dates';
 import { engineVersion, gymPolicy, schemaVersion, type GymPolicy } from './config';
 import { gymGoals, type Exposure, type GymExercise, type GymGoal, type GymInput, type GymPlan, type GymResult, type RepRange, type TrainingExercise } from './contracts';
-import { addDose, clip, getProgression, knownActuals, lighterMuscles, mean, muscleLevels, muscleVector, sumWindow, weeklyMonday, workoutsByDay } from './history';
+import { addDose, clip, getProgression, knownActuals, lighterMuscles, mean, muscleLevels, muscleVector, sumWindow, weeklyMonday, workingSets, workoutsByDay } from './history';
 
 const abs = new Set(['abs','abdominals','obliques']);
 const validMuscle = (value: string) => /^[a-z][a-z -]{0,49}$/i.test(value) && !Object.hasOwn(Object.prototype,value);
@@ -139,7 +139,7 @@ function validate(input:GymInput, plan:GymPlan, context:Context) {
   const seen=new Set<string>();
   let volume:Exposure={};
   if (plan.id!==input.id || plan.date!==input.date || plan.mode!==input.mode || plan.intent!==input.intent ||
-    !plan.generated || plan.state!=='PLANNED') issues.add('INVALID_SNAPSHOT');
+    !plan.generated || plan.state!=='PLANNED' || JSON.stringify([...plan.target].sort(compareText))!==JSON.stringify(context.target)) issues.add('INVALID_SNAPSHOT');
   if (!plan.items.length || plan.items.length>policy.exerciseCount[2]) issues.add('EXERCISE_COUNT');
   for (const item of plan.items) {
     const exercise=context.known.get(item.exerciseId);
@@ -158,6 +158,25 @@ function validate(input:GymInput, plan:GymPlan, context:Context) {
   if (input.profile.durationMinutes!==undefined && estimatedMinutes(plan.items,policy)>input.profile.durationMinutes) issues.add('TIME_CAP');
   if (!!plan.selfManagedAbs!==(input.profile.absMode==='SELF_AT_END')) issues.add('ABS_POLICY');
   return [...issues];
+}
+function planQuality(plan:GymPlan|null,context:Context) {
+  const exercises=(plan?.items ?? []).flatMap(item=>{
+    const exercise=context.known.get(item.exerciseId);
+    return exercise?[exercise]:[];
+  });
+  const counts:Record<string,number>=Object.create(null);
+  let maximumRedundancy:number|null=null;
+  for (const [index,exercise] of exercises.entries()) {
+    const movement=exercise.pattern ?? 'UNKNOWN';
+    counts[movement]=(counts[movement] ?? 0)+1;
+    for (const prior of exercises.slice(0,index)) {
+      const similarity=weightedJaccard(context.vectors.get(exercise.id)!,context.vectors.get(prior.id)!);
+      const samePattern=Number(!!exercise.pattern && exercise.pattern===prior.pattern);
+      const redundancy=context.policy.redundant[0]*similarity+context.policy.redundant[1]*samePattern;
+      maximumRedundancy=Math.max(maximumRedundancy ?? 0,redundancy);
+    }
+  }
+  return {movementCounts:Object.fromEntries(Object.entries(counts).sort(([a],[b])=>compareText(a,b))),maximumRedundancy};
 }
 export function validatePlan(plan:GymPlan,input:GymInput) { return validate(input,plan,prepare(input)); }
 
@@ -189,7 +208,8 @@ export function generateGymSession(input:GymInput):GymResult {
   const versions={engineVersion,schemaVersion,configVersion:policy.version,catalogVersion:input.catalogVersion,seed:input.seed};
   const pack=(status:GymResult['status'],plan:GymPlan|null,issues:string[],nodes=0,volume:Exposure={}):GymResult=>({
     ...versions,status,plan,diagnostics:{issues,nodes,volume,minutes:estimatedMinutes(plan?.items ?? [],policy),
-      machineRatio:machineRatio((plan?.items ?? []).map(item=>context.known.get(item.exerciseId)!).filter(Boolean)),lighter:context.lighter}
+      machineRatio:machineRatio((plan?.items ?? []).map(item=>context.known.get(item.exerciseId)!).filter(Boolean)),lighter:context.lighter,
+      ...planQuality(plan,context)}
   });
   if (input.routine && (input.routine.state==='STARTED' || input.routine.pinned || input.mode==='Guided'))
     return pack('USER_CONTROLLED',input.routine,['PRESERVED_ROUTINE']);
@@ -365,6 +385,59 @@ export function evaluateCompletedWorkout(input:GymInput, id:string, next:GymPlan
   if (!excess) return null;
   const result=generateGymSession(current);
   return result.status==='VALID' || result.status==='PARTIAL_VALIDATED' ? result : null;
+}
+
+// Versioned rotation days keep their exercise IDs, ordering, rep ranges and suggested
+// weights. Only the volatile count for an unstarted occurrence can be reduced.
+export function reduceUpcomingRotation(input:GymInput, evidenceId:string, next:GymPlan) {
+  if (next.state!=='PLANNED' || !next.generated || next.pinned || next.mode!=='AI Assisted' ||
+    next.date<input.date || !next.items.length) return null;
+  const scoped={...input,id:next.id,date:next.date,target:next.target,mode:next.mode,intent:next.intent};
+  const context=prepare(scoped);
+  const evidence=context.actuals.find(actual=>actual.id===evidenceId);
+  if (!evidence || evidence.mode!=='Free' || dayNumber(next.date)-dayNumber(evidence.day)>=7) return null;
+
+  const exposure=(items:readonly TrainingExercise[])=>items.reduce((dose,item)=>
+    addDose(dose,context.vectors.get(item.exerciseId) ?? {},item.sets),{} as Exposure);
+  const before=exposure(next.items);
+  const free=workingSets(evidence).reduce((dose,set)=>addDose(dose,context.vectors.get(set.exerciseId) ?? {},1),{} as Exposure);
+  const overlapAxes=Object.keys(before).filter(muscle=>(free[muscle] ?? 0)>0);
+  const planned=sum(Object.values(before));
+  const overlap=planned ? sum(overlapAxes.map(muscle=>Math.min(before[muscle],free[muscle])))/planned : 0;
+  const policy=context.policy;
+  if (overlap<policy.adaptation.overlap && !overlapAxes.some(muscle=>free[muscle]>=policy.adaptation.sharedSets)) return null;
+  const overage=(volume:Exposure,muscle:string)=>{
+    const left=context.targets[muscle] ?? 0;
+    const total=volume[muscle] ?? 0;
+    const hard=Math.max(0,...context.windows.map(base=>total+(base[muscle] ?? 0)-context.caps[muscle]));
+    return Math.max(total-left,hard,0);
+  };
+  if (!overlapAxes.some(muscle=>overage(before,muscle)>0)) return null;
+  if (next.items.some(item=>{
+    const exercise=context.known.get(item.exerciseId);
+    return !exercise || !context.permitted(exercise) || !Number.isInteger(item.sets) ||
+      item.sets<policy.workingSets[0] || item.sets>policy.workingSets[2] || !eligibleRange(item.reps,policy);
+  })) return null;
+
+  const items=next.items.map(item=>({...item}));
+  let remaining=before;
+  while (overlapAxes.some(muscle=>overage(remaining,muscle)>0)) {
+    const candidates=items.flatMap((item,index)=>{
+      if (item.sets<=policy.workingSets[0]) return [];
+      const vector=context.vectors.get(item.exerciseId)!;
+      const gain=sum(overlapAxes.map(muscle=>Math.min(vector[muscle] ?? 0,overage(remaining,muscle))));
+      return gain>0 ? [{item,index,gain}] : [];
+    }).sort((a,b)=>b.gain-a.gain || Number(context.favorite.has(a.item.exerciseId))-Number(context.favorite.has(b.item.exerciseId))
+      || compareText(a.item.exerciseId,b.item.exerciseId));
+    const best=candidates[0];
+    if (!best) break;
+    items[best.index].sets--;
+    remaining=exposure(items);
+  }
+  const changes=items.flatMap((item,index)=>item.sets<next.items[index].sets?[{exerciseId:item.exerciseId,count:item.sets}]:[]);
+  if (!changes.length || !capCompatible(context,remaining) ||
+    scoped.profile.durationMinutes!==undefined && estimatedMinutes(items,policy)>scoped.profile.durationMinutes) return null;
+  return {evidenceId:evidence.id,evidenceRevision:evidence.revision,overlap,changes,plan:{...next,items},volume:remaining};
 }
 
 export function engineWeekLabel(date:string) { return localDate(weeklyMonday(dayNumber(date))); }

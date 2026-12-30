@@ -1,13 +1,13 @@
 import { engineVersion, schemaVersion } from '../../../packages/engine-core/src/gym/config';
 import { gymGoals, type GymActual, type GymExercise, type GymInput, type GymPlan, type GymProfile, type GymGoal, type TrainingExercise } from '../../../packages/engine-core/src/gym/contracts';
-import { generateGymSession } from '../../../packages/engine-core/src/gym/planner';
+import { generateGymSession, reduceUpcomingRotation } from '../../../packages/engine-core/src/gym/planner';
 import { exerciseGroups } from '../../../packages/engine-core/src/strengthSession';
 import { gymSessionDay } from '../../../packages/user-sync/src/gymAdjustment';
 import { gymSetKey, gymSetType } from '../../../packages/user-sync/src/gymSet';
-import { gymEquipmentType, gymMachines, type GymEquipment } from '../../../packages/user-sync/src/gymProfile';
+import { gymEquipmentType, gymMachines, type GymEquipment, type GymMachineScale } from '../../../packages/user-sync/src/gymProfile';
 import { gymModeSettingsKey } from '../../../packages/user-sync/src/contract';
 import type { ProgramDay, StrengthGoal } from '../../../packages/user-sync/src/strengthProgram';
-import type { GymEngineStamp, MuscleGroup, TrainingMode } from '../../../packages/user-sync/src/strengthSession';
+import { applyGymVolumeAdjustment, type GymEngineStamp, type MuscleGroup, type TrainingMode } from '../../../packages/user-sync/src/strengthSession';
 import type { WorkoutGym } from '../../../packages/user-sync/src/workoutSession';
 import { userStorage } from '../../sync/storage';
 import type { Exercise } from '../exercises/catalog';
@@ -57,7 +57,14 @@ function patternOf(name: string) {
   return tags.find(([test])=>test.test(label))?.[1];
 }
 
-export function engineCatalog(exercises: readonly Exercise[], equipmentWeights:readonly GymEquipment[]=[]): GymExercise[] {
+function matchingMachine(exercise:{equipment:string;requiredEquipment?:readonly string[]}, scales:readonly GymMachineScale[]) {
+  const direct=scales.find(item=>item.equipment===exercise.equipment);
+  if (direct) return direct;
+  const matched=scales.filter(item=>exercise.requiredEquipment?.includes(item.equipment));
+  return matched.length===1 ? matched[0] : undefined;
+}
+
+export function engineCatalog(exercises: readonly Exercise[], equipmentWeights:readonly GymEquipment[]=[], scales:readonly GymMachineScale[]=[]): GymExercise[] {
   return exercises.flatMap(exercise=>{
     const measurement = exerciseMeasurement(exercise);
     if (exercise.type!=='Strength' || (measurement!=='Reps' && measurement!=='Weight + reps') || !exercise.primaryMuscles.length) return [];
@@ -65,13 +72,13 @@ export function engineCatalog(exercises: readonly Exercise[], equipmentWeights:r
       freeWeights.has(exercise.equipment) ? 'FREE_WEIGHT' : exercise.equipment==='Bodyweight' ? 'BODYWEIGHT' : 'OTHER';
     const pattern = patternOf(exercise.name);
     const isolation = !!pattern && ['arms/curl','arms/extension','legs/extension','legs/flexion','legs/calf','push/fly','push/raise','core/flexion'].includes(pattern);
-    // Legacy machine records lack a verified cross-machine resistance convention.
-    const matched = equipmentWeights.filter(item=>gymEquipmentType(item)===exercise.equipment);
-    const entry = matched.length===1 ? matched[0] : undefined;
-    const rangeKg = entry && entry.minKg!==undefined && entry.maxKg!==undefined && entry.stepKg!==undefined
+    const machine=category==='MACHINE' ? matchingMachine(exercise,scales) : undefined;
+    const matched=equipmentWeights.filter(item=>gymEquipmentType(item)===exercise.equipment);
+    const entry=machine ?? (category==='FREE_WEIGHT' && matched.length===1 ? matched[0] : undefined);
+    const rangeKg=entry && entry.minKg!==undefined && entry.maxKg!==undefined && entry.stepKg!==undefined
       ? {minimum:entry.minKg,maximum:entry.maxKg,step:entry.stepKg} : undefined;
-    const resistance = category==='FREE_WEIGHT' && measurement==='Weight + reps' ?
-      {scheme:'legacy-kg-entry/'+exercise.id,...(rangeKg ? {rangeKg} : {})} : undefined;
+    const scheme=category==='FREE_WEIGHT' ? 'legacy-kg-entry/'+exercise.id : machine ? 'machine/'+machine.equipment+'/'+machine.key : null;
+    const resistance=scheme && measurement==='Weight + reps' ? {scheme,...(rangeKg?{rangeKg}:{})} : undefined;
     return [{ id:exercise.id,name:exercise.name,equipment:exercise.equipment,requiredEquipment:exercise.requiredEquipment,
       category,measurement,primary:exercise.primaryMuscles,secondary:exercise.secondaryMuscles,aliases:exercise.legacyIds,pattern,isolation,resistance }];
   });
@@ -88,7 +95,7 @@ export function engineActuals(history:readonly LocalWorkout[], catalog:readonly 
     const snapshot=draft.gymWorkout;
     if (!snapshot || draft.status!=='completed' || !draft.finishedAt ||
       snapshot.mode==='scheduled' && snapshot.schedule.sport!=='Strength training') return [];
-    const day=gymSessionDay(snapshot.day,draft.gymAdjustments?.added);
+    const day=gymSessionDay(applyGymVolumeAdjustment(snapshot.day,snapshot.training?.engine?.adaptation) ?? snapshot.day,draft.gymAdjustments?.added);
     const slots = new Map(day.exercises.map(exercise=>[exercise.id,exercise]));
     const mode=snapshot.training?.mode ?? (snapshot.mode==='freestyle'?'Free':'Guided');
     const sets=(draft.gymSets ?? []).flatMap(set=>{
@@ -98,8 +105,10 @@ export function engineActuals(history:readonly LocalWorkout[], catalog:readonly 
       if (!slot || !group || !exercise) return [];
       const measurement=set.replacement?.measurement ?? slot.measurement;
       const reps = ['Weight + reps','Reps'].includes(measurement) && Number.isSafeInteger(set.value) && set.value>0 && !set.parts?.length ? set.value : null;
+      const machine=exercise.category==='MACHINE' ? matchingMachine(exercise,snapshot.gym?.machineScales ?? []) : undefined;
+      const scheme=exercise.category==='MACHINE' ? (machine ? 'machine/'+machine.equipment+'/'+machine.key : null) : exercise.resistance?.scheme ?? null;
       return [{id:gymSetKey(set),exerciseId:exercise.id,working:gymSetType(group,set)!=='Warm-up',completed:true,
-        reps,load:reps!==null && typeof set.loadKg==='number' ? set.loadKg : null,unit:'KG' as const,scheme:exercise.resistance?.scheme ?? null}];
+        reps,load:reps!==null && typeof set.loadKg==='number' ? set.loadKg : null,unit:'KG' as const,scheme}];
     });
     const planned=mode==='Free' ? [] : day.exercises.flatMap(exercise=>{
       const original=mapped.get(exercise.exerciseId);
@@ -123,7 +132,7 @@ type BridgeInput = {
 };
 
 export function gymInput(source:BridgeInput):GymInput {
-  const catalog=engineCatalog(source.exercises,source.equipmentWeights);
+  const catalog=engineCatalog(source.exercises,source.equipmentWeights,source.gym.machineScales);
   const saved=gymEngineProfile(source.goal);
   function resolve(groups:readonly string[]) {
     return [...new Set(catalog.flatMap(exercise=>[...exercise.primary,...exercise.secondary]).filter(muscle=>
@@ -174,6 +183,28 @@ export function planFromDay(day:ProgramDay,date:string,mode:TrainingMode,intent:
       loadKg:sets.loadKg ?? null,progression:'HOLD' as const} satisfies TrainingExercise];
   });
   return {id:day.id,date,mode,intent,state:'PLANNED',target,items,generated:true};
+}
+
+export function futureVolumeAdjustment(input:GymInput,day:ProgramDay,history:readonly LocalWorkout[]):GymEngineStamp | undefined {
+  const used=new Set(history.flatMap(({draft})=>{
+    const item=draft.gymWorkout?.training?.engine?.adaptation;
+    return item ? [item.workoutId] : [];
+  }));
+  const latestFree=[...(input.actuals ?? [])].filter(actual=>actual.mode==='Free' && actual.completed && actual.revision>0 &&
+    actual.knownAt<=input.cutoff && actual.day<=input.date && !used.has(actual.id)).sort((a,b)=>b.knownAt.localeCompare(a.knownAt) || a.id.localeCompare(b.id))[0];
+  if (!latestFree || day.exercises.some(exercise=>exercise.sets.length!==1 || exercise.sets[0].type!=='Working')) return undefined;
+  const next=planFromDay(day,input.date,'AI Assisted','PLAN_DAY',input.target);
+  if (next.items.length!==day.exercises.length) return undefined;
+  const result=reduceUpcomingRotation(input,latestFree.id,next);
+  if (!result) return undefined;
+  const groups=result.changes.flatMap(change=>{
+    const exercise=day.exercises.find(item=>item.exerciseId===change.exerciseId);
+    return exercise ? [{id:exercise.sets[0].id,count:change.count}] : [];
+  });
+  if (!groups.length) return undefined;
+  return {version:engineVersion,schemaVersion,configVersion:input.configVersion ?? 'gym-policy-1',
+    catalogVersion:input.catalogVersion,seed:input.seed,cutoff:input.cutoff,selfManagedAbs:input.profile.absMode==='SELF_AT_END',
+    adaptation:{workoutId:result.evidenceId,revision:result.evidenceRevision,groups}};
 }
 
 export function generateGymDay(input:GymInput,name:string,newId:()=>string) {

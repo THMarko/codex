@@ -216,7 +216,8 @@ export function StrengthActive({ session, workout, owner, back, review }: {
         slot.exerciseId === exercise.id && slot.groupId === group.id && slot.number > planned).map(slot => slot.number);
       const numbers = [...new Set([...required, ...optional])].sort((a, b) => a - b);
       if (!numbers.length) numbers.push(1);
-      return numbers.map(number => ({ exercise, group, number, extra: number > group.count ? true as const : undefined, replacement }));
+      const originalCount=draft.gymWorkout?.day.exercises.find(item=>item.id===exercise.id)?.sets.find(item=>item.id===group.id)?.count ?? group.count;
+      return numbers.map(number => ({ exercise, group, number, extra: number > originalCount ? true as const : undefined, replacement }));
     });
   }
 
@@ -233,7 +234,8 @@ export function StrengthActive({ session, workout, owner, back, review }: {
     const measurement = replacement?.measurement ?? target.exercise.measurement;
     const loadKg = load.trim() && gymSetLoad(measurement) ? Number(load) : undefined;
     const recordedAt = existing?.recordedAt ?? new Date(Math.max(Date.now(), Date.parse(draft.startedAt))).toISOString();
-    const performed = gymSet({ ...draft.gymWorkout!.day, exercises: [target.exercise] }, {
+    const original=draft.gymWorkout!.day.exercises.find(item=>item.id===target.exercise.id) ?? target.exercise;
+    const performed = gymSet({ ...draft.gymWorkout!.day, exercises: [original] }, {
       ...existing, exerciseId: target.exercise.id, groupId: target.group.id, number: target.number,
       recordedAt, value: value.trim() ? Number(value) : NaN, loadKg, extra: target.extra, replacement: existing ? existing.replacement : target.replacement,
       recommendation: existing?.recommendation ?? (training.mode !== 'Free' && training.mode !== 'Manual'

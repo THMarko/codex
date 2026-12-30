@@ -103,6 +103,12 @@ export function parseProgramDraft(input: unknown): ProgramDraft {
   }) };
 }
 
+export function prepareProgramRestore(previous:ProgramVersion, latest:ProgramVersion, operationId:string):ProgramChange {
+  if (previous.programId!==latest.programId || !Number.isSafeInteger(previous.revision) ||
+    previous.revision<1 || previous.revision>=latest.revision) throw new RangeError('Choose an earlier version of this program.');
+  return parseProgramChange({programId:latest.programId,baseRevision:latest.revision,operationId,draft:previous.draft});
+}
+
 export function parseProgramChange(value: unknown): ProgramChange {
   const change = value as ProgramChange | null;
   if (!change || typeof change.programId !== 'string' || !uuid.test(change.programId) ||

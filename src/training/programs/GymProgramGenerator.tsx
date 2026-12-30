@@ -3,9 +3,8 @@ import { dayNumber, isoWeekday, localDate } from '../../../packages/engine-core/
 import { gymGoals, type GymGoal, type GymPlan } from '../../../packages/engine-core/src/gym/contracts';
 import { strengthSplits, type ProgramDraft, type StrengthSplit } from '../../../packages/user-sync/src/strengthProgram';
 import type { MuscleGroup } from '../../../packages/user-sync/src/strengthSession';
-import { gymEquipmentByType } from '../../../packages/user-sync/src/gymProfile';
 import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
-import { useStrengthWorkspace } from '../exercises/strengthWorkspace';
+import { useStrengthWorkspace, workoutGymSnapshot } from '../exercises/strengthWorkspace';
 import { ProgramSummary } from './ProgramSummary';
 import { generateGymDay, gymEngineProfile, gymInput } from './gymEngineBridge';
 import type { StrengthPlannerContext } from './StrengthPlanGenerator';
@@ -52,8 +51,7 @@ export default function GymProgramGenerator({owner,context,close,reviewDraft}:{
         for (const [index,day] of projected.entries()) {
           const event=focus[split][index];
           const id=crypto.randomUUID();
-          const input=gymInput({id,owner,date:day,cutoff,gym:{id:gym?.id ?? 'bodyweight',name:gym?.name ?? 'Bodyweight',
-            equipment:gym?[...gymEquipmentByType(gym.equipment)]:[]},equipmentWeights:gym?.equipment,
+          const input=gymInput({id,owner,date:day,cutoff,gym:workoutGymSnapshot(gym) ?? {id:'bodyweight',name:'Bodyweight',equipment:[]},equipmentWeights:gym?.equipment,
             exercises:[...catalog.exercises,...exercises.filter(entry=>!entry.archived)],catalogVersion:catalog.metadata.version,
             mode:'AI Assisted',groups:event.muscles,intent:'PLAN_DAY',history});
           const generated=generateGymDay({...input,future,openDates:projected.slice(index),profile:{...input.profile,goals}},event.name,()=>crypto.randomUUID());

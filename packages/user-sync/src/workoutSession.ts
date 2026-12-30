@@ -1,5 +1,6 @@
-import { readStrengthResult, readStrengthSetup, type StrengthResult, type StrengthSetup } from './strengthSession';
+import { applyGymVolumeAdjustment, readStrengthResult, readStrengthSetup, type StrengthResult, type StrengthSetup } from './strengthSession';
 import { isRevision, uuid } from './contract';
+import { readGymScales, type GymMachineScale } from './gymProfile';
 import type { TrainingPreferences } from './trainingPreferences';
 import { parseProgramDraft, type ProgramDay } from './strengthProgram';
 import { gymAddedExercises, gymAdjustment, gymAdjustments, gymSessionDay, gymSlot, type GymSlot, type GymAddedExercise, type GymAdjustment, type GymAdjustments } from './gymAdjustment';
@@ -22,7 +23,7 @@ export type GymWorkoutSource = { day: ProgramDay } & (
   | { mode: 'custom' }
   | { mode: 'freestyle'; programId?: never; programRevision?: never; programName?: never; rotationRevision?: never }
 );
-export type WorkoutGym = { id: string; name: string; equipment?: string[]; complete?: boolean };
+export type WorkoutGym = { id: string; name: string; equipment?: string[]; complete?: boolean; machineScales?:GymMachineScale[] };
 export type GymWorkout = GymWorkoutSource & { gym: WorkoutGym | null; checkIn?: GymCheckIn; training?: StrengthSetup };
 
 export type SessionStatus = 'active' | 'completed' | 'abandoned';
@@ -67,7 +68,10 @@ function gymWorkoutSnapshot(value: GymWorkout, sessionId: string): GymWorkout | 
   if (equipment !== undefined && (!Array.isArray(equipment) || equipment.length > 50 ||
     !equipment.every(item => typeof item === 'string' && item.trim() && item.length <= 80))) return null;
   if (value.gym?.complete !== undefined && typeof value.gym.complete !== 'boolean') return null;
+  const scales=value.gym?.machineScales===undefined ? undefined : readGymScales(value.gym.machineScales,equipment ?? []);
+  if (scales===null) return null;
   const gym = value.gym ? { id: value.gym.id.toLowerCase(), name: value.gym.name.trim(),
+    ...(scales?.length ? {machineScales:scales} : {}),
     ...(equipment ? { equipment: [...new Set(equipment)] } : {}), ...(value.gym.complete === undefined ? {} : { complete: value.gym.complete }) } : null;
   const checkIn: GymCheckIn = {};
   if (value.checkIn !== undefined) {
@@ -82,6 +86,8 @@ function gymWorkoutSnapshot(value: GymWorkout, sessionId: string): GymWorkout | 
   }
   const training = value.training === undefined ? undefined : readStrengthSetup(value.training);
   if (training === null || training && (!gym || value.mode === 'scheduled' && value.schedule?.sport !== 'Strength training')) return null;
+  const adaptation=training?.engine?.adaptation;
+  if (adaptation && (value.mode!==undefined || !value.rotationRevision || !applyGymVolumeAdjustment(value.day,adaptation))) return null;
   const context = { gym, ...(Object.keys(checkIn).length ? { checkIn } : {}), ...(training ? { training } : {}) };
   function sessionDay(day: ProgramDay) {
     return day.exercises.length ? parseProgramDraft({ name: day.name, days: [day] }).days[0]

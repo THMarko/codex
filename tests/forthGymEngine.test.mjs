@@ -5,14 +5,16 @@ import { createServer } from 'vite';
 
 const server=await createServer({configFile:false,appType:'custom',optimizeDeps:{noDiscovery:true,include:[]},server:{middlewareMode:true,ws:false,hmr:false,watch:null}});
 after(()=>server.close());
-const {generateGymSession,generateGymWeek,validatePlan,rankSwapCandidates,machineRatio,permanentSwapSuggestion,evaluateCompletedWorkout} =
+const {generateGymSession,generateGymWeek,validatePlan,rankSwapCandidates,machineRatio,permanentSwapSuggestion,evaluateCompletedWorkout,reduceUpcomingRotation} =
   await server.ssrLoadModule('/packages/engine-core/src/gym/planner.ts');
 const {gymPolicy,parameterCounts,PARAMETER_REGISTRY}=await server.ssrLoadModule('/packages/engine-core/src/gym/config.ts');
 const {muscleVector,getProgression,knownActuals,workingSets,performanceTrend}=await server.ssrLoadModule('/packages/engine-core/src/gym/history.ts');
 const {syntheticCatalog,simulateGymScenario,replayEngineRevision}=await server.ssrLoadModule('/packages/engine-core/src/gym/lab.ts');
 const {handleApi}=await server.ssrLoadModule('/apps/backend/src/index.ts');
-const {generateGymDay}=await server.ssrLoadModule('/src/training/programs/gymEngineBridge.ts');
+const {engineActuals,engineCatalog,generateGymDay}=await server.ssrLoadModule('/src/training/programs/gymEngineBridge.ts');
 const {workoutDraft}=await server.ssrLoadModule('/packages/user-sync/src/workoutSession.ts');
+const {applyGymVolumeAdjustment}=await server.ssrLoadModule('/packages/user-sync/src/strengthSession.ts');
+const {prepareProgramRestore}=await server.ssrLoadModule('/packages/user-sync/src/strengthProgram.ts');
 const {gymLabAvailable,handleGymLab}=await server.ssrLoadModule('/apps/backend/src/gymLab.ts');
 
 const date='2026-12-28';
@@ -33,6 +35,9 @@ test('Q01–Q02 Q06–Q15 Q46 Q49: deterministic goals, independent doses, equip
   assert.deepEqual(validatePlan(actual.plan,base),[]);
   assert.ok(actual.plan.items.every(item=>item.sets>=2 && item.sets<=4 && item.reps[0]>=5 && item.reps[1]<=20));
   assert.ok(actual.diagnostics.nodes<=10_000);
+  assert.equal(Object.values(actual.diagnostics.movementCounts).reduce((a,b)=>a+b,0),actual.plan.items.length);
+  assert.ok(actual.diagnostics.maximumRedundancy>=0 && actual.diagnostics.maximumRedundancy<=1);
+  assert.ok(validatePlan({...actual.plan,target:['chest']},base).includes('INVALID_SNAPSHOT'));
   const home=generateGymSession({...base,equipment:['Dumbbell'],profile:{...profile,absMode:'SELF_AT_END'}});
   assert.ok(home.plan);
   assert.equal(home.diagnostics.machineRatio,0);
@@ -90,6 +95,30 @@ test('Q16 Q20–Q24 Q28: compatible progression requires complete new evidence a
   assert.equal(performanceTrend(exercise,decline.slice(0,3),gymPolicy()).state,'UNKNOWN');
 });
 
+test('Q16: compares the same machine scale across gyms and keeps incompatible logs in history',()=>{
+  const raw={id:'standard-press',name:'Chest Press',type:'Strength',primaryMuscles:['chest'],secondaryMuscles:['triceps'],equipment:'Machine',
+    requiredEquipment:['Chest Press'],aliases:[],measurement:'Weight + reps'};
+  const scale={equipment:'Chest Press',key:'stack-a',minKg:40,maxKg:80,stepKg:2.5};
+  const catalog=engineCatalog([raw],[],[scale]);
+  const [exercise]=catalog;
+  const expected=exercise.resistance.scheme;
+  const slot={id:'same-slot',exerciseId:exercise.id,measurement:'Weight + reps',sets:[{id:'group',type:'Working',count:2,minimum:8,maximum:12}]};
+  function sample(day,weight,reps,key,gymId) {
+    return {revision:1,draft:{id:day,status:'completed',startedAt:day+'T08:00:00.000Z',finishedAt:day+'T08:30:00.000Z',timeZone:'UTC',
+      gymWorkout:{training:{mode:'Guided'},day:{exercises:[slot]},gym:{id:gymId,machineScales:key?[{...scale,key}]:[]}},
+      gymSets:Array.from({length:2},(_,index)=>({exerciseId:slot.id,groupId:'group',number:index+1,value:reps,loadKg:weight}))}};
+  }
+  const first=sample('2026-12-15',60,10,scale.key,'gym-a');
+  const later=sample('2026-12-19',60,11,scale.key,'gym-b');
+  assert.deepEqual(engineActuals([first,later],catalog).map(actual=>actual.sets[0].scheme),[expected,expected]);
+  assert.deepEqual(getProgression(exercise,engineActuals([first,later],catalog),gymPolicy()),{loadKg:62.5,progression:'INCREASE'});
+  const different=sample('2026-12-21',60,11,'stack-b','gym-c');
+  const mixed=engineActuals([first,different],catalog);
+  assert.equal(mixed.length,2);
+  assert.notEqual(mixed[1].sets[0].scheme,expected);
+  assert.equal(getProgression(exercise,mixed,gymPolicy()).progression,'HOLD');
+});
+
 test('Q17–Q19 Q29–Q32 Q38–Q40: swap ranking and user-controlled modes preserve snapshots',()=>{
   const outcome=generateGymSession(base);
   assert.equal(generateGymSession({...base,mode:'Free'}).status,'USER_CONTROLLED');
@@ -116,6 +145,46 @@ test('Q26 Q33–Q37 Q41–Q44 Q46: fixed weekly bounds and out-of-scope inputs',
   assert.ok(week.every(outcome=>outcome.status!=='INVALID'));
   assert.equal(evaluateCompletedWorkout({...base,actuals:[]},'unknown',{...plan.plan,state:'STARTED'}),null);
   assert.equal(machineRatio(syntheticCatalog.filter(item=>['smith-press','cable-row','db-press'].includes(item.id))),2/3);
+});
+
+test('Q26: an overlapping Free workout can reduce only the next unstarted generated rotation',()=>{
+  const next={id:'program-day',date:'2026-12-30',state:'PLANNED',mode:'AI Assisted',intent:'PLAN_DAY',generated:true,target:['chest','hamstrings'],
+    items:[{exerciseId:'db-press',sets:3,reps:[8,12],loadKg:40,progression:'HOLD'},
+      {exerciseId:'db-rdl',sets:3,reps:[8,12],loadKg:60,progression:'HOLD'}]};
+  const actual=(exerciseId,count)=>({id:'confirmed-free',revision:2,mode:'Free',day:'2026-12-29',knownAt:'2026-12-29T18:00:00.000Z',
+    completed:true,sets:Array.from({length:count},(_,index)=>({id:String(index),exerciseId,working:true,completed:true,reps:null,
+      load:null,unit:null,scheme:null}))});
+  const input={...base,date:'2026-12-29',cutoff:'2026-12-30T12:00:00.000Z'};
+  const call=(evidence, plan=next)=>reduceUpcomingRotation({...input,actuals:[evidence]},evidence.id,plan);
+  const result=call(actual('db-press',7));
+  assert.deepEqual(result.changes,[{exerciseId:'db-press',count:2}]);
+  assert.equal(result.evidenceRevision,2);
+  assert.deepEqual(result.plan.items[1],next.items[1]);
+  assert.equal(result.plan.items[0].loadKg,next.items[0].loadKg);
+  assert.equal(next.items[0].sets,3);
+  assert.equal(call(actual('db-press',2)),null);
+  assert.equal(call(actual('db-curl',7)),null);
+  assert.equal(call(actual('db-press',7),{...next,state:'STARTED'}),null);
+  assert.equal(call(actual('db-press',7),{...next,mode:'Guided'}),null);
+  assert.equal(call(actual('db-press',7),{...next,pinned:true}),null);
+});
+
+test('Q26 Q48: apply a versioned en-route reduction and restore a program as a reviewed new revision',()=>{
+  const id='08000000-0000-4000-8000-000000000010';
+  const group='08000000-0000-4000-8000-000000000011';
+  const day={id,name:'Day A',exercises:[{id:'08000000-0000-4000-8000-000000000012',exerciseId:'db-press',
+    name:'Press',equipment:'Dumbbell',measurement:'Weight + reps',priority:'Primary',sets:[{id:group,type:'Working',count:3,minimum:8,maximum:12,restSeconds:0}]}]};
+  const adjustment={workoutId:'08000000-0000-4000-8000-000000000013',revision:1,groups:[{id:group,count:2}]};
+  assert.equal(applyGymVolumeAdjustment(day,adjustment).exercises[0].sets[0].count,2);
+  assert.equal(applyGymVolumeAdjustment(day,{...adjustment,groups:[{id:group,count:4}]}),null);
+  assert.equal(day.exercises[0].sets[0].count,3);
+  const old={programId:id,revision:1,savedAt:'2026-12-01T00:00:00.000Z',draft:{name:'Previous',days:[day]}};
+  const current={...old,revision:3,draft:{name:'Current',days:[day]}};
+  const restored=prepareProgramRestore(old,current,group);
+  assert.equal(restored.baseRevision,3);
+  assert.equal(restored.draft.name,'Previous');
+  assert.equal(current.draft.name,'Current');
+  assert.throws(()=>prepareProgramRestore(current,old,group),RangeError);
 });
 
 test('Q47–Q50: bounded, isolated scenarios, replay, versions and registry',()=>{

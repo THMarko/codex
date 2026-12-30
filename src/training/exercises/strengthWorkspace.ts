@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { customExercisePrefix, gymProfilePrefix, gymSettingsKey, uuid } from '../../../packages/user-sync/src/contract';
-import { canPerformExercise, gymEquipment, gymEquipmentByType, parseGymProfile, type GymProfile } from '../../../packages/user-sync/src/gymProfile';
+import { canPerformExercise, gymEquipment, gymEquipmentByType, gymScales, parseGymProfile, type GymProfile } from '../../../packages/user-sync/src/gymProfile';
 export { freeGymEquipment, gymMachines, gymEquipmentType, gymEquipment, parseGymProfile, type GymEquipment, type GymProfile } from '../../../packages/user-sync/src/gymProfile';
 import { userStorage, userStorageChanged } from '../../sync/storage';
 import type { Exercise } from './catalog';
@@ -64,7 +64,10 @@ function list<T>(prefix: string, parse: (id: string, value: unknown) => T) {
 }
 
 export function workoutGymSnapshot(gym: GymProfile | undefined) {
-  return gym ? { id: gym.id, name: gym.name, equipment: [...gymEquipmentByType(gym.equipment)], complete: gym.complete } : null;
+  if (!gym) return null;
+  const machineScales=gymScales(gym.equipment);
+  return { id:gym.id,name:gym.name,equipment:[...gymEquipmentByType(gym.equipment)],complete:gym.complete,
+    ...(machineScales.length ? {machineScales} : {}) };
 }
 
 export function readStrengthWorkspace() {

@@ -116,7 +116,8 @@ export function canPerformExercise(exercise: ExerciseEquipmentNeeds, available: 
     (available.has(item) || (item === 'Flat Bench' || item === 'Incline Bench') && available.has('Adjustable Bench')));
 }
 
-export type GymEquipment = { type: string; label: string; minKg?: number; maxKg?: number; stepKg?: number };
+export type GymEquipment = { type: string; label: string; minKg?: number; maxKg?: number; stepKg?: number; comparisonKey?:string };
+export type GymMachineScale = { equipment:string; key:string; minKg?:number; maxKg?:number; stepKg?:number };
 export type GymProfile = { id: string; name: string; complete: boolean; archived: boolean; equipment: GymEquipment[] };
 export type GymProfileSnapshot = Pick<GymProfile, 'name' | 'complete' | 'equipment'>;
 
@@ -150,9 +151,49 @@ export function parseGymProfile(id: string, source: unknown): GymProfile {
     const maxKg = weight(value.maxKg, 0);
     const stepKg = weight(value.stepKg, 0.01);
     if (minKg !== undefined && maxKg !== undefined && minKg > maxKg) throw new Error('Minimum weight exceeds maximum weight.');
-    return { type, label: label(value.label), minKg, maxKg, stepKg };
+    const comparisonKey=scaleKey(value.comparisonKey);
+    if (comparisonKey && !(gymMachines as readonly string[]).includes(gymEquipmentType({type,label:label(value.label)}))) {
+      throw new Error('A comparison ID can be added to a confirmed machine.');
+    }
+    return { type, label: label(value.label), minKg, maxKg, stepKg, ...(comparisonKey ? {comparisonKey} : {}) };
   });
   return { id, name, complete: item.complete === true, archived: item.archived === true, equipment };
+}
+
+function scaleKey(value:unknown):string|undefined {
+  if (value===undefined || value===null || value==='') return undefined;
+  if (typeof value!=='string' || !/^[a-z0-9][a-z0-9_.-]{0,47}$/i.test(value.trim())) throw new Error('Use a machine comparison ID of up to 48 letters, digits, dots or dashes.');
+  return value.trim().toLowerCase();
+}
+
+export function readGymScales(input:unknown,equipment:readonly string[]):GymMachineScale[]|null {
+  if (!Array.isArray(input) || input.length>50) return null;
+  const known=new Set(equipment);
+  const seen=new Set<string>();
+  try {
+    const rows:GymMachineScale[]=[];
+    for (const item of input) {
+      const row=record(item);
+      if (typeof row.equipment!=='string' || !(gymMachines as readonly string[]).includes(row.equipment) ||
+        !known.has(row.equipment) || seen.has(row.equipment)) return null;
+      const key=scaleKey(row.key);
+      const minKg=weight(row.minKg,0),maxKg=weight(row.maxKg,0),stepKg=weight(row.stepKg,0.01);
+      if (!key || minKg!==undefined && maxKg!==undefined && minKg>maxKg) return null;
+      seen.add(row.equipment);
+      rows.push({equipment:row.equipment,key,...(minKg===undefined?{}:{minKg}),...(maxKg===undefined?{}:{maxKg}),...(stepKg===undefined?{}:{stepKg})});
+    }
+    return rows.sort((a,b)=>a.equipment.localeCompare(b.equipment));
+  } catch {return null;}
+}
+
+export function gymScales(items:readonly GymEquipment[]):GymMachineScale[] {
+  const machines=items.map(item=>({item,type:gymEquipmentType(item)}));
+  return machines.flatMap(({item,type})=>{
+    if (!item.comparisonKey || !(gymMachines as readonly string[]).includes(type) ||
+      machines.filter(other=>other.type===type).length!==1) return [];
+    return [{equipment:type,key:item.comparisonKey,...(item.minKg===undefined?{}:{minKg:item.minKg}),
+      ...(item.maxKg===undefined?{}:{maxKg:item.maxKg}),...(item.stepKg===undefined?{}:{stepKg:item.stepKg})}];
+  });
 }
 
 export function gymProfileSnapshot({ name, complete, equipment }: GymProfile): GymProfileSnapshot {
