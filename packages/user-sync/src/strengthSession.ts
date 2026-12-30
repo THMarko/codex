@@ -36,7 +36,7 @@ function engineStamp(value: unknown): GymEngineStamp | null {
   const { version, schemaVersion, configVersion, catalogVersion, seed, cutoff, selfManagedAbs, adaptation:raw } = value as GymEngineStamp;
   const adaptation=raw===undefined ? undefined : readGymVolumeAdjustment(raw);
   if (adaptation===null) return null;
-  return version==='gym-1.0.0' && schemaVersion===1 && /^gym-policy-1(?:-compact)?$/.test(configVersion) &&
+  return version==='gym-1.0.0' && schemaVersion===1 && /^gym-policy-(?:1(?:-compact)?|2)$/.test(configVersion) &&
     typeof catalogVersion==='string' && catalogVersion.length>0 && catalogVersion.length<=100 && Number.isSafeInteger(seed) &&
     typeof cutoff==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(cutoff) &&
     Number.isFinite(Date.parse(cutoff)) && typeof selfManagedAbs==='boolean'

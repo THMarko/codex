@@ -4,7 +4,7 @@ import { gymGoals, type GymActual, type GymExercise, type GymInput, type GymPlan
 import { addDose, dateSeries, muscleVector, performanceTrend, workingSets } from './history';
 import { generateGymSession, rankSwapCandidates } from './planner';
 
-const pattern = ['PROGRESS','STEADY','PLATEAU','DECLINE','INCOMPLETE','FREE_OVERLAP','SWAPS','SKIP'] as const;
+const pattern = ['PROGRESS','STEADY','PLATEAU','DECLINE','INCOMPLETE','FREE_OVERLAP','FREE_DISJOINT','SWAPS','REORDER','GYM_CHANGE','SKIP'] as const;
 export type LabScenario = {
   date:string; days:number; seed:number; gym:'HOME'|'JUNGLE'|'CUSTOM'; behavior:typeof pattern[number];
   profile:GymProfile; mode:GymInput['mode']; intent:GymInput['intent']; target?:readonly string[];
@@ -79,6 +79,8 @@ export function labScenario(raw:unknown):LabScenario {
 
 function simulate(scenario:LabScenario,configVersion?:string) {
   const known=new Map(syntheticCatalog.map(item=>[item.id,item]));
+  const venueCatalog=syntheticCatalog.map(exercise=>exercise.category==='MACHINE' && exercise.resistance
+    ? {...exercise,resistance:{...exercise.resistance,scheme:exercise.resistance.scheme+'/second-gym'}} : exercise);
   const actuals:GymActual[]=[];
   const evaluations:GymResult[]=[];
   const swaps:ReturnType<typeof rankSwapCandidates>[]=[];
@@ -89,8 +91,11 @@ function simulate(scenario:LabScenario,configVersion?:string) {
   let prior:GymPlan|undefined;
   const preferences:NonNullable<GymInput['preferences']>[number][]=[];
   for (const [index,date] of trainDates.entries()) {
+    const changedGym=scenario.behavior==='GYM_CHANGE' && index>=Math.max(1,Math.floor(trainDates.length/2));
+    const catalog=changedGym ? venueCatalog : syntheticCatalog;
+    const atGym=changedGym ? scenario.gym+'/second' : scenario.gym;
     const input:GymInput={id:'synthetic/'+date,date,cutoff:date+'T12:00:00.000Z',userId:'synthetic',catalogVersion:'gym-lab-catalog-1',
-      seed:scenario.seed,configVersion,mode:scenario.mode,intent:scenario.intent,profile:scenario.profile,equipment,catalog:syntheticCatalog,
+      seed:scenario.seed,configVersion,mode:scenario.mode,intent:scenario.intent,profile:scenario.profile,equipment,catalog,
       target,actuals,preferences,routine:scenario.mode==='AI Assisted'?prior:undefined,openDates:trainDates.slice(index)};
     const outcome=generateGymSession(input);
     evaluations.push(outcome);
@@ -107,15 +112,20 @@ function simulate(scenario:LabScenario,configVersion?:string) {
     const replacement=alternatives[0];
     if (replacement) preferences.push({id:plan.id+'/swap',workoutId:plan.id,day:date,
       exerciseId:replacement.exerciseId,originalId:plan.items[0].exerciseId,kind:'SWAP'});
-    const items=replacement ? [{...plan.items[0],exerciseId:replacement.exerciseId,sets:replacement.sets,reps:replacement.reps,loadKg:replacement.loadKg},...plan.items.slice(1)] : plan.items;
+    const prescription=replacement ? [{...plan.items[0],exerciseId:replacement.exerciseId,sets:replacement.sets,reps:replacement.reps,loadKg:replacement.loadKg},...plan.items.slice(1)] : plan.items;
     const nowOffset=Number(scenario.behavior==='PROGRESS')*(index%3)-
       Number(scenario.behavior==='DECLINE')*Math.min(4,Math.floor(index/2));
     const id='actual/'+date;
-    const free=scenario.mode==='Free' || scenario.behavior==='FREE_OVERLAP' && index%3===1;
+    const outside=scenario.behavior==='FREE_DISJOINT' && index%3===1 ? catalog.find(exercise=>
+      equipment.includes(exercise.equipment) && [...exercise.primary,...exercise.secondary].every(muscle=>!target.includes(muscle))) : undefined;
+    const free=scenario.mode==='Free' || scenario.behavior==='FREE_OVERLAP' && index%3===1 || !!outside;
+    const items=outside ? [{exerciseId:outside.id,sets:2,reps:[8,12] as const,loadKg:null}] :
+      scenario.behavior==='REORDER' ? [...prescription].reverse() : prescription;
+    const sessionCatalog=new Map(catalog.map(exercise=>[exercise.id,exercise]));
     actuals.push({id,revision:1,day:date,knownAt:date+'T18:00:00.000Z',completed:true,mode:free?'Free':scenario.mode,
-      planId:free?undefined:plan.id,planned:free?undefined:items,gymId:scenario.gym,
+      planId:free?undefined:plan.id,planned:free?undefined:prescription,gymId:atGym,
       sets:items.flatMap(item=>Array.from({length:item.sets},(_,number)=>{
-        const exercise=known.get(item.exerciseId)!;
+        const exercise=sessionCatalog.get(item.exerciseId)!;
         const incomplete=scenario.behavior==='INCOMPLETE' && number%2===1;
         return {id:id+'/'+item.exerciseId+'/'+number,exerciseId:item.exerciseId,working:true,completed:true,
           reps:incomplete?null:Math.max(1,item.reps[0]+nowOffset),load:incomplete||!exercise.resistance?null:item.loadKg ?? 50,
@@ -124,7 +134,7 @@ function simulate(scenario:LabScenario,configVersion?:string) {
   }
   const policy=gymPolicy(configVersion);
   const counts=evaluations.reduce((total,result)=>({...total,[result.status]:(total[result.status] ?? 0)+1}),{} as Record<string,number>);
-  const trends=syntheticCatalog.map(exercise=>({exerciseId:exercise.id,...performanceTrend(exercise,actuals,policy)})).filter(item=>item.state!=='UNKNOWN');
+  const trends=(scenario.behavior==='GYM_CHANGE' && trainDates.length>1 ? venueCatalog : syntheticCatalog).map(exercise=>({exerciseId:exercise.id,...performanceTrend(exercise,actuals,policy)})).filter(item=>item.state!=='UNKNOWN');
   const weekly = new Map<string,Record<string,number>>();
   for (const activity of actuals) {
     const day=dayNumber(activity.day);
@@ -146,11 +156,20 @@ export function simulateGymScenario(input:unknown) {
   const comparison=scenario.compareVersion ? simulate(scenario,scenario.compareVersion) : null;
   const differences=comparison ? primary.evaluations.flatMap((result,index)=>{
     const alternate=comparison.evaluations[index];
-    const first=result.plan?.items.map(item=>item.exerciseId) ?? [];
-    const second=alternate.plan?.items.map(item=>item.exerciseId) ?? [];
-    return first.join()===second.join()?[]:[{date:result.plan?.date ?? alternate.plan?.date,primary:first,comparison:second}];
+    const first={status:result.status,items:result.plan?.items ?? [],volume:result.diagnostics.volume};
+    const second={status:alternate.status,items:alternate.plan?.items ?? [],volume:alternate.diagnostics.volume};
+    return JSON.stringify(first)===JSON.stringify(second) ? [] :
+      [{date:result.plan?.date ?? alternate.plan?.date,primary:first,comparison:second}];
   }):[];
   return {scenario,parameters:parameterCounts(),policies:gymPolicies,primary,comparison,differences};
+}
+
+export function runGymLabFixture(input:unknown) {
+  const fixture=input && typeof input==='object' && 'scenario' in input ? input as Partial<ReturnType<typeof simulateGymScenario>> : null;
+  const report=simulateGymScenario(fixture ? fixture.scenario : input);
+  const replayMatches=fixture ? JSON.stringify([fixture.primary,fixture.comparison])===
+    JSON.stringify([report.primary,report.comparison]) : null;
+  return {...report,replayMatches};
 }
 
 export function replayEngineRevision(input:GymInput, expected:GymResult) {

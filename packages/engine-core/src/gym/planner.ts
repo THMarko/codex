@@ -2,7 +2,7 @@ import { canPerformExercise } from '../../../user-sync/src/gymProfile';
 import { compareText, dayNumber, localDate } from '../dates';
 import { engineVersion, gymPolicy, schemaVersion, type GymPolicy } from './config';
 import { gymGoals, type Exposure, type GymExercise, type GymGoal, type GymInput, type GymPlan, type GymResult, type RepRange, type TrainingExercise } from './contracts';
-import { addDose, clip, getProgression, knownActuals, lighterMuscles, mean, muscleLevels, muscleVector, sumWindow, weeklyMonday, workingSets, workoutsByDay } from './history';
+import { addDose, clip, getProgression, knownActuals, lighterMuscles, mean, muscleLevels, muscleVector, plateauSetCap, sumWindow, weeklyMonday, workingSets, workoutsByDay } from './history';
 
 const abs = new Set(['abs','abdominals','obliques']);
 const validMuscle = (value: string) => /^[a-z][a-z -]{0,49}$/i.test(value) && !Object.hasOwn(Object.prototype,value);
@@ -150,6 +150,8 @@ function validate(input:GymInput, plan:GymPlan, context:Context) {
     if (!context.target.some(muscle=>(vector[muscle] ?? 0)>=policy.roleWeights[1])) issues.add('IRRELEVANT_EXERCISE');
     if (!Number.isInteger(item.sets) || item.sets<policy.workingSets[0] || item.sets>policy.workingSets[2] ||
       !eligibleRange(item.reps,policy) || exercise.reps && (item.reps[0]<exercise.reps[0] || item.reps[1]>exercise.reps[1])) issues.add('DOSE_RANGE');
+    const plateauCap=plateauSetCap(exercise,context.actuals,context.date,item.reps,policy);
+    if (plateauCap!==null && item.sets>plateauCap) issues.add('PLATEAU_TARGET');
     const expected=getProgression(exercise,context.actuals,policy,exercise.primary.some(muscle=>context.lighter.includes(muscle)));
     if (item.loadKg!==expected.loadKg || item.progression!==expected.progression) issues.add('UNSUPPORTED_LOAD');
     volume=addDose(volume,vector,item.sets);
@@ -180,7 +182,7 @@ function planQuality(plan:GymPlan|null,context:Context) {
 }
 export function validatePlan(plan:GymPlan,input:GymInput) { return validate(input,plan,prepare(input)); }
 
-type Option={ exercise:GymExercise; vector:Exposure; reps:RepRange; goal:number; pref:number; continuity:number; fit:number; lighter:boolean };
+type Option={ exercise:GymExercise; vector:Exposure; reps:RepRange; goal:number; pref:number; continuity:number; fit:number; plateauCap:number|null; lighter:boolean };
 type State={ options:Option[]; items:TrainingExercise[]; volume:Exposure; rank:number; tie:string; novelty:number };
 const empty:State={options:[],items:[],volume:{},rank:0,tie:'',novelty:0};
 function ratioFit(context:Context,options:readonly Option[]) {
@@ -225,7 +227,8 @@ export function generateGymSession(input:GymInput):GymResult {
     if (!context.target.some(muscle=>(vector[muscle] ?? 0)>=policy.roleWeights[1])) continue;
     const relevant=Object.entries(vector).filter(([muscle])=>targetSet.has(muscle));
     const fit=sum(relevant.map(([,value])=>value))/sum(Object.values(vector));
-    pool.push({exercise,vector,reps:chooseRepRange(exercise,context.goals,policy,previous.get(exercise.id)?.reps),
+    const reps=chooseRepRange(exercise,context.goals,policy,previous.get(exercise.id)?.reps);
+    pool.push({exercise,vector,reps,plateauCap:plateauSetCap(exercise,context.actuals,context.date,reps,policy),
       goal:goalFit(exercise,context.goals),pref:context.preference(exercise.id),
       continuity:previous.has(exercise.id) ? policy.continuity[0] : context.recorded.has(exercise.id) ? policy.continuity[1] : policy.continuity[2],
       fit,lighter:exercise.primary.some(muscle=>context.lighter.includes(muscle))});
@@ -264,6 +267,7 @@ export function generateGymSession(input:GymInput):GymResult {
         const [minimum,defaultSets,maximum]=policy.workingSets;
         const sets=option.lighter ? [Math.max(minimum,Math.round(defaultSets*policy.adaptation.lighterFactor))] : [defaultSets,minimum,maximum];
         for (const count of sets) {
+          if (option.plateauCap!==null && count>option.plateauCap) continue;
           if (nodes++>=policy.nodeBudget) { nodes=policy.nodeBudget; break; }
           const volume=addDose(state.volume,option.vector,count);
           if (!capCompatible(context,volume)) continue;

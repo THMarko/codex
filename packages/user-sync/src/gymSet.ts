@@ -11,7 +11,7 @@ export type GymSet = {
   exerciseId: string;
   groupId: string;
   number: number;
-  value: number;
+  value: number | null;
   loadKg?: number;
   recordedAt: string;
   extra?: true;
@@ -44,12 +44,12 @@ export function gymRestAfterSet(group: PlannedSets, actual: GymSet, smart = fals
   if (group.restSeconds !== undefined || !smart) return group.restSeconds ?? 0;
   if (type === 'Warm-up') return 45;
   if (type === 'Drop' || type === 'Rest-pause' || type === 'Failure') return 120;
-  return actual.loadKg !== undefined && actual.value <= 6 ? 150 : 90;
+  return actual.loadKg !== undefined && actual.value !== null && actual.value <= 6 ? 150 : 90;
 }
 
 export function gymLoggedVolume(set: GymSet, measurement: ProgramMeasurement) {
   if (measurement !== 'Weight + reps' && measurement !== 'Reps') return 0;
-  return (set.loadKg ?? 0) * set.value + (set.parts ?? []).reduce((sum, part) => sum + (part.loadKg ?? 0) * part.value, 0);
+  return (set.value !== null && set.loadKg !== undefined ? set.loadKg * set.value : 0) + (set.parts ?? []).reduce((sum, part) => sum + (part.loadKg ?? 0) * part.value, 0);
 }
 
 export function gymSetLinksAreValid(sets: readonly GymSet[]) {
@@ -149,7 +149,7 @@ export function gymSet(day: ProgramDay, value: unknown, startedAt: string): GymS
   if (!exercise || !group || !measurement || (item.replacement !== undefined && (!replacement || replacement.exerciseId === exercise.exerciseId)) || !Number.isInteger(item.number) ||
     (item.extra === true ? item.number <= group.count || item.number > group.count + maxExtraSetsPerGroup
       : item.extra !== undefined || item.number < 1 || item.number > group.count) ||
-    !validGymValue(item.value, measurement) ||
+    (item.value !== null && !validGymValue(item.value, measurement)) ||
     typeof item.recordedAt !== 'string' || !Number.isFinite(time) || new Date(time).toISOString() !== item.recordedAt ||
     item.recordedAt < startedAt ||
     !validGymLoad(item.loadKg, measurement)

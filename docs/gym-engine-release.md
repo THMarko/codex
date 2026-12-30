@@ -11,11 +11,11 @@ A kiindulópont a FORTH Pages éles forrásának Git-commitja, `b6d2509`. A Desk
 | Tervező, validátor és csere | [planner.ts](../packages/engine-core/src/gym/planner.ts), `generateGymSession`, `generateGymWeek`, `validatePlan`, `rankSwapCandidates`, `evaluateCompletedWorkout` |
 | Training és preferenciák | [StrengthSetup](../src/training/programs/StrengthSetup.tsx), [StrengthActive](../src/training/programs/StrengthActive.tsx), [GymEnginePreferences](../src/training/programs/GymEnginePreferences.tsx) |
 | Kiszolgáló és offline napló | [workoutSessions.ts](../apps/backend/src/workoutSessions.ts), meglévő owner-scoped workout sync és műveleti nyugta |
-| Migráció | [edzésterv-pillanatkép és RLS](../supabase/migrations/20261230125953_forth_gym_engine_revisions.sql), [explicit csere dózisvalidálása](../supabase/migrations/20261230130147_forth_gym_swap_dose_validation.sql), [Free edzés utáni rotáció](../supabase/migrations/20261230164406_forth_gym_free_replanned_rotation.sql) |
+| Migráció | [edzésterv-pillanatkép és RLS](../supabase/migrations/20261230125953_forth_gym_engine_revisions.sql), [explicit csere dózisvalidálása](../supabase/migrations/20261230130147_forth_gym_swap_dose_validation.sql), [Free edzés utáni rotáció](../supabase/migrations/20261230164406_forth_gym_free_replanned_rotation.sql), [második policy engedélyezése](../supabase/migrations/20261230165518_forth_gym_monitored_policy.sql) |
 | Lab és replay | [lab.ts](../packages/engine-core/src/gym/lab.ts), [backend gate](../apps/backend/src/gymLab.ts), [felület](../src/training/programs/GymEngineLab.tsx) |
 | Ellenőrzések | [Node tesztek](../tests/forthGymEngine.test.mjs), [Staging revízióteszt](../supabase/tests/forth_gym_engine_revision_test.sql), [Staging rotációs teszt](../supabase/tests/forth_gym_free_replanned_rotation_test.sql) |
 
-A motorazonosító `gym-1.0.0`, a séma `1`, az alap policy `gym-policy-1`. A `gym-policy-1-compact` a Labban elérhető összehasonlító konfiguráció. A táblázatba kerülő edzéspéldány a kezdő pillanatképet, a kiválasztott verziókat és a szerveroldali ujjlenyomatot őrzi. A százalékok, súlyok és céltartományok a specifikáció mérnöki kiinduló értékei.
+A motorazonosító `gym-1.0.0`, a séma `1`, az alap policy `gym-policy-2`. A `gym-policy-1` és `gym-policy-1-compact` a Lab változatlanul elérhető összehasonlító konfigurációi. A táblázatba kerülő edzéspéldány a kezdő pillanatképet, a kiválasztott verziókat és a szerveroldali ujjlenyomatot őrzi. A százalékok, súlyok és céltartományok a specifikáció mérnöki kiinduló értékei.
 
 ## Követelménykövetés
 
@@ -45,12 +45,12 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q20 | Kész | Teljes összevethető munkasorozatok és ismert eszközlépcső szükséges. |
 | Q21 | Kész | Az új motor nem olvas RIR-t. |
 | Q22 | Kész | Ismeretlen kezdősúly esetén üres kalibrációs érték. |
-| Q23 | Részben | Stagnálási megfigyelés és konzervatív HOLD; a tartósan teljesített, alulcélzott volumen növelését külön kell validálni. |
+| Q23 | Kész | Két külön héten négy friss, teljesen mért, azonos feltételek mellett elvégzett, cél alatti edzésnél a következő generált terv sorozatkerete eggyel csökkenhet. Más platónál HOLD. |
 | Q24 | Kész | Legfeljebb hétnapos könnyítés két érintett gyakorlat vagy ugyanazon gyakorlat következő heti, újabb adattal igazolt romlása alapján. |
 | Q25 | Kész | Módfüggetlen, megfigyelt actual normalizálás. |
 | Q26 | Kész | Igazolt Free átfedésnél az AI Assisted következő, érintetlen generált programnapja csökkentett sorozatcéllal indulhat. A módosítás saját revízióban, naplórevíziónként egyszer kerül mentésre. A Guided, pinned és megkezdett napok védettek. |
 | Q27 | Kész | Deduplikált Free választások és tudatos cserék adnak preferenciajelet. |
-| Q28 | Részben | A core ismeri az ismeretlen mérést. A jelenlegi napló felülete számot kér a befejezett sorozathoz. |
+| Q28 | Kész | A Trainingből tényleges teljesítés üres mérőmezőkkel is rögzíthető. A revízióban az ismeretlen eredmény `null`, a sorozat izomdózisként felhasználható, teljesítményre nem szolgál bizonyítékul. |
 | Q29 | Kész | Katalogizált izom, mozgásminta, elérhető eszköz, cél, preferencia és napló számít. |
 | Q30 | Kész | Az egyetlen küszöböt elérő első hely kap Recommended jelzést. |
 | Q31 | Kész | Az explicit alternatíva rep- és sorozatcélja a naplóhoz menthető. |
@@ -69,10 +69,18 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q44 | Kész | Tiszta determinisztikus core és korlátos beam keresés, külső AI alapértelmezetten kikapcsolva. |
 | Q45 | Kész | Belső okok a mérnöki kimenetben, a Training az edzést és használható állapotot mutatja. |
 | Q46 | Kész | Független eszköz-, izom-, dózis-, egyediség-, idő- és volumenvizsgálat, mozgásmintánkénti számolással és a tényleges legnagyobb redundancia rögzítésével. |
-| Q47 | Kész a kódban | Staging-owner és feature flag szükséges, szintetikus 1–90 nap, háttérszál, JSON export. |
+| Q47 | Kész a kódban | Staging-owner és feature flag szükséges. Szintetikus 1–90 nap, háttérszál, JSON export és visszajátszás, külön teremváltási, átrendezési és eltérő izomcsoportot érintő Free forgatókönyvekkel. |
 | Q48 | Részben | Verziózott pillanatkép, fixture-replay és két policy összevetése. A Training programelőzményekből régebbi tervet új verzióként lehet visszaállítani. A teljes korábbi élő input visszajátszása nyitott. |
 | Q49 | Kész | Offline számítás a meglévő cache-ből, a hálózati művelet meglévő idempotens sorba kerül. |
 | Q50 | Kész | Progressziót igazolt teljesítmény, dózis, idő, megvalósíthatóság és ritka változatosság korlátozza. |
+
+## Lab futtatás és ellenőrzések
+
+A [Staging Engine Lab](https://forth-gym-engine-staging.forth-9bt.pages.dev/internal/gym-engine) Staging-tulajdonosi bejelentkezést kér. A Scenario mező elfogad paramétereket vagy egy korábban exportált fixture-t. A Run simulation gomb jelzi, hogy a fixture két kimenete egyezik-e. Az A/B különbségek tartalmazzák a státuszt, a gyakorlatokat a dózisukkal és a számított volument.
+
+Paraméterregiszter: N_input 18, N_tunable 52, N_derived 13, N_output 5, N_decision 82, N_total 88.
+
+A Staging adatbázisban a revíziós, izolációs és Swap próba 10 ellenőrzése, illetve a Free-újratervezés és a hiányos mérés 12 ellenőrzése sikeres volt. A két SQL-próba visszagörgeti a szintetikus adatokat.
 
 ## Kiadás és visszaállítás
 

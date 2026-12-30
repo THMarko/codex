@@ -17,7 +17,7 @@ export function SetInput({ owner, target, session, saving, record, original, can
     ? setDraftKey(owner, session.draft.id, targetKey(target), replacement?.exerciseId ?? exercise.exerciseId, measurement)
     : null;
   const [initial] = useState(() => key ? readSetDraft(key) : null);
-  const [value, setValue] = useState(() => original ? String(original.value) : initial?.value ?? '');
+  const [value, setValue] = useState(() => original ? original.value?.toString() ?? '' : initial?.value ?? '');
   const [load, setLoad] = useState(() => original?.loadKg?.toString() ?? initial?.load ?? '');
   const [showAddedWeight, setShowAddedWeight] = useState(initial?.showLoad ?? (original?.loadKg !== undefined));
   const [invalid, setInvalid] = useState(false);
@@ -45,7 +45,8 @@ export function SetInput({ owner, target, session, saving, record, original, can
   const optionalAddedWeight = measurement === 'Reps';
   const actualSets = session.draft.gymSets ?? [];
   const latest = original ? undefined : previousGymSet(actualSets, exercise.id, replacement);
-  const previous = original ? undefined : latest ?? historical;
+  const recent = original ? undefined : latest ?? historical;
+  const previous = recent?.value === null ? undefined : recent;
   const usedPartners = new Set(actualSets.filter(set => set !== original && set.supersetWith).map(set => gymSetKey(set.supersetWith!)));
   const partners = actualSets.filter(set => set.exerciseId !== exercise.id && !set.supersetWith && !usedPartners.has(gymSetKey(set)));
   const suggestion = original ? original.recommendation : showRecommendation ? gymTargetRecommendation(target, suggestedAt) : undefined;
@@ -55,7 +56,7 @@ export function SetInput({ owner, target, session, saving, record, original, can
   function changePart(id: string, field: 'value' | 'load' | 'pause', next: string) {
     setParts(items => items.map(item => item.id === id ? { ...item, [field]: next } : item));
   }
-  async function saveValues(recordedValue: number, loadKg: number | undefined) {
+  async function saveValues(recordedValue: number | null, loadKg: number | undefined) {
     if (saving || submitted.current || !sessionDay) return;
     const linked = type === 'Superset' && partner ? partners.find(set => gymSetKey(set) === partner) : undefined;
     if (type === 'Superset' && partner && !linked) { setInvalid(true); return; }
@@ -84,7 +85,7 @@ export function SetInput({ owner, target, session, saving, record, original, can
   }
   return <form className="card gym-set-input" aria-label={original ? 'Edit recorded set' : 'Record set'} onSubmit={event => {
     event.preventDefault();
-    void saveValues(value.trim() ? Number(value) : NaN, load.trim() ? Number(load) : undefined);
+    void saveValues(value.trim() ? Number(value) : original?.value === null ? null : NaN, load.trim() ? Number(load) : undefined);
   }}>
     <h2>{replacement?.name ?? exercise.name}</h2>
     {replacement && <p>In place of {exercise.name}</p>}
@@ -95,7 +96,7 @@ export function SetInput({ owner, target, session, saving, record, original, can
       <div className="gym-number-control">
         <button className="goal-add" type="button" aria-label={'Decrease ' + metric.label} disabled={saving}
           onClick={() => setValue(String(Math.max(1, (Number(value) || 1) - 1)))}>−</button>
-        <label>{metric.label}<input type="number" inputMode="numeric" required min="1" max={metric.max} value={value}
+        <label>{metric.label}<input type="number" inputMode="numeric" required={original?.value !== null} min="1" max={metric.max} value={value}
           disabled={saving} onChange={event => setValue(event.target.value)} /></label>
         <button className="goal-add" type="button" aria-label={'Increase ' + metric.label} disabled={saving}
           onClick={() => setValue(String(Math.min(metric.max, (Number(value) || 0) + 1)))}>+</button>

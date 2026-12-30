@@ -83,7 +83,7 @@ export type StrengthPlanReview = {
 
 function matchingLoad(set: GymSet, groups: Set<string>, minimum: number) {
   return groups.has(set.groupId) && !set.extra && !set.parts && !set.supersetWith &&
-    (set.type === undefined || set.type === 'Working') && set.value >= minimum ? set.loadKg : undefined;
+    (set.type === undefined || set.type === 'Working') && set.value !== null && set.value >= minimum ? set.loadKg : undefined;
 }
 
 function observedWeight(input: StrengthPlanningInput, exercise: StrengthCourseExercise, minimum: number, history: readonly WorkoutDraft[]) {

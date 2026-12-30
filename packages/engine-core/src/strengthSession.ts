@@ -49,7 +49,7 @@ export function strengthSessionStats(draft: WorkoutDraft) {
     const done = planned.filter(key => keys.has(key)).length;
     const volume = sets.reduce((sum, set) => sum + gymLoggedVolume(set, set.replacement?.measurement ?? exercise.measurement), 0);
     const measured = sets.some(set => ['Weight + reps', 'Reps'].includes(set.replacement?.measurement ?? exercise.measurement) &&
-      (set.loadKg !== undefined || set.parts?.some(part => part.loadKg !== undefined)));
+      (set.loadKg !== undefined && set.value !== null || set.parts?.some(part => part.loadKg !== undefined)));
     return { exercise, sets, planned: planned.length, done, completed: planned.length ? done === planned.length : sets.length > 0,
       skipped: skipped.has(exercise.id), volume: measured ? volume : null };
   });
@@ -69,13 +69,13 @@ export function strengthRecommendation(history: readonly WorkoutDraft[], gymId: 
     const date = session.startedAt.slice(0, 10);
     if (days.has(date)) continue;
     const exercises = recordedExerciseOrder(session);
-    const comparable = (session.gymSets ?? []).find(set => !set.parts?.length && set.loadKg !== undefined &&
+    const comparable = (session.gymSets ?? []).find(set => !set.parts?.length && set.loadKg !== undefined && set.value !== null &&
       exercises.some(item => {
         const performed = set.replacement ?? item;
         return item.id === set.exerciseId && performed.exerciseId === exerciseId && performed.measurement === measurement &&
           item.sets.some(group => group.id === set.groupId && gymSetType(group, set) === 'Working');
       }));
-    if (comparable?.loadKg === undefined) continue;
+    if (comparable?.loadKg === undefined || comparable.value === null) continue;
     evidence.push({ load: comparable.loadKg, reps: comparable.value, difficulty: session.strengthResult?.difficulty });
     days.add(date);
     if (evidence.length === 2) break;

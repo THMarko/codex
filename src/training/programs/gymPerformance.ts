@@ -43,7 +43,7 @@ export function gymHistoryComparison(current: WorkoutDraft, drafts: readonly Wor
   });
   const priorVolume = similar && volume(similar);
   const records = sets.flatMap(entry => {
-    if (entry.item.measurement !== 'Weight + reps' || entry.set.loadKg === undefined || entry.set.parts?.length) return [];
+    if (entry.item.measurement !== 'Weight + reps' || entry.set.loadKg === undefined || entry.set.value === null || entry.set.parts?.length) return [];
     const candidates = history.flatMap(entries => entries.filter(other => other.key === entry.key
       && other.set.value === entry.set.value && other.set.loadKg !== undefined && !other.set.parts?.length));
     if (!candidates.length) return [];
@@ -76,7 +76,7 @@ export function strengthSeries(drafts: readonly WorkoutDraft[], includeWarmup = 
   const completed = new Map(earlierWorkouts(drafts, '\uffff').map(draft => [draft.id, draft]));
   for (const draft of completed.values()) {
     for (const { item, set, group, key } of performed(draft)) {
-      if (set.parts?.length || (!includeWarmup && (group ? gymSetType(group, set) : set.type) === 'Warm-up')) continue;
+      if (set.value === null || set.parts?.length || (!includeWarmup && (group ? gymSetType(group, set) : set.type) === 'Warm-up')) continue;
       const load = set.loadKg;
       const assistance = item.measurement === 'Assistance + reps';
       const metric = load !== undefined ? (assistance ? 'Assistance' : item.measurement === 'Reps' ? 'Added load' : 'Load') + ' at ' + set.value + ' reps'

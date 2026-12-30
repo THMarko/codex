@@ -5,9 +5,9 @@ const starter = {
   date:'2026-12-28', days:30, seed:42, gym:'JUNGLE', behavior:'PROGRESS',
   mode:'AI Assisted', intent:'CUSTOM', weekdays:[1,3,5],
   profile:{experience:'INTERMEDIATE',goals:['HYPERTROPHY','STRENGTH'],priorityMuscles:['chest'],absMode:'ENGINE_WEEKLY'},
-  configVersion:'gym-policy-1', compareVersion:'gym-policy-1-compact',
+  configVersion:'gym-policy-2', compareVersion:'gym-policy-1',
 };
-type Report = { runtimeMs:number; primary:{counts:Record<string,number>;totalNodes:number;actuals:unknown[]};differences:unknown[] };
+type Report = { runtimeMs:number; primary:{counts:Record<string,number>;totalNodes:number;actuals:unknown[]};differences:unknown[];replayMatches:boolean|null };
 
 export default function GymEngineLab() {
   const [authorized,setAuthorized]=useState<boolean|null>(null);
@@ -48,7 +48,7 @@ export default function GymEngineLab() {
   return <main className="app-shell"><section className="card">
     {authorized===null ? <p role="status">Checking access…</p> : !authorized ? <p>This page is unavailable.</p> : <>
       <h1>Engine Lab</h1>
-      <label>Scenario JSON<textarea rows={18} value={scenario} onChange={event=>setScenario(event.currentTarget.value)} /></label>
+      <label>Scenario or exported fixture JSON<textarea rows={18} value={scenario} onChange={event=>setScenario(event.currentTarget.value)} /></label>
       <div className="strength-actions">
         {[1,7,14,30,60,90].map(days=><button type="button" className="goal-add" key={days} disabled={busy}
           onClick={()=>{ try {setScenario(JSON.stringify({...JSON.parse(scenario),days},null,2));}catch{setError('Enter valid JSON first.');} }}>
@@ -60,6 +60,7 @@ export default function GymEngineLab() {
       {report && <>
         <p role="status">{report.primary.actuals.length} synthetic workouts · {report.primary.totalNodes} solver nodes · {report.runtimeMs} ms</p>
         <p>{report.differences.length} plan differences across policies</p>
+        {report.replayMatches!==null && <p>{report.replayMatches ? 'Fixture replay matched.' : 'Fixture replay differs from the saved output.'}</p>}
         <button type="button" className="goal-add" onClick={download}>Export JSON</button>
         <details><summary>Simulation output</summary><pre tabIndex={0} style={{maxHeight:'50vh',overflow:'auto'}}>{JSON.stringify(report,null,2)}</pre></details>
       </>}

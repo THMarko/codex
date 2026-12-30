@@ -88,7 +88,7 @@ export function GymWorkoutHistory({ session, workout, showMetrics = true }: {
         const name = set.replacement?.name ?? exercise.name;
         return <li key={key}>
           <div className="gym-recorded-row">
-            <span>{name} · {gymSetType(group, set)} · Set {set.number} · {set.value} {gymSetMetric(measurement).unit}
+            <span>{name} · {gymSetType(group, set)} · Set {set.number} · {set.value === null ? 'Result unrecorded' : set.value + ' ' + gymSetMetric(measurement).unit}
               {set.loadKg !== undefined && (measurement === 'Assistance + reps' ? ' · ' + set.loadKg + ' kg assistance' : ' · ' + set.loadKg + ' kg')}
               {set.replacement && <small> · In place of {exercise.name}</small>}
             </span>

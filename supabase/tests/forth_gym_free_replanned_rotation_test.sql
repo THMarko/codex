@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(11);
+select plan(12);
 create temp table gym_replan_results(line text) on commit drop;
 
 insert into auth.users(id) values ('14900000-0000-4000-8000-000000000001');
@@ -42,7 +42,7 @@ select forth_apply_gym_set(
   'rotationRevision',rotation,'day',pg_temp.engine_program()#>'{days,0}',
   'gym',jsonb_build_object('id','14900000-0000-4000-8000-000000000015','name','Home','equipment',jsonb_build_array('Dumbbell')),
   'training',jsonb_build_object('mode','AI Assisted','muscles',jsonb_build_array('Chest'),'engine',
-    jsonb_build_object('version','gym-1.0.0','schemaVersion',1,'configVersion','gym-policy-1','catalogVersion','synthetic','seed',1,
+    jsonb_build_object('version','gym-1.0.0','schemaVersion',1,'configVersion','gym-policy-2','catalogVersion','synthetic','seed',1,
       'cutoff','2026-12-30T07:59:00.000Z','selfManagedAbs',false,'adaptation',jsonb_build_object(
         'workoutId','14900000-0000-4000-8000-000000000002','revision',evidence,
         'groups',jsonb_build_array(jsonb_build_object('id','14900000-0000-4000-8000-000000000006','count',count)))))),
@@ -61,8 +61,11 @@ insert into gym_replan_results select is(pg_temp.gym_replan_op(4,1,'active',
   '{"exerciseId":"14900000-0000-4000-8000-000000000005","groupId":"14900000-0000-4000-8000-000000000006","number":1,"value":10,"recordedAt":"2026-12-30T08:10:00.000Z"}')->>'status',
   'applied','First adjusted working set saves');
 insert into gym_replan_results select is(pg_temp.gym_replan_op(5,2,'active',
-  '{"exerciseId":"14900000-0000-4000-8000-000000000005","groupId":"14900000-0000-4000-8000-000000000006","number":2,"value":10,"recordedAt":"2026-12-30T08:20:00.000Z"}')->>'status',
-  'applied','Second adjusted working set saves');
+  '{"exerciseId":"14900000-0000-4000-8000-000000000005","groupId":"14900000-0000-4000-8000-000000000006","number":2,"value":null,"recordedAt":"2026-12-30T08:20:00.000Z"}')->>'status',
+  'applied','Second adjusted working set saves without a measured result');
+insert into gym_replan_results select is(
+  (select gym_sets#>'{1,value}' from workout_sessions where id='14900000-0000-4000-8000-000000000011'),
+  'null'::jsonb,'Unknown results stay null in the workout log');
 insert into gym_replan_results select is(pg_temp.gym_replan_op(6,3,'completed','{"strengthResult":{"durationMs":1700000}}')#>>'{session,gym_finish}',
   'advanced','Finishing the adjusted target advances the original rotation');
 insert into gym_replan_results select throws_ok(

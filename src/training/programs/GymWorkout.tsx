@@ -573,7 +573,7 @@ export function GymWorkoutView({ workout, owner, leave, onFinished, syncStatus }
           const label = set.extra && group.count > 0 ? `Extra set ${set.number - group.count}` : `Set ${set.number}`;
           return <li key={key}>
             <div className="gym-recorded-row">
-              <span>{name} · {group.type} · {label}{' · '}{set.value} {gymSetMetric(measurement).unit}
+              <span>{name} · {group.type} · {label}{' · '}{set.value === null ? 'Result unrecorded' : set.value + ' ' + gymSetMetric(measurement).unit}
                 {set.loadKg === undefined ? '' : ` · ${set.loadKg} kg${measurement === 'Assistance + reps' ? ' assistance'
                   : measurement === 'Reps' ? ' added' : ''}`}</span>
               {editingSet !== key && <button type="button" className="goal-add" disabled={workout.saving}

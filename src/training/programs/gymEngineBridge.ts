@@ -1,4 +1,4 @@
-import { engineVersion, schemaVersion } from '../../../packages/engine-core/src/gym/config';
+import { engineVersion, gymPolicy, schemaVersion } from '../../../packages/engine-core/src/gym/config';
 import { gymGoals, type GymActual, type GymExercise, type GymInput, type GymPlan, type GymProfile, type GymGoal, type TrainingExercise } from '../../../packages/engine-core/src/gym/contracts';
 import { generateGymSession, reduceUpcomingRotation } from '../../../packages/engine-core/src/gym/planner';
 import { exerciseGroups } from '../../../packages/engine-core/src/strengthSession';
@@ -104,7 +104,7 @@ export function engineActuals(history:readonly LocalWorkout[], catalog:readonly 
       const exercise=slot && mapped.get(set.replacement?.exerciseId ?? slot.exerciseId);
       if (!slot || !group || !exercise) return [];
       const measurement=set.replacement?.measurement ?? slot.measurement;
-      const reps = ['Weight + reps','Reps'].includes(measurement) && Number.isSafeInteger(set.value) && set.value>0 && !set.parts?.length ? set.value : null;
+      const reps = ['Weight + reps','Reps'].includes(measurement) && set.value!==null && Number.isSafeInteger(set.value) && set.value>0 && !set.parts?.length ? set.value : null;
       const machine=exercise.category==='MACHINE' ? matchingMachine(exercise,snapshot.gym?.machineScales ?? []) : undefined;
       const scheme=exercise.category==='MACHINE' ? (machine ? 'machine/'+machine.equipment+'/'+machine.key : null) : exercise.resistance?.scheme ?? null;
       return [{id:gymSetKey(set),exerciseId:exercise.id,working:gymSetType(group,set)!=='Warm-up',completed:true,
@@ -146,8 +146,11 @@ export function gymInput(source:BridgeInput):GymInput {
     }] : [];
   }))];
   const actuals=engineActuals(source.history,catalog);
-  const prior=source.history.find(({draft})=>draft.status==='completed' && !!draft.gymWorkout?.training?.engine &&
-    draft.gymWorkout.training.muscles.length===source.groups.length && source.groups.every(group=>draft.gymWorkout!.training!.muscles.includes(group)));
+  const routineHistory=source.history.filter(({draft})=>draft.status==='completed' && !!draft.finishedAt && draft.finishedAt<=source.cutoff &&
+    draft.gymWorkout?.training?.mode==='AI Assisted' && !!draft.gymWorkout.training.engine &&
+    draft.gymWorkout.training.muscles.length===source.groups.length && source.groups.every(group=>draft.gymWorkout!.training!.muscles.includes(group)))
+    .sort((a,b)=>b.draft.startedAt.localeCompare(a.draft.startedAt) || a.draft.id.localeCompare(b.draft.id));
+  const prior=routineHistory[0];
   const profile={...saved,priorityMuscles:resolve(saved.priorityMuscles)};
   const input:GymInput={id:source.id,userId:source.owner,date:source.date,cutoff:source.cutoff,seed:0,catalogVersion:source.catalogVersion,
     mode:source.mode,intent:source.intent,profile,target:targets,equipment:source.gym.equipment ?? [],catalog,
@@ -158,9 +161,10 @@ export function gymInput(source:BridgeInput):GymInput {
     const routine=planFromDay(snapshot.day,localDay(draft.startedAt,draft.timeZone),source.mode,source.intent,targets);
     const signature=(day:ProgramDay)=>day.exercises.map(item=>item.exerciseId).sort().join('|');
     const identity=signature(snapshot.day);
-    const dates=source.history.flatMap(({draft:logged})=>logged.status==='completed' && logged.gymWorkout?.training?.engine &&
-      signature(logged.gymWorkout.day)===identity ? [localDay(logged.startedAt,logged.timeZone)] : []).sort();
-    routine.routineSince=dates[0];
+    for (const {draft:logged} of routineHistory) {
+      if (signature(logged.gymWorkout!.day)!==identity) break;
+      routine.routineSince=localDay(logged.startedAt,logged.timeZone);
+    }
     const options=new Map(catalog.map(item=>[item.id,item]));
     const wanted=saved.routineReplacements ?? {};
     const selected=new Set(routine.items.map(item=>item.exerciseId));
@@ -202,7 +206,7 @@ export function futureVolumeAdjustment(input:GymInput,day:ProgramDay,history:rea
     return exercise ? [{id:exercise.sets[0].id,count:change.count}] : [];
   });
   if (!groups.length) return undefined;
-  return {version:engineVersion,schemaVersion,configVersion:input.configVersion ?? 'gym-policy-1',
+  return {version:engineVersion,schemaVersion,configVersion:gymPolicy(input.configVersion).version,
     catalogVersion:input.catalogVersion,seed:input.seed,cutoff:input.cutoff,selfManagedAbs:input.profile.absMode==='SELF_AT_END',
     adaptation:{workoutId:result.evidenceId,revision:result.evidenceRevision,groups}};
 }

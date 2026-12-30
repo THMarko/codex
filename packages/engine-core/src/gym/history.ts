@@ -89,7 +89,7 @@ export function setKg(set: GymSetEvidence): number | null {
   return set.unit === 'KG' ? set.load : set.unit === 'LB' ? set.load * 0.45359237 : null;
 }
 
-type Sample = { id:string; date:string; reps:number; weight:number; performance:number|null; sets:number; full:boolean; observedComplete:boolean; eligible:boolean; range:string };
+type Sample = { id:string; date:string; reps:number; weight:number; performance:number|null; sets:number; full:boolean; observedComplete:boolean; eligible:boolean; range:string; prescription?:TrainingExercise };
 function samples(exercise: GymExercise, actuals: readonly GymActual[], policy: GymPolicy): Sample[] {
   const scope = exercise.resistance?.scheme;
   if (!scope) return [];
@@ -108,7 +108,7 @@ function samples(exercise: GymExercise, actuals: readonly GymActual[], policy: G
     return [{id:actual.id,date:actual.day, reps:median(measured.map(set=>set.reps))!,weight:median(weights)!,
       performance:epley.every(value=>value!==null) ? median(epley) : null, sets:measured.length, full, observedComplete:measured.length===sets.length,
       eligible:full && measured.every(set=>set.reps >= prescription!.reps[0]) && weights.every(weight=>weight===weights[0]),
-      range:prescription ? prescription.reps.join('-') : ''}];
+      range:prescription ? prescription.reps.join('-') : '',prescription}];
   });
 }
 
@@ -138,12 +138,11 @@ export function getProgression(exercise: GymExercise, actuals: readonly GymActua
   return {loadKg:next,progression:'INCREASE'};
 }
 
-export function performanceTrend(exercise: GymExercise, actuals: readonly GymActual[], policy: GymPolicy) {
-  const data = samples(exercise,actuals,policy);
+function measureTrend(data: Sample[], policy: GymPolicy) {
   const latest = data.at(-1);
   const group = latest ? data.filter(item=>item.range===latest.range && item.sets===latest.sets && (latest.performance!==null ?
     item.performance!==null : item.weight===latest.weight)).slice(-policy.adaptation.trendSessions) : [];
-  if (group.length!==policy.adaptation.trendSessions) return {state:'UNKNOWN' as const, delta:null, latestDay:null};
+  if (group.length!==policy.adaptation.trendSessions) return {state:'UNKNOWN' as const, delta:null, latestDay:null, group};
   const values = group.map(item=>item.performance ?? item.reps);
   const early = median(values.slice(0,2))!;
   const recent = median(values.slice(2))!;
@@ -152,7 +151,27 @@ export function performanceTrend(exercise: GymExercise, actuals: readonly GymAct
     item.weight===prior.weight && item.reps>prior.reps || item.reps===prior.reps && item.weight>prior.weight));
   const state = delta <= -policy.adaptation.decline && values.slice(2).every(value=>value<early) ? 'DECLINING' :
     Math.abs(delta)<=policy.adaptation.plateau && !repGain ? 'PLATEAU' : 'HOLD';
-  return {state,delta,latestDay:latest!.date} as const;
+  return {state,delta,latestDay:latest!.date,group} as const;
+}
+
+export function performanceTrend(exercise: GymExercise, actuals: readonly GymActual[], policy: GymPolicy) {
+  const {state,delta,latestDay}=measureTrend(samples(exercise,actuals,policy),policy);
+  return {state,delta,latestDay};
+}
+
+export function plateauSetCap(exercise: GymExercise, actuals: readonly GymActual[], day: number, range: readonly [number,number], policy: GymPolicy) {
+  const window=policy.adaptation.plateauWindow;
+  if (!window || !exercise.resistance) return null;
+  const recent=actuals.filter(actual=>day-dayNumber(actual.day)<window &&
+    (actual.planned?.some(item=>item.exerciseId===exercise.id) || workingSets(actual).some(set=>set.exerciseId===exercise.id)))
+    .slice(-policy.adaptation.trendSessions);
+  const {state,group}=measureTrend(samples(exercise,recent,policy),policy);
+  if (state!=='PLATEAU' || new Set(group.map(sample=>weeklyMonday(dayNumber(sample.date)))).size<2) return null;
+  const prescribed=group[0].prescription;
+  if (!prescribed || prescribed.sets<=policy.workingSets[0] || !group.every(sample=>sample.observedComplete &&
+    sample.prescription?.sets===prescribed.sets && sample.range===range.join('-') && !sample.eligible &&
+    (sample.sets<prescribed.sets || sample.reps<range[0]))) return null;
+  return prescribed.sets-1;
 }
 
 export function lighterMuscles(exercises: readonly GymExercise[], actuals: readonly GymActual[], day: number, policy: GymPolicy) {

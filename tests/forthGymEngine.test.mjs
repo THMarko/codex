@@ -8,10 +8,11 @@ after(()=>server.close());
 const {generateGymSession,generateGymWeek,validatePlan,rankSwapCandidates,machineRatio,permanentSwapSuggestion,evaluateCompletedWorkout,reduceUpcomingRotation} =
   await server.ssrLoadModule('/packages/engine-core/src/gym/planner.ts');
 const {gymPolicy,parameterCounts,PARAMETER_REGISTRY}=await server.ssrLoadModule('/packages/engine-core/src/gym/config.ts');
-const {muscleVector,getProgression,knownActuals,workingSets,performanceTrend}=await server.ssrLoadModule('/packages/engine-core/src/gym/history.ts');
-const {syntheticCatalog,simulateGymScenario,replayEngineRevision}=await server.ssrLoadModule('/packages/engine-core/src/gym/lab.ts');
+const {muscleVector,getProgression,knownActuals,workingSets,performanceTrend,plateauSetCap}=await server.ssrLoadModule('/packages/engine-core/src/gym/history.ts');
+const {syntheticCatalog,simulateGymScenario,replayEngineRevision,runGymLabFixture}=await server.ssrLoadModule('/packages/engine-core/src/gym/lab.ts');
 const {handleApi}=await server.ssrLoadModule('/apps/backend/src/index.ts');
 const {engineActuals,engineCatalog,generateGymDay}=await server.ssrLoadModule('/src/training/programs/gymEngineBridge.ts');
+const {gymSet,gymLoggedVolume}=await server.ssrLoadModule('/packages/user-sync/src/gymSet.ts');
 const {workoutDraft}=await server.ssrLoadModule('/packages/user-sync/src/workoutSession.ts');
 const {applyGymVolumeAdjustment}=await server.ssrLoadModule('/packages/user-sync/src/strengthSession.ts');
 const {prepareProgramRestore}=await server.ssrLoadModule('/packages/user-sync/src/strengthProgram.ts');
@@ -93,6 +94,46 @@ test('Q16 Q20–Q24 Q28: compatible progression requires complete new evidence a
   const decline=[12,12,8,8].map((reps,index)=>workout('2026-12-'+(11+index),reps));
   assert.equal(performanceTrend(exercise,decline,gymPolicy()).state,'DECLINING');
   assert.equal(performanceTrend(exercise,decline.slice(0,3),gymPolicy()).state,'UNKNOWN');
+});
+
+test('Q23: a recent verified plateau below target can reduce working sets in the new policy',()=>{
+  const press=syntheticCatalog.find(item=>item.id==='db-press');
+  const prescription={exerciseId:press.id,sets:3,reps:[8,12],loadKg:60,progression:'HOLD'};
+  const logs=['2026-12-15','2026-12-17','2026-12-21','2026-12-23'].map(day=>({id:day,day,knownAt:day+'T18:00:00.000Z',
+    revision:1,mode:'Guided',completed:true,planned:[prescription],
+    sets:Array.from({length:3},(_,index)=>({id:String(index),exerciseId:press.id,working:true,completed:true,
+      reps:7,load:60,unit:'KG',scheme:press.resistance.scheme}))}));
+  const today=Math.floor(Date.parse('2026-12-28')/86_400_000);
+  assert.equal(plateauSetCap(press,logs,today,[8,12],gymPolicy()),2);
+  assert.equal(plateauSetCap(press,logs,today,[8,12],gymPolicy('gym-policy-1')),null);
+  assert.equal(plateauSetCap(press,logs,today+14,[8,12],gymPolicy()),null);
+  assert.equal(plateauSetCap(press,logs,today,[10,15],gymPolicy()),null);
+  const incomplete={...logs[3],sets:logs[3].sets.map(set=>({...set,reps:null}))};
+  assert.equal(plateauSetCap(press,[...logs.slice(0,3),incomplete],today,[8,12],gymPolicy()),null);
+  const source={...base,profile:{...profile,goals:['HYPERTROPHY']},catalog:[press],target:['chest'],actuals:logs};
+  const outcome=generateGymSession(source);
+  assert.equal(outcome.plan.items[0].sets,2);
+  assert.equal(outcome.plan.items[0].progression,'HOLD');
+  assert.ok(validatePlan({...outcome.plan,items:[prescription]},source).includes('PLATEAU_TARGET'));
+});
+
+test('Q28: a confirmed result with no measurement round-trips as exposure without performance',()=>{
+  const id='08000000-0000-4000-8000-000000000021';
+  const group='08000000-0000-4000-8000-000000000022';
+  const press='08000000-0000-4000-8000-000000000023';
+  const day={id,name:'Partial log',exercises:[{id:press,exerciseId:'db-press',name:'Press',measurement:'Weight + reps',equipment:'Dumbbell',
+    priority:'Primary',sets:[{id:group,type:'Working',count:2,minimum:8,maximum:12,restSeconds:0}]}]};
+  const startedAt='2026-12-20T10:00:00.000Z';
+  const performed={exerciseId:press,groupId:group,number:1,value:null,loadKg:40,recordedAt:'2026-12-20T10:10:00.000Z'};
+  assert.equal(gymSet(day,{...performed,value:undefined},startedAt),null);
+  assert.deepEqual(gymSet(day,performed,startedAt),performed);
+  assert.equal(gymLoggedVolume(performed,'Weight + reps'),0);
+  const draft=workoutDraft({id,status:'completed',startedAt,finishedAt:'2026-12-20T10:20:00.000Z',timeZone:'UTC',title:day.name,
+    notes:'',gymWorkout:{mode:'custom',day,gym:{id,name:'Gym',equipment},training:{mode:'Manual',muscles:[]}},gymSets:[performed]});
+  const [actual]=engineActuals([{revision:1,draft}],syntheticCatalog);
+  assert.equal(workingSets(actual).length,1);
+  assert.equal(actual.sets[0].reps,null);
+  assert.equal(getProgression(syntheticCatalog.find(item=>item.id==='db-press'),[actual],gymPolicy()).progression,'BASELINE');
 });
 
 test('Q16: compares the same machine scale across gyms and keeps incompatible logs in history',()=>{
@@ -199,9 +240,22 @@ test('Q47–Q50: bounded, isolated scenarios, replay, versions and registry',()=
   assert.throws(()=>simulateGymScenario({...lab,days:91}),RangeError);
   assert.throws(()=>simulateGymScenario({...lab,date:'2027-01-31',days:90}),RangeError);
   assert.equal(replayEngineRevision(base,generateGymSession(base)).matches,true);
+  assert.equal(runGymLabFixture(once).replayMatches,true);
+  assert.equal(runGymLabFixture({...once,primary:{...once.primary,totalNodes:0}}).replayMatches,false);
   assert.equal(new Set(PARAMETER_REGISTRY.map(item=>item.group+'/'+item.id)).size,parameterCounts().N_total);
   console.log('Gym synthetic runs (workouts, nodes):', [once,month,long].map(report=>[report.primary.actuals.length,report.primary.totalNodes]),
     'elapsed ms:', Math.round(performance.now()-begin), 'registry:', JSON.stringify(parameterCounts()));
+});
+
+test('Q47: Lab scripts reordered actuals, divergent machine scales and non-overlapping Free work',()=>{
+  const reordered=simulateGymScenario({...lab,days:1,behavior:'REORDER'}).primary.actuals[0];
+  assert.equal(reordered.sets[0].exerciseId,reordered.planned.at(-1).exerciseId);
+  const gyms=simulateGymScenario({...lab,days:7,behavior:'GYM_CHANGE'}).primary.actuals;
+  assert.equal(new Set(gyms.map(item=>item.gymId)).size,2);
+  assert.ok(gyms.some(item=>item.sets.some(set=>set.scheme?.endsWith('/second-gym'))));
+  const free=simulateGymScenario({...lab,days:7,target:['chest'],behavior:'FREE_DISJOINT'}).primary.actuals.find(item=>item.mode==='Free');
+  assert.ok(free);
+  assert.ok(free.sets.every(set=>!syntheticCatalog.find(exercise=>exercise.id===set.exerciseId).primary.includes('chest')));
 });
 
 test('Q47 Q49: denies production and non-owner Lab before any simulation',async()=>{

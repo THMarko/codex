@@ -90,7 +90,7 @@ export function StrengthSummary({ session, workout, owner, resume, saved, plan, 
           {row.planned > 0 ? ' · ' + row.done + '/' + row.planned + ' planned sets' : ''}
           {row.volume === null ? '' : ' · ' + number.format(row.volume) + ' kg volume'}</small>
         {row.sets.length > 0 && <ul>{row.sets.map(set => <li key={set.groupId + '/' + set.number}>
-          {set.replacement?.name && set.replacement.name + ' · '}{set.value} {gymSetMetric(set.replacement?.measurement ?? row.exercise.measurement).unit}
+          {set.replacement?.name && set.replacement.name + ' · '}{set.value === null ? 'Result unrecorded' : set.value + ' ' + gymSetMetric(set.replacement?.measurement ?? row.exercise.measurement).unit}
           {set.loadKg === undefined ? '' : ' · ' + set.loadKg + ' kg'}</li>)}</ul>}
         {row.planned > row.done && <p>{row.planned - row.done} planned {row.planned - row.done === 1 ? 'set' : 'sets'} unfinished</p>}
       </li>)}</ol>

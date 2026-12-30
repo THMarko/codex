@@ -237,7 +237,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
     const original=draft.gymWorkout!.day.exercises.find(item=>item.id===target.exercise.id) ?? target.exercise;
     const performed = gymSet({ ...draft.gymWorkout!.day, exercises: [original] }, {
       ...existing, exerciseId: target.exercise.id, groupId: target.group.id, number: target.number,
-      recordedAt, value: value.trim() ? Number(value) : NaN, loadKg, extra: target.extra, replacement: existing ? existing.replacement : target.replacement,
+      recordedAt, value: value.trim() ? Number(value) : gymEngineEnabled ? null : NaN, loadKg, extra: target.extra, replacement: existing ? existing.replacement : target.replacement,
       recommendation: existing?.recommendation ?? (training.mode !== 'Free' && training.mode !== 'Manual'
         ? gymTargetRecommendation(target, recordedAt) : undefined),
     }, draft.startedAt);
@@ -284,7 +284,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
           const set = actual.get(key);
           const edited = run.edits[key];
           const weight = edited?.load ?? set?.loadKg?.toString() ?? '';
-          const value = edited?.value ?? set?.value.toString() ?? '';
+          const value = edited?.value ?? set?.value?.toString() ?? '';
           const recommend = training.mode === 'Guided' || training.mode === 'AI Assisted';
           const skip = skippedSlots.has(key);
           const slot = { exerciseId: target.exercise.id, groupId: target.group.id, number: target.number };
@@ -303,8 +303,8 @@ export function StrengthActive({ session, workout, owner, back, review }: {
               onClick={() => workout.adjust(session, { kind: 'restore', slot })}>Restore</button>
               : <button type="button" className="strength-set-tick" aria-label={(set && !edited ? 'Undo' : set ? 'Save changes to' : 'Complete') + ' set ' + (index + 1)}
                 disabled={workout.saving} onClick={() => set && !edited ? void workout.undoStrengthSet(session, set)
-                  : submit(target, set, value || (recommend && !training.engine ? String(suggestion?.reps ?? target.group.minimum ?? '') : ''),
-                    edited?.load ?? (weight || (recommend && !training.engine ? String(suggestion?.kg ?? target.group.loadKg ?? '') : '')))}>
+                  : submit(target, set, value || (recommend && !gymEngineEnabled ? String(suggestion?.reps ?? target.group.minimum ?? '') : ''),
+                    edited?.load ?? (weight || (recommend && !gymEngineEnabled ? String(suggestion?.kg ?? target.group.loadKg ?? '') : '')))}>
                 {set && !edited ? <span aria-hidden="true">✓</span> : set ? 'Save' : 'Done'}</button>}</td>
           </tr>;
         })}</tbody>
