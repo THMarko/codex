@@ -9,6 +9,8 @@ after(() => vite.close());
 
 const { indexExercises, searchExercises, normalizeExerciseSearch } =
   await vite.ssrLoadModule('/src/training/exercises/catalog.ts');
+const { exerciseHungarianName, exerciseMuscleHashtags, hashtag } =
+  await vite.ssrLoadModule('/src/training/exercises/hungarianExerciseTags.ts');
 const { anteriorRegions, posteriorRegions, exerciseMuscleRoles, muscleLabel } =
   await vite.ssrLoadModule('/src/training/exercises/muscleMap.ts');
 const { parseCustomExercise, parseGymProfile, availableAtGym } =
@@ -40,6 +42,35 @@ test('exercise search matches punctuation-tolerant aliases and combines filters'
   assert.deepEqual(searchExercises(index, { ...filters, query: 'nonexistent-exercise-123' }), []);
 });
 
+test('every built-in exercise has an authored Hungarian name and a searchable primary muscle hashtag', async () => {
+  const complete = JSON.parse(await readFile(new URL('../src/training/exercises/exercise-names.hu.json', import.meta.url), 'utf8'));
+  assert.deepEqual(new Set(Object.keys(complete)), new Set(catalog.exercises.map(exercise => exercise.id.split(':')[1])));
+  for (const exercise of catalog.exercises) {
+    const name = exerciseHungarianName(exercise);
+    const tags = exerciseMuscleHashtags(exercise);
+    assert.ok(name === complete[exercise.id.split(':')[1]] && name.length > 2, exercise.id);
+    assert.match(hashtag(name), /^#[\p{L}\p{N}_]+$/u, exercise.id);
+    assert.ok(tags.length > 0, exercise.id);
+  }
+});
+
+test('Hungarian search accepts accents, hashtags and combined names and primary muscle groups', () => {
+  const find = query => searchExercises(index, { ...filters, query }).map(item => item.id.split(':')[1]);
+  assert.equal(find('fekvotamasz')[0], 'Pushups');
+  assert.ok(find('#fekvőtámasz').includes('Pushups'));
+  assert.deepEqual(find('vádli'), find('#vadli'));
+  assert.ok(find('#vadli').includes('Standing_Calf_Raises'));
+  assert.ok(find('#comb #láb').includes('Barbell_Full_Squat'));
+  assert.ok(!find('#tricepsz').includes('Pushups'));
+  assert.ok(find('#tricepsz').includes('Triceps_Pushdown'));
+  assert.ok(find('fekvenyomas #felsomell').includes('Incline_Dumbbell_Press'));
+  assert.ok(find('felső mell').includes('Low_Cable_Crossover'));
+  assert.ok(!find('#felsomell').includes('Cable_Crossover'));
+  assert.ok(find('#alsómell').includes('Cable_Crossover'));
+  assert.ok(find('#hatso_vall').includes('Cable_Rear_Delt_Fly'));
+  assert.equal(hashtag('Ferdepados fekvenyomás'), '#ferdepados_fekvenyomás');
+});
+
 test('the front and back body maps cover every muscle tag in the catalog', () => {
   const regions = new Set([...anteriorRegions, ...posteriorRegions].map(([muscle]) => muscle));
   for (const exercise of catalog.exercises) {
@@ -67,6 +98,10 @@ test('custom exercise identity and gym equipment stay separate, including unknow
   const custom = parseCustomExercise(id, { name: 'Pushups', primary: 'chest', secondary: ['triceps', 'chest'],
     equipment: 'Dumbbell', type: 'Strength', measurement: 'Weight + reps' });
   assert.equal(custom.id, `custom:${id}`);
+  assert.equal(exerciseHungarianName(custom), 'Pushups');
+  const renamed = parseCustomExercise(id, { name: 'My push-up', hungarianName: 'Saját fekvőtámasz', primary: 'chest',
+    equipment: 'Bodyweight', type: 'Strength', measurement: 'Reps' });
+  assert.deepEqual(searchExercises(indexExercises([renamed]), { ...filters, query: 'sajat fekvotamasz #mell' }), [renamed]);
   assert.deepEqual(custom.secondaryMuscles, ['triceps']);
   const gym = parseGymProfile(id, { name: 'Home', complete: false,
     equipment: [{ type: 'Dumbbell', label: 'Adjustable pair', minKg: '2', maxKg: '28', stepKg: '1.25' }] });

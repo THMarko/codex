@@ -6,6 +6,7 @@ import { programMeasurements, type PlannedExercise, type ProgramMeasurement, typ
 import { freestyleWorkoutTitle, timeZoneName, type GymWorkout, type WorkoutGym, type GymWorkoutSource, type GymWorkoutChange, type WorkoutDraft } from '../../../packages/user-sync/src/workoutSession';
 import { WorkoutStore, workoutQueueChanged, type QueuedWorkout } from '../../sync/workoutStore';
 import { exerciseMeasurement, indexExercises, searchExercises, type Exercise } from '../exercises/catalog';
+import { ExerciseHashtags, MuscleHashtagFilters } from '../exercises/ExerciseHashtags';
 import ExerciseMuscleMap from '../exercises/ExerciseMuscleMap';
 import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { readStrengthWorkspace, useStrengthWorkspace } from '../exercises/strengthWorkspace';
@@ -230,25 +231,32 @@ function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save
     .sort((left, right) => Number(available(right)) - Number(available(left))) : [];
 
   const title = exercise ? 'Swap exercise' : 'Add exercise';
+  function search(value: string) {
+    setQuery(value);
+    setChosen(null);
+    setLimit(8);
+  }
   return <section className="card gym-swap" aria-label={title}>
     <h2>{title}</h2>
-    <label>{exercise ? 'Find a replacement' : 'Find an exercise'}<input type="search" value={query} onChange={event => {
-      setQuery(event.currentTarget.value); setChosen(null); setLimit(8);
-    }} /></label>
+    <label>{exercise ? 'Find a replacement' : 'Find an exercise'}<input type="search" value={query}
+      placeholder="Fekvenyomás, #vádli, push-up" onChange={event => search(event.currentTarget.value)} /></label>
+    {!chosen && <MuscleHashtagFilters query={query} onChange={search} />}
     {gym?.complete && <label className="gym-exercise-complete"><input type="checkbox" checked={gymOnly}
       onChange={event => { setGymOnly(event.currentTarget.checked); setChosen(null); setLimit(8); }} />Equipment at {gym.name}</label>}
     {!catalog && !failed && <p role="status">Loading exercise library…</p>}
     {failed && <p>Exercise library unavailable. <button className="goal-add" type="button" onClick={retry}>Retry</button></p>}
     {query.trim() && !chosen && <>
       {hits.length ? <ul>{hits.slice(0, limit).map(item => <li key={item.id}>
-        <button className="goal-add" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
+        <button className="goal-add exercise-search-result" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
           {item.name} · {item.equipment}{gym?.equipment?.length && available(item) ? ' · Available here' : ''}
+          <ExerciseHashtags exercise={item} />
         </button>
       </li>)}</ul> : (catalog || failed) && <p>No matching exercises.</p>}
       {hits.length > limit && <button className="goal-add" type="button" onClick={() => setLimit(limit + 8)}>Show more</button>}
     </>}
     {chosen && <>
       <p>{chosen.name} · {chosen.equipment}</p>
+      <ExerciseHashtags exercise={chosen} />
       <ExerciseMuscleMap primary={chosen.primaryMuscles} secondary={chosen.secondaryMuscles} />
       <label>Measurement<select value={measurement} onChange={event => setMeasurement(event.currentTarget.value as ProgramMeasurement)}>
         {programMeasurements.map(option => <option key={option}>{option}</option>)}

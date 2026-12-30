@@ -20,7 +20,7 @@ export default function CustomExerciseEditor({ exercise, onClose, onSave }: {
     }
     try {
       saveCustomExercise(exercise?.id.slice('custom:'.length) ?? crypto.randomUUID(), {
-        name: form.get('name'), primary: form.get('primary'), secondary: form.getAll('secondary'),
+        name: form.get('name'), hungarianName: form.get('hungarianName'), primary: form.get('primary'), secondary: form.getAll('secondary'),
         equipment: form.get('equipment'), type: form.get('type'), measurement: form.get('measurement'),
         instructions: form.get('instructions'), archived: form.has('archived'),
       });
@@ -32,6 +32,8 @@ export default function CustomExerciseEditor({ exercise, onClose, onSave }: {
 
   return <form className="strength-editor" aria-label={exercise ? 'Edit custom exercise' : 'Add custom exercise'} onSubmit={save}>
     <label>Exercise name<input name="name" required maxLength={80} defaultValue={exercise?.name} /></label>
+    <label>Hungarian name for search (optional)<input name="hungarianName" lang="hu" maxLength={80}
+      defaultValue={exercise?.hungarianName} /></label>
     <div className="strength-editor-grid">
       <label>Primary muscle<select name="primary" required defaultValue={exercise?.primaryMuscles[0] ?? ''}>
         <option value="" disabled>Choose a muscle</option>

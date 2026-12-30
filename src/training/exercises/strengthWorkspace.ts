@@ -33,6 +33,7 @@ function label(value: unknown, limit = 80) {
 export function parseCustomExercise(id: string, source: unknown): CustomExercise {
   const item = object(source);
   const name = label(item.name);
+  const hungarianName = label(item.hungarianName);
   const primary = label(item.primary);
   const equipment = exerciseEquipment.find(option => option === item.equipment);
   const type = exerciseTypes.find(option => option === item.type);
@@ -42,7 +43,7 @@ export function parseCustomExercise(id: string, source: unknown): CustomExercise
   }
   const secondary = Array.isArray(item.secondary) ? item.secondary : [];
   const instructions = label(item.instructions, 1200).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  return { id: `custom:${id}`, name, aliases: [], primaryMuscles: [primary],
+  return { id: `custom:${id}`, name, ...(hungarianName ? { hungarianName } : {}), aliases: [], primaryMuscles: [primary],
     secondaryMuscles: Object.keys(muscleLabels).filter(muscle => muscle !== primary && secondary.includes(muscle)),
     equipment, type, measurement, archived: item.archived === true, difficulty: '', effort: '', instructions };
 }
@@ -113,7 +114,7 @@ export function useStrengthWorkspace() {
 
 export function saveCustomExercise(id: string, source: unknown) {
   const exercise = parseCustomExercise(id, source);
-  userStorage.setItem(customExercisePrefix + id, JSON.stringify({ name: exercise.name, primary: exercise.primaryMuscles[0],
+  userStorage.setItem(customExercisePrefix + id, JSON.stringify({ name: exercise.name, hungarianName: exercise.hungarianName, primary: exercise.primaryMuscles[0],
     secondary: exercise.secondaryMuscles, equipment: exercise.equipment, type: exercise.type,
     measurement: exercise.measurement, instructions: exercise.instructions.join('\n'), archived: exercise.archived }));
 }

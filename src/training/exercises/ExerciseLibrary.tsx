@@ -4,6 +4,7 @@ import ExerciseMuscleMap from './ExerciseMuscleMap';
 import CustomExerciseEditor from './CustomExerciseEditor';
 import { availableAtGym, useStrengthWorkspace, type CustomExercise } from './strengthWorkspace';
 import { useExerciseCatalog } from './useExerciseCatalog';
+import { ExerciseHashtags, MuscleHashtagFilters } from './ExerciseHashtags';
 import './exercise-library.css';
 import './muscle-map.css';
 import './strength-workspace.css';
@@ -19,6 +20,7 @@ function ExerciseDetails({ exercise }: { exercise: Exercise | CustomExercise }) 
     <summary>
       <span>{exercise.name}</span>
       <small>{exercise.equipment} · {exercise.type}{custom ? ' · Custom' : ''}</small>
+      <ExerciseHashtags exercise={exercise} />
     </summary>
     {open && <ExerciseMuscleMap primary={exercise.primaryMuscles} secondary={exercise.secondaryMuscles} />}
     <dl>
@@ -79,7 +81,7 @@ function Catalog({ catalog }: { catalog: ExerciseCatalog }) {
       {useGym && <p className="exercise-status">Matches equipment categories. Check each exercise for additional gear.</p>}
     </div>}
     <div className="exercise-filters">
-      <label>Search exercises<input type="search" value={filters.query}
+      <label>Search exercises<input type="search" value={filters.query} placeholder="Fekvenyomás, #vádli, push-up"
         onChange={event => filter('query', event.target.value)} /></label>
       {([['muscle', 'Muscle group'], ['equipment', 'Equipment'], ['type', 'Training type']] as const).map(([key, title]) =>
         <label key={key}>{title}<select value={filters[key]} onChange={event => filter(key, event.target.value)}>
@@ -88,6 +90,7 @@ function Catalog({ catalog }: { catalog: ExerciseCatalog }) {
         </select></label>,
       )}
     </div>
+    <MuscleHashtagFilters query={filters.query} onChange={query => filter('query', query)} />
     <p role="status" className="exercise-status">{matches.length
       ? `${offset + 1}–${Math.min(offset + pageSize, matches.length)} of ${matches.length} exercises`
       : 'No exercises match your search.'}</p>
