@@ -33,6 +33,7 @@
 .gym-swap { display: grid; gap: 10px; margin-block: 12px; }
 .gym-swap :is(h2, p, ul) { margin: 0; }
 .gym-swap ul { display: grid; gap: 6px; list-style: none; padding: 0; }
+.gym-recommended { display: inline-block; margin-inline-start: .5rem; color: #82cda6; font-weight: 600; }
 .gym-swap label { display: grid; gap: 4px; }
 .gym-swap :is(input, select) { min-inline-size: 0; min-block-size: var(--control-target); padding: 6px 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; }

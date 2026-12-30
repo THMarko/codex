@@ -15,6 +15,8 @@ import type { ActivePlan } from '../activePlan';
 import { cachedGymPrograms, readRotation } from './programApi';
 import type { useGymWorkout } from './GymWorkout';
 import { StrengthShell, readLocal, writeLocal } from './strengthUi';
+import { generateGymDay, gymEngineEnabled, gymInput } from './gymEngineBridge';
+import type { GymEngineStamp } from '../../../packages/user-sync/src/strengthSession';
 
 export const setupSteps = ['gym', 'focus', 'muscles', 'mode'] as const;
 export type SetupStep = typeof setupSteps[number];
@@ -121,25 +123,46 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
   const unavailable = rotationRoutine?.exercises.filter(item =>
     !canPerformExercise(catalogMap.get(item.exerciseId) ?? item, available)) ?? [];
   const mode = selection.mode;
-  const generated = mode && catalog.length && gym && (mode === 'Guided' || mode === 'AI Assisted') && !rotationRoutine
+  const history = workout.history;
+  const modern = gymEngineEnabled && !rotationRoutine && (mode === 'Guided' || mode === 'AI Assisted');
+  const focus = selection.focus;
+  const version = library.catalog?.metadata.version;
+  const targetKey = target.join('/');
+  const equipmentWeights = personalGym?.equipment ?? sharedGym?.profile.equipment;
+  const equipmentKey = JSON.stringify(equipmentWeights ?? []);
+  const preview = useMemo(() => {
+    if (!modern || !mode || !gym || !version || !targetKey || step !== 'mode') return undefined;
+    return generateGymDay(gymInput({ id:'preview', owner, date:day, cutoff:new Date().toISOString(), gym,
+      exercises:catalog, catalogVersion:version, mode, groups:target, intent:focus==='planned'?'PLAN_DAY':'CUSTOM',
+      history, goal, equipmentWeights }), planName, ()=>'preview');
+  }, [modern,mode,gym?.id,equipmentKey,version,step,owner,day,catalog,targetKey,focus,history,goal,planName]);
+  const generated = !modern && mode && catalog.length && gym && (mode === 'Guided' || mode === 'AI Assisted') && !rotationRoutine
     ? generateSession({ id: 'preview', name: 'Strength training', muscles: target, mode, goal, gymId: gym.id,
       available, catalog, history: workout.history.map(item => item.draft) }, () => 'preview') : undefined;
   const requiresApproval = !!mode && mode !== 'Free' && mode !== 'Manual' &&
     (!!unavailable.length || !!(generated && generated.unavailable.length));
   const canStart = ready && (!requiresApproval || approved) &&
-    (mode === 'Free' || mode === 'Manual' || !!library.catalog);
+    (mode === 'Free' || mode === 'Manual' || !!library.catalog && (!modern || !!preview?.day.exercises.length));
 
   function start(mode: TrainingMode, gym: WorkoutGym) {
     const id = crypto.randomUUID();
     const name = selection.focus === 'planned' ? planName.trim().slice(0, 80) : target.length === 1 ? target[0] + ' workout' : 'Custom strength workout';
     const history = workout.history.map(item => item.draft);
     let source: GymWorkoutSource;
+    let engine: GymEngineStamp | undefined;
     if (rotation && rotationRoutine && !unavailable.length && (mode === 'Guided' || mode === 'AI Assisted')) {
       source = { day: rotationRoutine, programId: rotation.program.programId, programRevision: rotation.program.revision,
         programName: rotation.program.draft.name, rotationRevision: rotation.selectionRevision };
     } else {
-      let routine: ProgramDay = generateSession({ id, name, muscles: target, mode, goal, gymId: gym.id, available, catalog, history },
-        () => crypto.randomUUID()).day;
+      let routine: ProgramDay;
+      if (modern && preview?.day.exercises.length) {
+        engine = preview.engine;
+        routine = { id, name, exercises: preview.day.exercises.map(item => ({ ...item, id:crypto.randomUUID(),
+          sets:item.sets.map(group=>({...group,id:crypto.randomUUID()})) })) };
+      } else {
+        routine = generateSession({ id, name, muscles: target, mode, goal, gymId: gym.id, available, catalog, history },
+          () => crypto.randomUUID()).day;
+      }
       if (rotationRoutine && (mode === 'Guided' || mode === 'AI Assisted')) {
         routine = { id, name, exercises: rotationRoutine.exercises.flatMap(item => {
           const match = catalogMap.get(item.exerciseId);
@@ -154,7 +177,7 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
           sport: 'Strength training', ...(scheduled.revisionId ? { planRevision: scheduled.revisionId } : {}) } }
         : { mode: 'custom', day: routine };
     }
-    workout.startStrength(source, id, gym, { mode, muscles: target, ...(sharedGym ? { sharedGroup: sharedGym.group } : {}) }, () => {
+    workout.startStrength(source, id, gym, { mode, muscles: target, ...(engine ? { engine } : {}), ...(sharedGym ? { sharedGroup: sharedGym.group } : {}) }, () => {
       clear(); writeLocal(lastKey, gym.id); open();
     });
   }
@@ -234,6 +257,7 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
       </section>}
       {mode && mode !== 'Manual' && mode !== 'Free' && !library.catalog && <p role="status">{library.failed
         ? <button type="button" className="strength-neutral" onClick={library.retry}>Retry exercise catalog</button> : 'Opening the exercise catalog…'}</p>}
+      {modern && preview && !preview.day.exercises.length && <p role="status">No compatible workout fits this selection. Choose another gym or edit the training focus.</p>}
       {workout.error && <p role="alert">{workout.error}</p>}
     </>}
   </StrengthShell>;

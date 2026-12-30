@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { gymCheckInFields as checkInFields } from '../../../packages/user-sync/src/workoutSession';
 import { gymModeSettingsKey } from '../../../packages/user-sync/src/contract';
 import { userStorage, userStorageChanged } from '../../sync/storage';
+import { GymEnginePreferences } from './GymEnginePreferences';
+import { gymEngineEnabled } from './gymEngineBridge';
 
 type GymModeSettings = {
   checkIn: boolean;
@@ -51,10 +53,15 @@ export function GymModeSettingsForm() {
   const settings = useGymModeSettings();
   const [error, setError] = useState(false);
   function save(next: GymModeSettings) {
-    try { userStorage.setItem(gymModeSettingsKey, JSON.stringify(next)); setError(false); }
+    try {
+      const stored = JSON.parse(userStorage.getItem(gymModeSettingsKey) ?? '{}') ?? {};
+      userStorage.setItem(gymModeSettingsKey, JSON.stringify({ ...stored, ...next }));
+      setError(false);
+    }
     catch { setError(true); }
   }
   return <div className="gym-settings">
+    {gymEngineEnabled && <GymEnginePreferences />}
     {toggles.map(([key, label]) => <label className="gym-exercise-complete" key={key}>
       <input type="checkbox" checked={settings[key]} onChange={event => save({ ...settings, [key]: event.currentTarget.checked })} />
       {label}

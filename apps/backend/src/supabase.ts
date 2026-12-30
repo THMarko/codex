@@ -10,6 +10,7 @@ export type Bindings = {
   FORTH_ACCOUNT_ORIGIN?: string;
   FORTH_TIME_ZONE?: string;
   FORTH_STRENGTH_SYNC_ENABLED?: string;
+  FORTH_ENGINE_LAB_ENABLED?: string;
   FORTH_INTERVALS_PAUSED?: string;
   INTERVALS_API_KEY?: string;
   INTERVALS_EXPORT_ENABLED?: string;

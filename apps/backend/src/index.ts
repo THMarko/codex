@@ -3,6 +3,7 @@ import { accountProtocol, isDataKey, isRevision, isStrengthDataKey, syncBatchSiz
 import { timeZoneName, type AccountPreferences } from '../../../packages/user-sync/src/workoutSession';
 import { readAccountPreferences, saveAccountPreferences } from './accountPreferences';
 import { ApiError, body, json, record, sameOrigin, uuid } from './http';
+import { gymLabAvailable, handleGymLab } from './gymLab';
 import { exportIntervals, importIntervals, integrationError, readIntervalsDetail, readIntervalsHistory, readIntervalsStatus, readOlderIntervalsWorkouts, refreshIntervals, warmRecentIntervalsDetail } from './intervals';
 import { calendarSyncStatus, changePlanSession, syncPlannedWorkouts } from './intervalsPlan';
 import { matchImportedWorkouts, readMatchReview, updateWorkoutMatch } from './intervalsMatches';
@@ -28,6 +29,8 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
   try {
     const url = new URL(request.url);
     const path = url.pathname;
+    const gymLab = path === '/api/internal/gym-engine';
+    if (gymLab && !gymLabAvailable(env,url.origin)) throw new ApiError(404,'NOT_FOUND','This page is unavailable.');
     const auth = new SupabaseAuth(env, fetcher);
     const setupUrl = auth.passwordSetupUrl(url.origin);
     const legacyOwner = (userId: string | null) => userId !== null && userId === auth.legacyOwner;
@@ -109,6 +112,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     if (expectedOwner !== null && expectedOwner !== identity.userId) {
       throw new ApiError(409, 'ACCOUNT_CHANGED', 'The active account changed. Open your account again.');
     }
+    if (gymLab) return await handleGymLab(request,env,url.origin,identity.userId,auth.legacyOwner);
     const db = auth.database(identity);
     if (path === '/api/strength/rotation') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');

@@ -11,6 +11,8 @@ import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { WorkoutExercisePicker, type LocalWorkout, type useGymWorkout } from './GymWorkout';
 import { FinishDialog, formatStrengthTime, HoldFinish, StrengthShell } from './strengthUi';
 import { readStrengthRun, strengthElapsed, writeStrengthRun, type StrengthRun } from './strengthRun';
+import { gymEngineEnabled, gymInput, planFromDay } from './gymEngineBridge';
+import { rankSwapCandidates } from '../../../packages/engine-core/src/gym/planner';
 
 type Row = ReturnType<typeof strengthSessionStats>['exercises'][number];
 
@@ -138,11 +140,21 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const next = stats.exercises.slice(index + 1).find(row => !row.skipped);
   const history = workout.history.map(entry => entry.draft);
   const gym = draft.gymWorkout?.gym;
-  const alternatives = picker === 'swap' && reference && gym && training.mode === 'AI Assisted'
+  const modernSwap = picker==='swap' && !!training.engine && !!gym && !!library.catalog && !!exercise;
+  const ranked = modernSwap ? (() => {
+    const date = new Intl.DateTimeFormat('sv-SE',{timeZone:draft.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(draft.startedAt));
+    const input=gymInput({id:draft.id,owner,date,cutoff:training.engine!.cutoff,gym:gym!,
+      exercises:[...library.catalog!.exercises,...workspace.exercises.filter(item=>!item.archived)],
+      catalogVersion:training.engine!.catalogVersion, mode:training.mode,groups:training.muscles,intent:'CUSTOM',history:workout.history,
+      equipmentWeights:workspace.gyms.find(item=>item.id===gym!.id)?.equipment});
+    const plan=planFromDay(draft.gymWorkout!.day,date,training.mode,'CUSTOM',input.target);
+    return rankSwapCandidates(input,plan,exercise!.exerciseId);
+  })() : [];
+  const alternatives = modernSwap ? ranked.map(item=>item.exerciseId) : picker === 'swap' && reference && gym && training.mode === 'AI Assisted'
     ? sessionAlternatives(library.catalog?.exercises.map(item => ({ ...item, measurement: exerciseMeasurement(item) })) ?? [],
       exerciseGroups(reference, true), new Set(gym.equipment), { ...reference, measurement: exerciseMeasurement(reference) }).map(item => item.id)
     : undefined;
-  const suggestion = training.mode === 'AI Assisted' && item && gym
+  const suggestion = !gymEngineEnabled && training.mode === 'AI Assisted' && item && gym
     ? strengthRecommendation(history, gym.id, item.exerciseId, item.measurement) : undefined;
 
   useEffect(() => {
@@ -180,8 +192,10 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const skippedSlots = new Set(draft.gymAdjustments?.skipped.map(gymSetKey));
   function targets() {
     if (!exercise) return [];
-    return exercise.sets.flatMap(group => {
-      const planned = training.mode === 'Free' ? 0 : group.count;
+    return exercise.sets.flatMap(base => {
+      const dose=replacement?.dose;
+      const group=replacement ? {...base,loadKg:dose?.loadKg,minimum:dose?.minimum ?? base.minimum,maximum:dose?.maximum ?? base.maximum} : base;
+      const planned=training.mode==='Free'?0:dose?.count ?? group.count;
       const required = Array.from({ length: planned || 1 }, (_, index) => index + 1);
       const optional = [...run.extras, ...(current?.sets ?? [])].filter(slot =>
         slot.exerciseId === exercise.id && slot.groupId === group.id && slot.number > planned).map(slot => slot.number);
@@ -231,6 +245,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       <span className="strength-timer" aria-label="Active duration">{formatStrengthTime(strengthElapsed(run, now))}</span>
       <p>{stats.exercises.length ? 'Exercise ' + (index + 1) + ' / ' + stats.exercises.length + ' · ' : ''}
         {stats.logged} completed {stats.logged === 1 ? 'set' : 'sets'}</p>
+      {training.engine?.selfManagedAbs && <p>Core training is self-managed.</p>}
       {stats.exercises.length > 0 && <progress aria-label="Completed exercises" max={stats.exercises.length} value={stats.done} />}
     </header>
     {item && <section className="strength-current">
@@ -305,6 +320,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
     {!item && <p>Log an exercise when you are ready.</p>}
     {!picker && <button type="button" className="strength-neutral" onClick={() => setPicker('add')}>Add exercise</button>}
     {picker && <WorkoutExercisePicker key={picker + '/' + exercise?.id} gym={gym} saving={workout.saving} library={library} alternatives={alternatives}
+      restrictAlternatives={modernSwap} recommended={ranked.find(item=>item.recommended)?.exerciseId}
       exercise={picker === 'swap' ? exercise : undefined} replacement={picker === 'swap' ? replacement : undefined}
       close={() => setPicker(null)} save={replacement => {
         if (picker === 'add' && replacement) {
@@ -312,7 +328,10 @@ export function StrengthActive({ session, workout, owner, back, review }: {
           workout.adjust(session, { kind: 'add', exercise: { id, ...replacement } }, () => select(id));
         }
         if (picker === 'swap' && exercise && window.confirm('Apply this substitution to the remaining sets? Existing set records are kept.')) {
-          workout.adjust(session, { kind: 'swap', exerciseId: exercise.id, replacement }, () => setPicker(null));
+          const choice=ranked.find(item=>item.exerciseId===replacement?.exerciseId);
+          const next=choice && replacement ? {...replacement,dose:{count:choice.sets,minimum:choice.reps[0],maximum:choice.reps[1],
+            ...(replacement.measurement==='Weight + reps' && choice.loadKg!==null ? {loadKg:choice.loadKg} : {})}} : replacement;
+          workout.adjust(session, { kind: 'swap', exerciseId: exercise.id, replacement:next }, () => setPicker(null));
         }
       }} />}
     {(error || workout.error) && <p role="alert">{error || workout.error}</p>}

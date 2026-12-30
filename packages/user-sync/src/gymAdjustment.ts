@@ -2,7 +2,8 @@ import { uuid } from './contract';
 import { programLimits, programMeasurement, type ProgramDay, type ProgramMeasurement } from './strengthProgram';
 
 export type GymSlot = { exerciseId: string; groupId: string; number: number };
-export type GymReplacement = { exerciseId: string; name: string; equipment: string; measurement: ProgramMeasurement };
+export type GymReplacement = { exerciseId: string; name: string; equipment: string; measurement: ProgramMeasurement;
+  dose?: { count:number; minimum:number; maximum:number; loadKg?:number } };
 export type GymAddedExercise = GymReplacement & { id: string };
 export const maxAddedGymExercises = 24;
 export type GymAdjustments = { skipped: GymSlot[]; swaps: Record<string, GymReplacement>; order?: string[]; added?: GymAddedExercise[]; skippedExercises?: string[] };
@@ -22,11 +23,16 @@ export function gymSlot(value: unknown): GymSlot | null {
 
 export function gymReplacement(value: unknown): GymReplacement | null {
   if (!value || typeof value !== 'object') return null;
-  const { exerciseId, name, equipment, measurement } = value as GymReplacement;
+  const { exerciseId, name, equipment, measurement, dose } = value as GymReplacement;
   if (typeof exerciseId !== 'string' || !exerciseId.trim() || exerciseId.length > 200
     || typeof name !== 'string' || !name.trim() || name.length > 160
     || typeof equipment !== 'string' || !equipment.trim() || equipment.length > 80 || !programMeasurement(measurement)) return null;
-  return { exerciseId, name, equipment, measurement };
+  if (dose !== undefined && (!dose || typeof dose!=='object' || Object.keys(dose).some(key=>!['count','minimum','maximum','loadKg'].includes(key))
+    || !['Reps','Weight + reps'].includes(measurement) || !Number.isInteger(dose.count) || dose.count<2 || dose.count>4
+    || !Number.isInteger(dose.minimum) || !Number.isInteger(dose.maximum) || dose.minimum<5 || dose.maximum>20 || dose.maximum<dose.minimum
+    || dose.loadKg!==undefined && (measurement!=='Weight + reps' || !Number.isFinite(dose.loadKg) || dose.loadKg<=0 || dose.loadKg>2000))) return null;
+  return { exerciseId, name, equipment, measurement, ...(dose ? {dose:{count:dose.count,minimum:dose.minimum,maximum:dose.maximum,
+    ...(dose.loadKg===undefined?{}:{loadKg:dose.loadKg})}} : {}) };
 }
 
 function addedExercise(value: unknown): GymAddedExercise | null {
@@ -174,5 +180,7 @@ export function orderedGymExercises(day: ProgramDay, order?: readonly string[]) 
 
 export function sameGymReplacement(first?: GymReplacement, second?: GymReplacement) {
   return first?.exerciseId === second?.exerciseId && first?.name === second?.name
-    && first?.equipment === second?.equipment && first?.measurement === second?.measurement;
+    && first?.equipment === second?.equipment && first?.measurement === second?.measurement
+    && first?.dose?.count === second?.dose?.count && first?.dose?.minimum === second?.dose?.minimum
+    && first?.dose?.maximum === second?.dose?.maximum && first?.dose?.loadKg === second?.dose?.loadKg;
 }

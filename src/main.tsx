@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import WeightTile from './WeightTile';
 import Dayline from './ui/Dayline';
@@ -760,7 +760,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   </main>;
 }
 
+const GymEngineLab = lazy(() => import('./training/programs/GymEngineLab'));
 createRoot(document.getElementById('root')!).render(
-  <AccountGate>{(account, session) => <App key={session.userId ?? 'local'} account={account} session={session} />}</AccountGate>,
+  <AccountGate>{(account, session) => location.pathname === '/internal/gym-engine'
+    ? <Suspense fallback={<main className="app-shell"><p>Opening Engine Lab…</p></main>}><GymEngineLab /></Suspense>
+    : <App key={session.userId ?? 'local'} account={account} session={session} />}</AccountGate>,
 );
 registerOfflineShell();

@@ -259,10 +259,10 @@ function ExtraSetInput({ choices, preferredExercise, planned, session, workout, 
   </div>;
 }
 
-export function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save, library, recent = [], alternatives = [] }: {
+export function WorkoutExercisePicker({ exercise, replacement, gym, saving, close, save, library, recent = [], alternatives = [], recommended, restrictAlternatives }: {
   exercise?: PlannedExercise; replacement?: GymReplacement; gym?: WorkoutGym | null; saving: boolean;
   library: ReturnType<typeof useExerciseCatalog>;
-  close?: () => void; recent?: GymReplacement[]; alternatives?: readonly string[]; save: (replacement: GymReplacement | null) => void;
+  close?: () => void; recent?: GymReplacement[]; alternatives?: readonly string[]; recommended?: string; restrictAlternatives?: boolean; save: (replacement: GymReplacement | null) => void;
 }) {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<Exercise | null>(null);
@@ -280,7 +280,8 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
   const alternativeRank = new Map(alternatives.map((id, index) => [id, index]));
   const matchingRecents = recent.filter(item => !gymOnly || available(catalogExercise(catalog, item.exerciseId) ?? item));
   const hits = searchExercises(index, { query, muscle: '', equipment, type: '' })
-    .filter(item => item.id !== exercise?.exerciseId && item.id !== replacement?.exerciseId && (!gymOnly || available(item)))
+    .filter(item => item.id !== exercise?.exerciseId && item.id !== replacement?.exerciseId && (!gymOnly || available(item)) &&
+      (!restrictAlternatives || alternativeRank.has(item.id)))
     .sort((left, right) => Number(available(right)) - Number(available(left)) ||
       (alternativeRank.get(left.id) ?? alternatives.length) - (alternativeRank.get(right.id) ?? alternatives.length));
 
@@ -298,7 +299,7 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
         <option value="">All equipment</option>
         {[...new Set((catalog?.exercises ?? []).map(item => item.equipment))].sort().map(item => <option key={item}>{item}</option>)}
       </select></label>
-    {gym && <label className="gym-exercise-complete"><input type="checkbox" checked={gymOnly}
+    {gym && !restrictAlternatives && <label className="gym-exercise-complete"><input type="checkbox" checked={gymOnly}
       onChange={event => { setGymOnly(event.currentTarget.checked); setChosen(null); setLimit(8); }} />Confirmed equipment at {gym.name}</label>}
     </details>
     {!catalog && !failed && <p role="status">Loading exercise library…</p>}
@@ -307,6 +308,7 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
       {hits.length ? <ul>{hits.slice(0, limit).map(item => <li key={item.id}>
         <button className="goal-add" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
           {item.name} · {item.equipment}{gym && available(item) ? ' · Available here' : ''}
+          {recommended===item.id && <small className="gym-recommended">Recommended</small>}
         </button>
       </li>)}</ul> : (catalog || failed) && <p>No matching exercises.</p>}
       {hits.length > limit && <button className="goal-add" type="button" onClick={() => setLimit(limit + 8)}>Show more</button>}
@@ -314,16 +316,16 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
     {creating && <CustomExerciseEditor onClose={() => setCreating(false)} onSave={item => {
       setCreating(false); setChosen(item); setMeasurement(item.measurement);
     }} />}
-    {!creating && !chosen && <button type="button" className="goal-add" onClick={() => setCreating(true)}>Add custom exercise</button>}
+    {!restrictAlternatives && !creating && !chosen && <button type="button" className="goal-add" onClick={() => setCreating(true)}>Add custom exercise</button>}
     {!creating && chosen && <>
       <p>{chosen.name} · {chosen.requiredEquipment?.join(' · ') || chosen.equipment}</p>
       {gym && !available(chosen) && <p>Required equipment is unconfirmed at {gym.name}.</p>}
       <button type="button" className="goal-add" onClick={() => setChosen(null)}>Back to results</button>
       <ExerciseDemo key={chosen.id} exerciseId={chosen.id} name={chosen.name} shares={chosen.muscleShares} />
       <ExerciseMuscleMap primary={chosen.primaryMuscles} secondary={chosen.secondaryMuscles} />
-      <label>Measurement<select value={measurement} onChange={event => setMeasurement(event.currentTarget.value as ProgramMeasurement)}>
+      {!restrictAlternatives && <label>Measurement<select value={measurement} onChange={event => setMeasurement(event.currentTarget.value as ProgramMeasurement)}>
         {programMeasurements.map(option => <option key={option}>{option}</option>)}
-      </select></label>
+      </select></label>}
     </>}
     <div className="strength-actions">
       {chosen && <button className="goal-add" type="button" disabled={saving}

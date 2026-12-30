@@ -1,0 +1,83 @@
+# FORTH Gym Engine
+
+## Audit és megvalósítás
+
+A kiindulópont a FORTH Pages éles forrásának Git-commitja, `b6d2509`. A Desktop eredeti checkoutja külön folyamatban lévő módosításokat tartalmaz. A fejlesztés a `forth-gym-engine` worktree-ben, az önálló `forth/gym-engine-staging` ágon készült. A meglévő edzéskatalógust, eszköz-illesztést, felhasználói cache-t, program- és edzésazonosítókat, valamint a workout RPC tranzakcióját használtuk. A harmadik féltől származó `free-exercise-db` adatkatalógus és a FitnessTrack súlyprogressziója nem fedte le együtt a követelményeket. A beépített, forrásjelölt TalktoFit katalógus megmaradt. [free-exercise-db](https://github.com/yuhonas/free-exercise-db) · [FitnessTrack](https://github.com/Gman0909/FitnessTrack)
+
+| Terület | Fájl vagy szerződés |
+| --- | --- |
+| Típusok és verziók | [contracts.ts](../packages/engine-core/src/gym/contracts.ts), [config.ts](../packages/engine-core/src/gym/config.ts) |
+| Előzmény, volumen, progresszió és izomszint | [history.ts](../packages/engine-core/src/gym/history.ts), `getProgression`, `performanceTrend` |
+| Tervező, validátor és csere | [planner.ts](../packages/engine-core/src/gym/planner.ts), `generateGymSession`, `generateGymWeek`, `validatePlan`, `rankSwapCandidates`, `evaluateCompletedWorkout` |
+| Training és preferenciák | [StrengthSetup](../src/training/programs/StrengthSetup.tsx), [StrengthActive](../src/training/programs/StrengthActive.tsx), [GymEnginePreferences](../src/training/programs/GymEnginePreferences.tsx) |
+| Kiszolgáló és offline napló | [workoutSessions.ts](../apps/backend/src/workoutSessions.ts), meglévő owner-scoped workout sync és műveleti nyugta |
+| Migráció | [edzésterv-pillanatkép és RLS](../supabase/migrations/20261230125953_forth_gym_engine_revisions.sql), [explicit csere dózisvalidálása](../supabase/migrations/20261230130147_forth_gym_swap_dose_validation.sql) |
+| Lab és replay | [lab.ts](../packages/engine-core/src/gym/lab.ts), [backend gate](../apps/backend/src/gymLab.ts), [felület](../src/training/programs/GymEngineLab.tsx) |
+| Ellenőrzések | [Node tesztek](../tests/forthGymEngine.test.mjs), [Staging SQL](../supabase/tests/forth_gym_engine_revision_test.sql) |
+
+A motorazonosító `gym-1.0.0`, a séma `1`, az alap policy `gym-policy-1`. A `gym-policy-1-compact` a Labban elérhető összehasonlító konfiguráció. A táblázatba kerülő edzéspéldány a kezdő pillanatképet, a kiválasztott verziókat és a szerveroldali ujjlenyomatot őrzi. A százalékok, súlyok és céltartományok a specifikáció mérnöki kiinduló értékei.
+
+## Követelménykövetés
+
+A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a [Gym Engine tesztfájlban](../tests/forthGymEngine.test.mjs) találhatók.
+
+| ID | Státusz | Ellenőrizhető viselkedés vagy fennmaradó eltérés |
+| --- | --- | --- |
+| Q01 | Kész | Mind a hat cél elérhető a Settings és a core felületen. |
+| Q02 | Kész | Azonos súlyok, sorrendfüggetlen célhalmaz, üres célból general. |
+| Q03 | Kész | Beállított szintből induló, saját naplóból számolt proxy. |
+| Q04 | Részben | Az egyes izmok külön állapotot és keretet kapnak. Az egymásra épülő többszöri szintlépés történeti állapota további ellenőrzést igényel. |
+| Q05 | Kész | Több kiemelt izom, részhalmazra érvényes bónusz. |
+| Q06 | Kész | 6–8 gyakorlat az elsődleges keresésben, validált részterv megengedett. |
+| Q07 | Kész | 2–4 generált munkasorozat. |
+| Q08 | Kész | Cél szerinti 5–20 ismétlés és tényleges tartományok. |
+| Q09 | Kész | Közvetlen és közvetett súlyozás a kanonikus címkékből. |
+| Q10 | Kész | Opcionális percérték, kemény időkorlát, a számítás nem kér napi perceket. |
+| Q11 | Kész | Generált munkasorozatok, bemelegítés kizárva az actual mutatókból. |
+| Q12 | Kész | Mindkét abs mód, saját blokk nem számít volumenbe. |
+| Q13 | Kész | Gyakorlatonkénti soft géparány. |
+| Q14 | Kész | A meglévő gym eszközlistája szűr, működik szabad súlyos esetben. |
+| Q15 | Kész | Smith és kábel gépként számolódik. |
+| Q16 | Részben | Kanonikus többtermes előzmények és összevethető szabadsúlyos súlyadat; eltérő vagy ismeretlen gépkonvencióból nincs automatikus emelés. |
+| Q17 | Kész | Kedvenc és kerülendő gyakorlatok a meglévő user-scoped beállításokban. |
+| Q18 | Kész | Explicit csere és meglévő gyakorlatléptetés. |
+| Q19 | Részben | A korábbi elfogadott rutin előnyt kap. A teljes 28 napos változatossági történethez tartós rotációs napló kell. |
+| Q20 | Kész | Teljes összevethető munkasorozatok és ismert eszközlépcső szükséges. |
+| Q21 | Kész | Az új motor nem olvas RIR-t. |
+| Q22 | Kész | Ismeretlen kezdősúly esetén üres kalibrációs érték. |
+| Q23 | Részben | Stagnálási megfigyelés és konzervatív HOLD; a tartósan teljesített, alulcélzott volumen növelését külön kell validálni. |
+| Q24 | Részben | Két releváns gyakorlat együttes romlása alapján legfeljebb hétnapos könnyítés. Az egygyakorlatos ismételt heti trigger nincs lezárva. |
+| Q25 | Kész | Módfüggetlen, megfigyelt actual normalizálás. |
+| Q26 | Részben | Átfedés és újraértékelés a core-ban, aktualizált volumen a következő generálásnál. Tartós jövőbeli automatikus újraírás nincs lezárva. |
+| Q27 | Kész | Deduplikált Free választások és tudatos cserék adnak preferenciajelet. |
+| Q28 | Részben | A core ismeri az ismeretlen mérést. A jelenlegi napló felülete számot kér a befejezett sorozathoz. |
+| Q29 | Kész | Katalogizált izom, mozgásminta, elérhető eszköz, cél, preferencia és napló számít. |
+| Q30 | Kész | Az egyetlen küszöböt elérő első hely kap Recommended jelzést. |
+| Q31 | Kész | Az explicit alternatíva rep- és sorozatcélja a naplóhoz menthető. |
+| Q32 | Részben | 3/6 és elutasítás a core-ban. A tartós csere felületi jóváhagyása még hiányzik. |
+| Q33 | Kész | A gym core bemenetében nincs regenerációs modell. |
+| Q34 | Kész | A gym core nem kapcsolódik Intervals.icu-hoz. |
+| Q35 | Kész | Önálló gym határ. |
+| Q36 | Kész | Néptánc és más sport adata irreleváns a gym tervezőjében. |
+| Q37 | Kész | A gym flow nem kapott fájdalommezőt. |
+| Q38 | Kész | Négy meglévő mód, közös actual feldolgozás. |
+| Q39 | Kész | A kezdés után lefagyasztott terv. Explicit művelet módosíthatja a jövőbeli szetteket. |
+| Q40 | Kész | A jóváhagyott Guided rotáció megmarad. |
+| Q41 | Kész | Az új motor nem generál Together tervet. |
+| Q42 | Kész | Az új motor nem rangsorol Together tagokat. |
+| Q43 | Kész | Az új motor nem adaptál Together eseményeket. |
+| Q44 | Kész | Tiszta determinisztikus core és korlátos beam keresés, külső AI alapértelmezetten kikapcsolva. |
+| Q45 | Kész | Belső okok a mérnöki kimenetben, a Training az edzést és használható állapotot mutatja. |
+| Q46 | Részben | Független eszköz-, dózis-, egyediség-, idő- és volumenvizsgálat. A mozgásredundancia a rangsorban szerepel. |
+| Q47 | Kész a kódban | Staging-owner és feature flag szükséges, szintetikus 1–90 nap, háttérszál, JSON export. |
+| Q48 | Részben | Verziózott pillanatkép, fixture-replay és két policy összevetése. Élő teljes input visszajátszása és felületi visszaállítása még hiányzik. |
+| Q49 | Kész | Offline számítás a meglévő cache-ből, a hálózati művelet meglévő idempotens sorba kerül. |
+| Q50 | Kész | Progressziót igazolt teljesítmény, dózis, idő, megvalósíthatóság és ritka változatosság korlátozza. |
+
+## Kiadás és visszaállítás
+
+- A Staging kiadás saját Preview ágon fut, a FORTH Staging Supabase-projekttel. Az Engine Lab útvonala `/internal/gym-engine`. A Lab futtatása jogosult Staging tulajdonosi munkamenethez kötött. A `FORTH_ENGINE_LAB_ENABLED` csak Preview változó, a kiszolgáló éles címen külön is tilt.
+- Az alkalmazás buildjében `VITE_FORTH_GYM_ENGINE=false` választja a korábbi Training generátort. Az előző Pages deployment visszaállítása megtartja az additív revíziótáblát és az edzésnaplót.
+- A normál edzés új létrehozási útvonala ugyanazt a workout RPC-t használja. A Lab sem edzést, sem naptárt, sem felhasználói állapotot nem ír.
+
+A nyitott részfeladatok és a hitelesített Staging felületi ellenőrzés a teljes éles kiadás feltételei.

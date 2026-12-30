@@ -68,6 +68,17 @@ export async function readWorkoutArchive(db: Supabase, cursor: string | null) {
 
 export async function syncWorkoutSession(db: Supabase, input: unknown): Promise<WorkoutSyncResult> {
   let operation = workoutOperation(input);
+  const start=operation?.baseRevision===0 ? operation.draft : undefined;
+  const stamp=start?.gymWorkout?.training?.engine;
+  if (stamp && start?.gymWorkout) {
+    const valid = Date.parse(stamp.cutoff)<=Date.parse(start.startedAt) && start.gymWorkout.day.exercises.length>=1 &&
+      start.gymWorkout.day.exercises.length<=8 && start.gymWorkout.day.exercises.every(exercise=>
+        ['Reps','Weight + reps'].includes(exercise.measurement) && exercise.sets.length===1 && exercise.sets.every(group=>
+          group.type==='Working' && group.count>=2 && group.count<=4 && group.minimum!==undefined && group.maximum!==undefined &&
+          group.minimum>=5 && group.maximum<=20 && (exercise.measurement==='Weight + reps' || group.loadKg===undefined)));
+    const exercises = start.gymWorkout.day.exercises.map(exercise=>exercise.exerciseId);
+    if (!valid || new Set(exercises).size!==exercises.length) throw new ApiError(400,'INVALID_GYM_ENGINE_PLAN','This workout plan is unavailable.');
+  }
   if (!operation && input && typeof input === 'object') {
     const request = input as Partial<WorkoutOperation>;
     const requested = workoutDraft(request.draft);
