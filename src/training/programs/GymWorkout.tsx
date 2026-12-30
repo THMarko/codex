@@ -10,6 +10,7 @@ import { workoutTransport } from '../../account/api';
 import { workoutSyncLabel, type WorkoutSyncStatus } from '../../sync/useWorkoutSync';
 import { WorkoutStore, workoutQueueChanged, type QueuedWorkout } from '../../sync/workoutStore';
 import { catalogExercise, exerciseMeasurement, indexExercises, searchExercises, type Exercise } from '../exercises/catalog';
+import { ExerciseHashtags, MuscleHashtagFilters } from '../exercises/ExerciseHashtags';
 import { ExerciseDemo } from '../exercises/ExerciseDemo';
 import ExerciseMuscleMap from '../exercises/ExerciseMuscleMap';
 import CustomExerciseEditor from '../exercises/CustomExerciseEditor';
@@ -286,11 +287,16 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
       (alternativeRank.get(left.id) ?? alternatives.length) - (alternativeRank.get(right.id) ?? alternatives.length));
 
   const title = exercise ? 'Swap exercise' : 'Add exercise';
+  function search(value: string) {
+    setQuery(value);
+    setChosen(null);
+    setLimit(8);
+  }
   return <section className="card gym-swap" aria-label={title}>
     <h2>{title}</h2>
-    <label>{exercise ? 'Find a replacement' : 'Find an exercise'}<input type="search" value={query} onChange={event => {
-      setQuery(event.currentTarget.value); setChosen(null); setLimit(8);
-    }} /></label>
+    <label>{exercise ? 'Find a replacement' : 'Find an exercise'}<input type="search" value={query}
+      placeholder="Fekvenyomás, #vádli, push-up" onChange={event => search(event.currentTarget.value)} /></label>
+    {!chosen && !creating && <MuscleHashtagFilters query={query} onChange={search} />}
     {!query && !exercise && matchingRecents.length > 0 && <div className="gym-recent"><h3>Recent exercises</h3>
       {matchingRecents.map(item => <button key={item.exerciseId} type="button" className="goal-add" disabled={saving}
         onClick={() => save(item)}>{item.name}</button>)}</div>}
@@ -306,9 +312,10 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
     {failed && <p>Exercise library unavailable. <button className="goal-add" type="button" onClick={retry}>Retry</button></p>}
     {!creating && !chosen && <>
       {hits.length ? <ul>{hits.slice(0, limit).map(item => <li key={item.id}>
-        <button className="goal-add" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
+        <button className="goal-add exercise-search-result" type="button" onClick={() => { setChosen(item); setMeasurement(exerciseMeasurement(item)); }}>
           {item.name} · {item.equipment}{gym && available(item) ? ' · Available here' : ''}
           {recommended===item.id && <small className="gym-recommended">Recommended</small>}
+          <ExerciseHashtags exercise={item} />
         </button>
       </li>)}</ul> : (catalog || failed) && <p>No matching exercises.</p>}
       {hits.length > limit && <button className="goal-add" type="button" onClick={() => setLimit(limit + 8)}>Show more</button>}
@@ -319,6 +326,7 @@ export function WorkoutExercisePicker({ exercise, replacement, gym, saving, clos
     {!restrictAlternatives && !creating && !chosen && <button type="button" className="goal-add" onClick={() => setCreating(true)}>Add custom exercise</button>}
     {!creating && chosen && <>
       <p>{chosen.name} · {chosen.requiredEquipment?.join(' · ') || chosen.equipment}</p>
+      <ExerciseHashtags exercise={chosen} />
       {gym && !available(chosen) && <p>Required equipment is unconfirmed at {gym.name}.</p>}
       <button type="button" className="goal-add" onClick={() => setChosen(null)}>Back to results</button>
       <ExerciseDemo key={chosen.id} exerciseId={chosen.id} name={chosen.name} shares={chosen.muscleShares} />
