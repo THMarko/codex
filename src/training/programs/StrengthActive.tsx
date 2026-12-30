@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { canPerformExercise } from '../../../packages/user-sync/src/gymProfile';
 import { gymSet, gymSetKey, gymSetLoad, gymSetMetric, gymTargetRecommendation, type GymSet, type GymSetTarget } from '../../../packages/user-sync/src/gymSet';
-import type { GymSlot } from '../../../packages/user-sync/src/gymAdjustment';
 import { exerciseGroups, sessionAlternatives, strengthRecommendation, strengthSessionStats } from '../../../packages/engine-core/src/strengthSession';
 import { catalogExercise, exerciseMeasurement } from '../exercises/catalog';
 import { ActiveExerciseDemo } from '../exercises/ExerciseDemo';
@@ -9,12 +8,21 @@ import ExerciseMuscleMap from '../exercises/ExerciseMuscleMap';
 import { useStrengthWorkspace } from '../exercises/strengthWorkspace';
 import { useExerciseCatalog } from '../exercises/useExerciseCatalog';
 import { WorkoutExercisePicker, type LocalWorkout, type useGymWorkout } from './GymWorkout';
-import { FinishDialog, formatStrengthTime, HoldFinish, StrengthShell } from './strengthUi';
+import { FinishDialog, formatStrengthTime, HoldAction, HoldFinish, StrengthDialog, StrengthShell } from './strengthUi';
 import { readStrengthRun, strengthElapsed, writeStrengthRun, type StrengthRun } from './strengthRun';
 import { gymEngineEnabled, gymEngineProfile, gymInput, planFromDay, saveGymEnginePreference } from './gymEngineBridge';
 import { permanentSwapSuggestion, rankSwapCandidates } from '../../../packages/engine-core/src/gym/planner';
 
 type Row = ReturnType<typeof strengthSessionStats>['exercises'][number];
+
+function ExerciseActionIcon({ icon }: { icon: 'add' | 'next' | 'delete' }) {
+  return <svg className={'strength-action-icon strength-action-icon-' + icon} width="19" height="19" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {icon === 'add' && <path d="M12 5v14M5 12h14" />}
+    {icon === 'next' && <path d="M12 4v15m-5-5 5 5 5-5" />}
+    {icon === 'delete' && <path d="M3 6h18M9 6V4h6v2m4 0-1 14H6L5 6m5 4v6m4-6v6" />}
+  </svg>;
+}
 
 function ExerciseQueue({ rows, current, select, reorder, disabled, exerciseName }: {
   rows: Row[]; current?: string; select: (id: string) => void; reorder: (order: string[]) => void; disabled: boolean;
@@ -126,19 +134,21 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const [run, setRun] = useState(() => readStrengthRun(owner, draft));
   const [now, setNow] = useState(Date.now);
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const [settledPreference, setSettledPreference] = useState('');
   const library = useExerciseCatalog(true);
   const workspace = useStrengthWorkspace();
   const stats = strengthSessionStats(draft);
-  const current = stats.exercises.find(item => item.exercise.id === run.current) ?? stats.exercises.find(item => !item.skipped && !item.completed) ?? stats.exercises[0];
+  const rows = stats.exercises.filter(row => !row.skipped);
+  const current = rows.find(row => row.exercise.id === run.current) ?? rows.find(row => !row.completed) ?? rows[0];
   const exercise = current?.exercise;
   const replacement = exercise && draft.gymAdjustments?.swaps[exercise.id];
   const item = replacement ?? exercise;
   const reference = item && (catalogExercise(library.catalog, item.exerciseId) ?? workspace.exercises.find(entry => entry.id === item.exerciseId));
-  const index = stats.exercises.indexOf(current!);
-  const next = stats.exercises.slice(index + 1).find(row => !row.skipped);
+  const index = current ? rows.indexOf(current) : -1;
+  const next = rows[index + 1];
   const history = workout.history.map(entry => entry.draft);
   const gym = draft.gymWorkout?.gym;
   const modernSwap = picker==='swap' && !!training.engine && !!gym && !!library.catalog && !!exercise;
@@ -165,10 +175,19 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       setSettledPreference(offer.id);
     } catch {setError('Exercise preference could not be saved.');}
   }
-  const alternatives = modernSwap ? ranked.map(item=>item.exerciseId) : picker === 'swap' && reference && gym && training.mode === 'AI Assisted'
-    ? sessionAlternatives(library.catalog?.exercises.map(item => ({ ...item, measurement: exerciseMeasurement(item) })) ?? [],
-      exerciseGroups(reference, true), new Set(gym.equipment), { ...reference, measurement: exerciseMeasurement(reference) }).map(item => item.id)
-    : undefined;
+  const mayChangeExercise = exercise && !draft.gymCompleted?.includes(exercise.id) && !workout.saving;
+  const availableExercises = picker === 'swap' ? [...(library.catalog?.exercises ?? []), ...workspace.exercises.filter(entry => !entry.archived)] : [];
+  const candidates = new Map(availableExercises.map(entry => [entry.id, entry]));
+  const excluded = new Set(rows.map(row => (draft.gymAdjustments?.swaps[row.exercise.id] ?? row.exercise).exerciseId)
+    .map(id => catalogExercise(library.catalog, id)?.id ?? id));
+  if (reference) excluded.add(reference.id);
+  const alternatives = modernSwap ? ranked.flatMap(({ exerciseId }) => {
+    const entry = candidates.get(exerciseId);
+    return entry ? [entry] : [];
+  }) : picker === 'swap' && reference ? sessionAlternatives(availableExercises.map(entry => ({ ...entry, measurement: exerciseMeasurement(entry) })),
+    exerciseGroups(reference, true), new Set(gym?.equipment ?? availableExercises.flatMap(entry => entry.requiredEquipment ?? [entry.equipment])),
+    { ...reference, measurement: exerciseMeasurement(reference) }) : [];
+  const topAlternatives = alternatives.filter(entry => !excluded.has(entry.id)).slice(0, 5);
   const suggestion = !gymEngineEnabled && training.mode === 'AI Assisted' && item && gym
     ? strengthRecommendation(history, gym.id, item.exerciseId, item.measurement) : undefined;
 
@@ -190,6 +209,25 @@ export function StrengthActive({ session, workout, owner, back, review }: {
     change(current => { const edits = { ...current.edits }; delete edits[key]; return { ...current, edits }; });
   }
   function select(id: string) { setPicker(null); change(current => ({ ...current, current: id })); }
+  function deleteExercise() {
+    if (!mayChangeExercise || exercise.id !== deleteTarget) return;
+    const nextId = next?.exercise.id ?? rows[index - 1]?.exercise.id;
+    workout.adjust(session, { kind: 'skip-exercise', exerciseId: exercise.id }, () => {
+      setDeleteTarget(null);
+      if (nextId) select(nextId);
+    });
+  }
+  function swapExercise(id: string) {
+    const choice = candidates.get(id);
+    if (!mayChangeExercise || !choice) return;
+    const measurement = exerciseMeasurement(choice);
+    const rankedChoice = ranked.find(entry => entry.exerciseId === choice.id);
+    const dose = rankedChoice ? { count: rankedChoice.sets, minimum: rankedChoice.reps[0], maximum: rankedChoice.reps[1],
+      ...(measurement === 'Weight + reps' && rankedChoice.loadKg !== null ? { loadKg: rankedChoice.loadKg } : {}) } : undefined;
+    workout.adjust(session, { kind: 'swap', exerciseId: exercise.id, replacement: {
+      exerciseId: choice.id, name: choice.name, equipment: choice.equipment, measurement, ...(dose ? { dose } : {}),
+    } }, () => setPicker(null));
+  }
   function togglePause() {
     const time = Date.now();
     change(current => ({ ...current, elapsed: strengthElapsed(current, time), running: current.running === null ? time : null }));
@@ -260,23 +298,29 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       <h1>{draft.title}</h1>
       <p className={training.mode === 'AI Assisted' ? 'strength-ai' : undefined}>{training.mode}{run.running === null ? ' · Paused' : ''}</p>
       <span className="strength-timer" aria-label="Active duration">{formatStrengthTime(strengthElapsed(run, now))}</span>
-      <p>{stats.exercises.length ? 'Exercise ' + (index + 1) + ' / ' + stats.exercises.length + ' · ' : ''}
+      <p>{rows.length ? 'Exercise ' + (index + 1) + ' / ' + rows.length + ' · ' : ''}
         {stats.logged} completed {stats.logged === 1 ? 'set' : 'sets'}</p>
       {training.engine?.selfManagedAbs && <p>Core training is self-managed.</p>}
-      {stats.exercises.length > 0 && <progress aria-label="Completed exercises" max={stats.exercises.length} value={stats.done} />}
+      {rows.length > 0 && <progress aria-label="Completed exercises" max={rows.length} value={rows.filter(row => row.completed).length} />}
     </header>
     {item && <section className="strength-current">
       <ActiveExerciseDemo key={item.exerciseId} exerciseId={reference?.id ?? item.exerciseId} name={item.name}
         shares={reference?.muscleShares} fallback={reference
           ? <ExerciseMuscleMap primary={reference.primaryMuscles} secondary={reference.secondaryMuscles} />
           : <p>{item.name} · {item.equipment}</p>} />
-      <h2>{item.name}</h2>
+      <div className="strength-exercise-heading">
+        <h2>{item.name}</h2>
+        <button type="button" className="strength-delete-exercise" aria-label={'Delete ' + item.name}
+          aria-haspopup="dialog" disabled={!mayChangeExercise} onClick={() => exercise && setDeleteTarget(exercise.id)}>
+          <ExerciseActionIcon icon="delete" />
+        </button>
+      </div>
       <p>{reference ? exerciseGroups(reference).join(' · ') : item.equipment}</p>
       {reference?.instructions?.length ? <details><summary>Exercise instructions</summary><ol>{reference.instructions.map((line, i) => <li key={i}>{line}</li>)}</ol></details> : null}
       {gym && !canPerformExercise(reference ?? item, new Set(gym.equipment)) &&
         <p className="strength-info">Equipment is unconfirmed at {gym.name}. Choose an alternative if needed.</p>}
-      {suggestion && !current?.skipped && <p className="strength-ai">Comparable sets suggest {suggestion.kg} kg × {suggestion.reps} reps.</p>}
-      {!current?.skipped && <div className="strength-set-wrap"><table className="strength-set-table">
+      {suggestion && <p className="strength-ai">Comparable sets suggest {suggestion.kg} kg × {suggestion.reps} reps.</p>}
+      <div className="strength-set-wrap"><table className="strength-set-table">
         <thead><tr><th scope="col">SET</th><th scope="col">KG</th>
           <th scope="col">{item.measurement === 'Duration' ? 'SEC' : item.measurement === 'Distance' ? 'M' : 'REPS'}</th><th scope="col">DONE</th></tr></thead>
         <tbody>{targetsForExercise.map((target, index) => {
@@ -308,53 +352,57 @@ export function StrengthActive({ session, workout, owner, back, review }: {
                 {set && !edited ? <span aria-hidden="true">✓</span> : set ? 'Save' : 'Done'}</button>}</td>
           </tr>;
         })}</tbody>
-      </table></div>}
-      <div className="strength-actions">
-        {!current?.skipped && <button className="strength-neutral" type="button" disabled={!canAddSet} onClick={addSet}>Add set</button>}
-        {next && <button type="button" className="strength-neutral" onClick={() => select(next.exercise.id)}>Next exercise</button>}
+      </table></div>
+      <div className="strength-exercise-actions">
+        <button className="strength-neutral" type="button" disabled={!canAddSet || workout.saving} onClick={addSet}>
+          <ExerciseActionIcon icon="add" />Add set
+        </button>
+        <button type="button" className="strength-neutral" disabled={!next || workout.saving} onClick={() => next && select(next.exercise.id)}>
+          <ExerciseActionIcon icon="next" />Next exercise
+        </button>
+        <button type="button" className="strength-neutral" aria-haspopup="dialog" disabled={!mayChangeExercise}
+          onClick={() => setPicker('swap')}>Swap exercise</button>
       </div>
-      <details className="strength-queue"><summary>Manage exercise and sets</summary>
-        <div className="strength-actions">
-          {current?.skipped ? <button className="strength-neutral" onClick={() => exercise && workout.adjust(session, { kind: 'restore-exercise', exerciseId: exercise.id })}>Restore exercise</button>
-            : <><button className="strength-neutral" onClick={() => setPicker('swap')}>Find an alternative</button>
-              <button className="strength-neutral" onClick={() => exercise && window.confirm('Remove this exercise from the remaining workout? Recorded sets are kept.') &&
-                workout.adjust(session, { kind: 'skip-exercise', exerciseId: exercise.id })}>Remove exercise</button></>}
-        </div>
-        {exercise && targetsForExercise.filter(target => !actual.has(gymSetKey({ exerciseId: exercise.id, groupId: target.group.id, number: target.number }))).map((target) => {
-          const slot = { exerciseId: exercise.id, groupId: target.group.id, number: target.number };
-          return !skippedSlots.has(gymSetKey(slot)) && !current?.skipped && (
-            target.extra ? run.extras.some(item => gymSetKey(item) === gymSetKey(slot)) &&
-              <button key={gymSetKey(slot)} className="strength-neutral" onClick={() => {
-                change(previous => ({ ...previous, extras: previous.extras.filter(item => gymSetKey(item) !== gymSetKey(slot)) })); clearEdit(gymSetKey(slot));
-              }}>Remove extra set {target.number}</button>
-              : <button key={gymSetKey(slot)} className="strength-neutral" onClick={() => workout.adjust(session, { kind: 'skip', slot })}>Remove set {target.number}</button>);
-        })}
-      </details>
     </section>}
     {next && <section className="strength-up-next"><h2>Up Next</h2><p>{draft.gymAdjustments?.swaps[next.exercise.id]?.name ?? next.exercise.name}</p></section>}
-    {stats.exercises.length > 0 && <ExerciseQueue rows={stats.exercises} current={exercise?.id} select={select}
-      disabled={workout.saving} exerciseName={row => draft.gymAdjustments?.swaps[row.exercise.id]?.name ?? row.exercise.name} reorder={order => { if (exercise) select(exercise.id); workout.adjust(session, { kind: 'reorder', order }); }} />}
+    {rows.length > 0 && <ExerciseQueue rows={rows} current={exercise?.id} select={select}
+      disabled={workout.saving} exerciseName={row => draft.gymAdjustments?.swaps[row.exercise.id]?.name ?? row.exercise.name} reorder={order => {
+        let position = 0;
+        workout.adjust(session, { kind: 'reorder', order: stats.exercises.map(row => row.skipped ? row.exercise.id : order[position++]) });
+      }} />}
     {!item && <p>Log an exercise when you are ready.</p>}
     {!picker && <button type="button" className="strength-neutral" onClick={() => setPicker('add')}>Add exercise</button>}
-    {offer && <section className="strength-up-next"><p>Use {offer.name} in future generated workouts?</p>
-      <div className="strength-actions"><button type="button" className="strength-neutral" onClick={()=>rememberSwap(true)}>Use in future</button>
-        <button type="button" className="strength-neutral" onClick={()=>rememberSwap(false)}>Keep current routine</button></div></section>}
-    {picker && <WorkoutExercisePicker key={picker + '/' + exercise?.id} gym={gym} saving={workout.saving} library={library} alternatives={alternatives}
-      restrictAlternatives={modernSwap} recommended={ranked.find(item=>item.recommended)?.exerciseId}
-      exercise={picker === 'swap' ? exercise : undefined} replacement={picker === 'swap' ? replacement : undefined}
+    {picker === 'add' && <WorkoutExercisePicker gym={gym} saving={workout.saving} library={library}
       close={() => setPicker(null)} save={replacement => {
-        if (picker === 'add' && replacement) {
+        if (replacement) {
           const id = crypto.randomUUID();
           workout.adjust(session, { kind: 'add', exercise: { id, ...replacement } }, () => select(id));
         }
-        if (picker === 'swap' && exercise && window.confirm('Apply this substitution to the remaining sets? Existing set records are kept.')) {
-          const choice=ranked.find(item=>item.exerciseId===replacement?.exerciseId);
-          const next=choice && replacement ? {...replacement,dose:{count:choice.sets,minimum:choice.reps[0],maximum:choice.reps[1],
-            ...(replacement.measurement==='Weight + reps' && choice.loadKg!==null ? {loadKg:choice.loadKg} : {})}} : replacement;
-          workout.adjust(session, { kind: 'swap', exerciseId: exercise.id, replacement:next }, () => setPicker(null));
-        }
       }} />}
+    {picker === 'swap' && item && <StrengthDialog title="Swap exercise"
+      description="Choose a replacement for the remaining sets. Recorded sets stay in your workout." close={() => setPicker(null)}>
+      {!library.catalog && !library.failed && <p role="status">Loading alternatives…</p>}
+      {library.failed && <button type="button" className="strength-neutral" onClick={library.retry}>Retry exercise library</button>}
+      {topAlternatives.length > 0 ? <ol className="strength-swap-list">
+        {topAlternatives.map(entry => <li key={entry.id}>
+          <button type="button" className="strength-neutral" disabled={!mayChangeExercise} onClick={() => swapExercise(entry.id)}>
+            <strong>{entry.name}</strong><small>{entry.equipment}</small>
+          </button>
+        </li>)}
+      </ol> : library.catalog && <p role="status">No suitable alternatives found.</p>}
+      {offer && <div className="strength-swap-preference"><p>Use {offer.name} in future generated workouts?</p>
+        <button type="button" className="strength-neutral" onClick={() => rememberSwap(true)}>Use in future</button>
+        <button type="button" className="strength-neutral" onClick={() => rememberSwap(false)}>Keep current routine</button>
+      </div>}
+      <button type="button" className="strength-neutral" autoFocus onClick={() => setPicker(null)}>Cancel</button>
+    </StrengthDialog>}
+    {deleteTarget && exercise?.id === deleteTarget && item && <StrengthDialog title="Delete exercise?"
+      description={`Remove ${item.name} from this workout? Recorded sets will stay in your workout history. Hold Delete for 3 seconds to confirm.`}
+      close={() => setDeleteTarget(null)}>
+      <button type="button" className="strength-neutral" autoFocus disabled={workout.saving} onClick={() => setDeleteTarget(null)}>Cancel</button>
+      <HoldAction label="Delete" disabled={!mayChangeExercise} onHold={deleteExercise} />
+    </StrengthDialog>}
     {(error || workout.error) && <p role="alert">{error || workout.error}</p>}
-    {confirm && <FinishDialog incomplete={stats.incomplete} confirm={finish} resume={() => setConfirm(false)} />}
+    {confirm && <FinishDialog incomplete={rows.filter(row => row.planned > 0 && !row.completed).length} confirm={finish} resume={() => setConfirm(false)} />}
   </StrengthShell>;
 }

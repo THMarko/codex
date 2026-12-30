@@ -61,10 +61,10 @@ body:has(.strength-session) { background: #080808; }
 .strength-hold { position: relative; isolation: isolate; overflow: hidden; min-height: 56px; touch-action: none;
   user-select: none; -webkit-touch-callout: none; background: var(--strength-red-muted); color: white; }
 .strength-hold-fill { position: absolute; inset: 0; z-index: -1; transform-origin: left; background: var(--strength-red); pointer-events: none; }
-.strength-finish-dialog, .strength-demo-dialog { position: fixed; inset: 0; width: min(100% - 40px, 360px); margin: auto; padding: 24px;
+.strength-finish-dialog { position: fixed; inset: 0; width: min(100% - 40px, 360px); margin: auto; padding: 24px;
   max-height: min(90dvh, 620px); overflow: auto; border: 1px solid var(--strength-border); border-radius: 22px;
   background: var(--strength-card); color: var(--strength-text); }
-.strength-finish-dialog::backdrop, .strength-demo-dialog::backdrop { background: #000b; }
+.strength-finish-dialog::backdrop { background: #000b; }
 .strength-finish-dialog[open] { display: grid; gap: 10px; }
 .strength-finish-dialog h2 { font-size: 22px; margin: 0; }
 .strength-finish-dialog p { margin-bottom: 4px; font-size: 14px; }
@@ -76,6 +76,21 @@ body:has(.strength-session) { background: #080808; }
 .strength-session progress { width: 100%; height: 10px; accent-color: var(--strength-done); }
 .strength-current { display: grid; gap: 8px; }
 .strength-current h2 { font-size: clamp(21px, 6vw, 24px); }
+.strength-exercise-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.strength-exercise-heading h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.strength-delete-exercise { display: grid; place-items: center; flex: 0 0 44px; height: 44px; color: var(--strength-red); }
+.strength-delete-exercise:hover { background: var(--strength-card); }
+.strength-exercise-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.strength-exercise-actions button { display: flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 0; padding-inline: 6px; font-size: clamp(12px, 3.3vw, 15px); line-height: 1.2; }
+.strength-action-icon { display: block; flex-shrink: 0; }
+.strength-action-icon-add { color: #64adff; }
+.strength-action-icon-next { color: var(--strength-done); }
+.strength-swap-list { display: grid; gap: 6px; margin: 0; padding-inline-start: 24px; }
+.strength-swap-list li::marker { color: var(--strength-muted); font-weight: 600; }
+.strength-swap-list button { display: grid; align-content: center; text-align: start; font-size: 14px; overflow-wrap: anywhere; }
+.strength-swap-list button small { font-weight: 400; }
+.strength-swap-preference > button + button { margin-block-start: 6px; }
 .strength-demo { position: relative; aspect-ratio: 16/9; overflow: hidden; border-radius: 18px; background: var(--strength-card);
   display: grid; align-items: center; justify-items: center; }
 .strength-demo:has(canvas[hidden]), .strength-demo-fallback { aspect-ratio: auto; min-height: 56px; padding: 10px; }
@@ -84,10 +99,6 @@ body:has(.strength-session) { background: #080808; }
 .strength-demo .strength-actions { position: absolute; inset: auto auto 4px 4px; background: #080808dd; border-radius: 14px; }
 .strength-demo p[role=status] { z-index: 1; }
 .strength-demo:has(canvas[hidden]) .strength-actions { position: static; }
-.strength-expand { position: absolute; inset: auto 5px 4px auto; padding: 6px 8px; background: #080808dd; font-size: 12px; }
-.strength-demo:has(canvas[hidden]) .strength-expand { position: static; }
-.strength-demo-dialog { width: min(100% - 40px, 800px); }
-.strength-demo-dialog .strength-neutral { margin-bottom: 8px; }
 .strength-set-table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: center; }
 .strength-set-table th { color: var(--strength-muted); font-size: 12px; }
 .strength-set-table :is(th,td) { padding: 3px; border-bottom: 1px solid var(--strength-border); height: 48px; }

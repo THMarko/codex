@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import './strength-session.css';
 
 export function readLocal<T>(key: string, fallback: T): T {
@@ -31,10 +31,14 @@ export function formatStrengthTime(ms: number) {
 export const finishHoldMs = 3000;
 
 export function HoldFinish({ finish, disabled }: { finish: () => void; disabled?: boolean }) {
+  return <HoldAction label="Finish" onHold={finish} disabled={disabled} />;
+}
+
+export function HoldAction({ label, onHold, disabled }: { label: string; onHold: () => void; disabled?: boolean }) {
   const hold = useRef<{ start: number; pointer?: number; key?: string; timer: number; frame: number } | null>(null);
   const [progress, setProgress] = useState(0);
-  const action = useRef(finish);
-  action.current = finish;
+  const action = useRef(onHold);
+  action.current = onHold;
 
   function cancel() {
     const current = hold.current;
@@ -78,7 +82,7 @@ export function HoldFinish({ finish, disabled }: { finish: () => void; disabled?
     hold.current = { ...input, start, timer: window.setTimeout(complete, finishHoldMs), frame: requestAnimationFrame(draw) };
   }
 
-  return <button type="button" className="strength-hold" disabled={disabled} aria-label="Hold Finish for 3 seconds"
+  return <button type="button" className="strength-hold" disabled={disabled} aria-label={`Hold ${label} for 3 seconds`}
     onContextMenu={event => event.preventDefault()} onClick={event => event.preventDefault()}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary) return;
@@ -97,20 +101,30 @@ export function HoldFinish({ finish, disabled }: { finish: () => void; disabled?
       if (!event.repeat) begin({ key: event.key });
     }} onKeyUp={event => { if (hold.current?.key === event.key) cancel(); }}>
     <span aria-hidden="true" className="strength-hold-fill" style={{ transform: `scaleX(${progress})` }} />
-    <span>{progress > 0 && progress < 1 ? 'Hold ' + (3 * (1 - progress)).toFixed(1) + 's' : 'Finish'}</span>
+    <span>{progress > 0 && progress < 1 ? 'Hold ' + (3 * (1 - progress)).toFixed(1) + 's' : label}</span>
   </button>;
 }
 
 export function FinishDialog({ incomplete, confirm, resume }: { incomplete: number; confirm: () => void; resume: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
-  return <dialog ref={dialog} className="strength-finish-dialog" aria-labelledby="strength-finish-title" aria-describedby="strength-finish-info"
-    onCancel={event => { event.preventDefault(); resume(); }}>
-    <h2 id="strength-finish-title">{incomplete ? 'You left something out.' : 'Finish workout?'}</h2>
-    <p id="strength-finish-info">{incomplete ? `${incomplete} ${incomplete === 1 ? 'exercise is' : 'exercises are'} still incomplete. Are you sure you want to finish?`
-      : 'Are you sure you want to finish this session?'}</p>
+  return <StrengthDialog title={incomplete ? 'You left something out.' : 'Finish workout?'} close={resume}
+    description={incomplete ? `${incomplete} ${incomplete === 1 ? 'exercise is' : 'exercises are'} still incomplete. Are you sure you want to finish?`
+      : 'Are you sure you want to finish this session?'}>
     <button type="button" className="strength-stop" onClick={confirm}>Finish workout</button>
     <button type="button" className="strength-neutral" autoFocus onClick={resume}>Continue training</button>
+  </StrengthDialog>;
+}
+
+export function StrengthDialog({ title, description, close, children }: {
+  title: string; description: string; close: () => void; children: ReactNode;
+}) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
+  return <dialog ref={dialog} className="strength-finish-dialog" aria-labelledby={id + '-title'} aria-describedby={id + '-info'}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <h2 id={id + '-title'}>{title}</h2>
+    <p id={id + '-info'}>{description}</p>
+    {children}
   </dialog>;
 }
 

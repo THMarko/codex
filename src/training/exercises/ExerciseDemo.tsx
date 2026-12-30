@@ -103,22 +103,8 @@ export function ActiveExerciseDemo({ exerciseId, name, shares = noShares, fallba
   exerciseId: string; name: string; shares?: number[]; fallback: React.ReactNode;
 }) {
   const id = talkToFitSlug(exerciseId);
-  const [expanded, setExpanded] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (expanded) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [expanded]);
   if (!id) return <div className="strength-demo strength-demo-fallback">{fallback}</div>;
-  return <>
-    <div className="strength-demo">
-      {!expanded && <DemoCanvas id={id} name={name} shares={shares} automatic fallback={fallback} />}
-      <button className="strength-expand" type="button" onClick={() => setExpanded(true)}>Expand demonstration</button>
-    </div>
-    {expanded && <dialog ref={dialog} className="strength-demo-dialog" aria-label={name + ' demonstration'}
-      onCancel={event => { event.preventDefault(); setExpanded(false); }}>
-      <button type="button" className="strength-neutral" autoFocus onClick={() => setExpanded(false)}>Close demonstration</button>
-      <div className="strength-demo"><DemoCanvas id={id} name={name} shares={shares} automatic fallback={fallback} /></div>
-    </dialog>}
-  </>;
+  return <div className="strength-demo">
+    <DemoCanvas id={id} name={name} shares={shares} automatic fallback={fallback} />
+  </div>;
 }
