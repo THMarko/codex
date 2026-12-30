@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import './strength-session.css';
 
 export function readLocal<T>(key: string, fallback: T): T {
@@ -14,10 +14,36 @@ export function writeLocal(key: string, value: unknown) {
 export function StrengthShell({ children, footer, step = 'active', backwards, back }: {
   children: ReactNode; footer?: ReactNode; step?: string; backwards?: boolean; back?: () => void;
 }) {
-  return <main className="strength-session">
-    <div className="strength-content" key={step} data-step={step} data-backwards={backwards || undefined}>
-      {back && <button type="button" className="strength-back" aria-label="Back" onClick={back}>‹</button>}
-      {children}
+  const shell = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const element = shell.current;
+    if (!viewport || !element) return;
+    const fit = () => {
+      // Safari can shrink and pan only the visual viewport when it opens the keyboard.
+      if (viewport.scale !== 1) {
+        element.style.removeProperty('--strength-viewport-height');
+        element.style.removeProperty('--strength-viewport-top');
+        return;
+      }
+      element.style.setProperty('--strength-viewport-height', `${viewport.height}px`);
+      element.style.setProperty('--strength-viewport-top', `${viewport.offsetTop}px`);
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+    };
+  }, []);
+
+  return <main className="strength-session" ref={shell}>
+    <div className="strength-scroll" key={step}>
+      <div className="strength-content" data-step={step} data-backwards={backwards || undefined}>
+        {back && <button type="button" className="strength-back" aria-label="Back" onClick={back}>‹</button>}
+        {children}
+      </div>
     </div>
     {footer && <div className="strength-footer"><div>{footer}</div></div>}
   </main>;

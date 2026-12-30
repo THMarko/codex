@@ -502,9 +502,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   if ((view === 'Gym' || view === 'Workout setup') && activeDance) return <StrengthShell back={training}>
     <h1>Workout unavailable</h1><button type="button" className="strength-next" onClick={() => navigate('Calendar')}>Open Calendar</button>
   </StrengthShell>;
-  if (view === 'Gym' && owner && !activeSession && gymWorkout.ready) return <StrengthShell back={training}>
+  if (view === 'Gym' && owner && !activeSession && gymWorkout.ready) return <StrengthShell back={training}
+    footer={<button type="button" className="strength-next" onClick={() => startStrengthSetup()}>Start Workout</button>}>
     <h1>Strength training</h1>
-    <button type="button" className="strength-next" onClick={() => startStrengthSetup()}>Start Workout</button>
     {gymWorkout.error && <p role="alert">{gymWorkout.error}</p>}
   </StrengthShell>;
   if (view === 'Gym') return <GymWorkoutView workout={gymWorkout} owner={session.userId} syncStatus={account.workoutSyncStatus}

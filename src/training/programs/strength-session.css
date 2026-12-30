@@ -8,12 +8,22 @@
   font: 400 15px/1.45 "FORTH Inter", system-ui, sans-serif; color: var(--strength-text);
   font-variant-numeric: tabular-nums;
 }
-body:has(.strength-session) { background: #080808; }
+html:has(.strength-session) { overflow: hidden; }
+body:has(.strength-session) { min-height: 0; background: #080808; }
 .strength-session {
-  width: min(100%, 720px); min-height: 100dvh; margin-inline: auto;
-  padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(132px, calc(108px + env(safe-area-inset-bottom))) max(20px, env(safe-area-inset-left));
+  position: fixed; inset: var(--strength-viewport-top, 0px) 0 auto; width: 100%; margin: 0; padding: 0;
+  height: var(--strength-viewport-height, 100dvh);
+  display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden;
 }
-.strength-content { display: grid; gap: 12px; min-width: 0; animation: strength-in 280ms ease-out both; }
+.strength-scroll { overflow: auto; overscroll-behavior-y: contain; scroll-padding-block: 12px; }
+.strength-content {
+  width: min(100%, 720px); margin-inline: auto;
+  padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  display: grid; gap: 12px; min-width: 0; animation: strength-in 280ms ease-out both;
+}
+/* The footer already accounts for the home indicator when present. */
+.strength-session:has(.strength-footer) .strength-content { padding-bottom: 20px; }
 .strength-content[data-step="gym"]:not([data-backwards]) { --strength-slide: 0px; }
 .strength-session h1, .strength-session h2, .strength-session h3, .strength-session strong,
 .strength-timer, .strength-metrics dd { font-family: "FORTH Manrope", system-ui, sans-serif; }
@@ -45,12 +55,12 @@ body:has(.strength-session) { background: #080808; }
 .strength-info { color: #8ebcff; }
 .strength-approval { background: var(--strength-card); border-radius: 20px; padding: 16px; }
 .strength-approval label, .strength-session label:has([role=switch]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.strength-footer { position: fixed; bottom: 0; inset-inline: 0; z-index: 4; background: #080808;
+.strength-footer { grid-row: 2; background: #080808;
   border-top: 1px solid var(--strength-border); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .strength-footer > div { width: min(100%, 720px); margin-inline: auto;
   padding: 10px max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
 .strength-footer button { width: 100%; }
-.strength-persistent { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.strength-persistent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .strength-next, .strength-entry, .strength-hold, .strength-stop, .strength-neutral { min-height: 52px; padding: 8px 15px;
   border-radius: 14px; font-size: 16px; font-weight: 600; }
 .strength-next, .strength-entry { min-height: 56px; background: var(--strength-go); color: #080808; }
