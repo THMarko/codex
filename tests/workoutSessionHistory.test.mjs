@@ -7,7 +7,7 @@ const vite = await createServer({ configFile: false, appType: 'custom', optimize
 after(() => vite.close());
 const { projectWorkouts } = await vite.ssrLoadModule('/src/training/sessionHistory.ts');
 const { bestStrengthPoint, strengthSeries } = await vite.ssrLoadModule('/src/training/programs/gymPerformance.ts');
-const { templateFromGymWorkout } = await vite.ssrLoadModule('/src/training/programs/gymTemplates.ts');
+const { templateFromGymWorkout, templateFromRecordedSets } = await vite.ssrLoadModule('/src/training/programs/gymTemplates.ts');
 
 const id = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
@@ -57,6 +57,22 @@ test('reuses freestyle exercise structure without making recorded load the next 
   assert.equal(exercise.sets[0].count, 1);
   assert.equal(exercise.sets[0].minimum, 8);
   assert.equal(exercise.sets[0].loadKg, undefined);
+});
+
+test('templates from active reviews keep extra sets, distinct loads and performed substitutions', () => {
+  const added = { id: other, exerciseId: 'test:push-up', name: 'Push Up', equipment: 'Body weight', measurement: 'Reps' };
+  const replacement = { exerciseId: 'test:press', name: 'Press', equipment: 'Dumbbell', measurement: 'Weight + reps' };
+  const result = templateFromRecordedSets({ ...draft, status: 'active',
+    gymWorkout: { mode: 'freestyle', gym: null, day: { id, name: 'Freestyle', exercises: [] } },
+    gymAdjustments: { skipped: [], swaps: { [other]: replacement }, added: [added] },
+    gymSets: [{ loadKg: 0 }, { loadKg: 5 }, { loadKg: 5 }, {}, { loadKg: 12.5, value: 6, replacement }].map((set, index) => ({
+      exerciseId: other, groupId: other, number: index + 1, value: 8, extra: true, recordedAt: draft.finishedAt, ...set,
+    })),
+  }, 'Upper Body');
+  assert.equal(result.name, 'Upper Body');
+  assert.deepEqual(result.days[0].exercises.map(exercise => [
+    exercise.exerciseId, exercise.sets.map(set => [set.count, set.loadKg, set.minimum]),
+  ]), [['test:push-up', [[1, 0, 8], [2, 5, 8], [1, undefined, 8]]], ['test:press', [[1, 12.5, 6]]]]);
 });
 
 test('strength records use stable exercise identity, separate missing and zero load, and reflect actual corrections', () => {

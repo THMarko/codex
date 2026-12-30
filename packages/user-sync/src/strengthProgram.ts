@@ -83,7 +83,7 @@ export function parseProgramDraft(input: unknown): ProgramDraft {
         !items(exercise.sets, programLimits.sets)) throw new Error('Choose an exercise, measurement, priority and at least one set group.');
       const timed = exercise.measurement === 'Duration';
       const distance = exercise.measurement === 'Distance';
-      const supportsLoad = exercise.measurement === 'Weight + reps' || exercise.measurement === 'Assistance + reps';
+      const supportsLoad = !timed && !distance;
       const maximumTarget = timed ? 3600 : distance ? 100_000 : 500;
       const sets = exercise.sets.map(set => {
         if (!programSetTypes.includes(set.type) || !integer(set.count, 1, 30) ||

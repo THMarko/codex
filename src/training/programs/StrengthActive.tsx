@@ -327,8 +327,9 @@ export function StrengthActive({ session, workout, owner, back, review }: {
           const key = gymSetKey({ exerciseId: target.exercise.id, groupId: target.group.id, number: target.number });
           const set = actual.get(key);
           const edited = run.edits[key];
-          const weight = edited?.load ?? set?.loadKg?.toString() ?? '';
-          const value = edited?.value ?? set?.value?.toString() ?? '';
+          const useTemplateTargets = draft.gymWorkout?.mode === 'template' && !target.extra && !target.replacement && !set;
+          const weight = edited?.load ?? set?.loadKg?.toString() ?? (useTemplateTargets ? target.group.loadKg?.toString() : undefined) ?? '';
+          const value = edited?.value ?? set?.value?.toString() ?? (useTemplateTargets ? target.group.minimum?.toString() : undefined) ?? '';
           const recommend = training.mode === 'Guided' || training.mode === 'AI Assisted';
           const skip = skippedSlots.has(key);
           const slot = { exerciseId: target.exercise.id, groupId: target.group.id, number: target.number };

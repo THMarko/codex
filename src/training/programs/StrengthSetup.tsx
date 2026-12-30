@@ -14,14 +14,15 @@ import type { TrainingEntry } from '../../journal';
 import type { ActivePlan } from '../activePlan';
 import { cachedGymPrograms, readRotation } from './programApi';
 import type { useGymWorkout } from './GymWorkout';
+import { useGymTemplates, type GymTemplate } from './gymTemplates';
 import { StrengthShell, readLocal, writeLocal } from './strengthUi';
 import { futureVolumeAdjustment, generateGymDay, gymEngineEnabled, gymInput } from './gymEngineBridge';
 import type { GymEngineStamp } from '../../../packages/user-sync/src/strengthSession';
 
-export const setupSteps = ['gym', 'focus', 'muscles', 'mode'] as const;
+export const setupSteps = ['gym', 'focus', 'saved', 'muscles', 'mode'] as const;
 export type SetupStep = typeof setupSteps[number];
 type Shared = SharedGymProfile & { group: string; groupName: string };
-type Selection = { gym?: string; focus?: 'planned' | 'custom'; muscles: MuscleGroup[]; mode?: TrainingMode };
+type Selection = { gym?: string; focus?: 'planned' | 'custom'; muscles: MuscleGroup[]; mode?: TrainingMode; template?: string };
 const empty: Selection = { muscles: [] };
 const descriptions: Record<TrainingMode, string> = {
   'AI Assisted': 'Adapt targets using your recent workouts, training goal and equipment.',
@@ -55,6 +56,8 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
   const [rotation, setRotation] = useState<StrengthRotation | null>(() => cachedGymPrograms(owner).rotation);
   const workspace = useStrengthWorkspace();
   const library = useExerciseCatalog(true);
+  const templates = useGymTemplates();
+  const selectedTemplate = templates.find(item => item.id === selection.template);
 
   useEffect(() => {
     if (!online) { setShared([]); setSharedState('Connect to verify shared gyms.'); return; }
@@ -191,10 +194,24 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
     });
   }
 
+  function startTemplate(template: GymTemplate, gym: WorkoutGym) {
+    const routine = template.draft.days[0];
+    const muscles = [...new Set(routine.exercises.flatMap(exercise => {
+      const match = catalogMap.get(exercise.exerciseId);
+      return match ? exerciseGroups(match, true) : [];
+    }))];
+    workout.startStrength({
+      mode: 'template', templateId: template.id, templateRevision: template.revision, templateName: template.draft.name,
+      day: { ...routine, name: template.draft.name.slice(0, 80).trimEnd() },
+    }, crypto.randomUUID(), gym, { mode: 'Manual', muscles, ...(sharedGym ? { sharedGroup: sharedGym.group } : {}) }, () => {
+      clear(); writeLocal(lastKey, gym.id); open();
+    });
+  }
+
   const back = () => {
     if (step === 'gym') leave();
     else if (step === 'mode') go(selection.focus === 'custom' ? 'muscles' : 'focus', true);
-    else go(step === 'muscles' ? 'focus' : 'gym', true);
+    else go(step === 'muscles' || step === 'saved' ? 'focus' : 'gym', true);
   };
   function locationCard(id: string, name: string, equipment: string[] = [], subtitle?: string) {
     const gymName = name.trim().toLowerCase();
@@ -215,7 +232,9 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
   return <StrengthShell back={back} step={step} backwards={backwards} footer={step === 'gym' ? <button className="strength-next" disabled={!gym || adding}
     onClick={() => go('focus')}>Continue</button> : step === 'muscles' ? <button className="strength-next" disabled={!selection.muscles.length}
     onClick={() => go('mode')}>Continue</button> : step === 'mode' ? <button className="strength-next" disabled={!canStart}
-    onClick={() => { if (mode && gym && canStart) start(mode, gym); }}>{workout.saving ? 'Starting…' : 'Start Training'}</button> : undefined}>
+    onClick={() => { if (mode && gym && canStart) start(mode, gym); }}>{workout.saving ? 'Starting…' : 'Start Training'}</button>
+    : step === 'saved' && selectedTemplate && <button className="strength-next" disabled={!gym || !workout.ready || workout.saving}
+      onClick={() => { if (gym) startTemplate(selectedTemplate, gym); }}>{workout.saving ? 'Starting…' : 'Start Workout'}</button>}>
     {step === 'gym' && <>
       <h1>Where are you training?</h1><p>Select your training location.</p>
       <h2>My Gyms</h2><div className="strength-options">{personal.map(item =>
@@ -243,6 +262,23 @@ export function StrengthSetup({ owner, day, step, backwards, go, leave, open, pl
       <button className="strength-choice" onClick={() => { change({ ...selection, focus: 'custom' }); go('muscles'); }}>
         <strong>Custom Workout</strong><small>Choose the muscle groups you want to train.</small>
       </button>
+      <button className="strength-choice" type="button" onClick={() => go('saved')}>
+        <strong>Saved workouts</strong><small>Start from a workout template.</small>
+      </button>
+    </>}
+    {step === 'saved' && <>
+      <h1>Saved workouts</h1>
+      {!gym && <button type="button" className="strength-neutral" onClick={() => go('gym', true)}>Choose a training location</button>}
+      {templates.length ? <div className="strength-options">{templates.map(template => {
+        const exercises = template.draft.days[0].exercises;
+        const count = exercises.reduce((total, exercise) => total + exercise.sets.reduce((sum, set) => sum + set.count, 0), 0);
+        return <button className="strength-choice" type="button" key={template.id} aria-pressed={selectedTemplate?.id === template.id}
+          onClick={() => change({ ...selection, template: template.id })}>
+          <strong>{template.draft.name}</strong>
+          <small>{count} {count === 1 ? 'set' : 'sets'} · {[...new Set(exercises.map(exercise => exercise.name))].join(', ')}</small>
+        </button>;
+      })}</div> : <p>Save a template from a workout summary to see it here.</p>}
+      {workout.error && <p role="alert">{workout.error}</p>}
     </>}
     {step === 'muscles' && <>
       <h1>Choose your focus.</h1><p>Select one or more muscle groups.</p>
