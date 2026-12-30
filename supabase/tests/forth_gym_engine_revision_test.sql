@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
 select plan(10);
 create temp table gym_test_results(line text) on commit drop;
-grant insert on gym_test_results to authenticated;
+grant insert on gym_test_results to authenticated, service_role;
 
 insert into auth.users(id) values ('14700000-0000-4000-8000-000000000001'), ('14700000-0000-4000-8000-000000000002');
 
@@ -31,8 +31,10 @@ insert into gym_test_results select is(pg_temp.gym_op(1,0)#>>'{session,revision}
 insert into gym_test_results select is((select count(*) from forth_gym_engine_revisions where user_id='14700000-0000-4000-8000-000000000001'),1::bigint,'Plan persisted once');
 insert into gym_test_results select is((select length(snapshot_fingerprint) from forth_gym_engine_revisions where user_id='14700000-0000-4000-8000-000000000001'),64,'Version has a snapshot fingerprint');
 insert into gym_test_results select is(pg_temp.gym_op(2,0)->>'status','review','Stale workout revision is rejected');
+set local role service_role;
 insert into gym_test_results select is(pg_temp.gym_op(3,1,'{"adjustment":{"kind":"swap","exerciseId":"14700000-0000-4000-8000-000000000006","replacement":{"exerciseId":"smoke-fly","name":"Fly","equipment":"Dumbbell","measurement":"Weight + reps","dose":{"count":2,"minimum":10,"maximum":15}}}}')->>'status',
-  'applied','An explicit swap persists the new target');
+  'applied','The API service role can persist an explicit swap with a new target');
+reset role;
 insert into gym_test_results select is((select count(*) from forth_gym_engine_revisions where user_id='14700000-0000-4000-8000-000000000001'),1::bigint,'A swap preserves the originally generated plan snapshot');
 insert into gym_test_results select ok(not has_table_privilege('authenticated','public.forth_gym_engine_revisions','UPDATE'),'Authenticated role cannot rewrite an engine revision');
 set local role authenticated;
