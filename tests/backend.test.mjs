@@ -30,7 +30,7 @@ function request(path, { method = 'POST', data, authenticated = true, from = ori
   return new Request(origin + '/api/' + path, { method, headers, body: data && JSON.stringify(data) });
 }
 
-function fixture(routes, id = owner) {
+function fixture(routes, id = owner, authProfile = {}) {
   const calls = [];
   const fetcher = async (url, init) => {
     const { origin: upstream, pathname, searchParams } = new URL(url);
@@ -39,7 +39,7 @@ function fixture(routes, id = owner) {
     calls.push({ pathname, payload, headers, searchParams });
     if (pathname === '/auth/v1/user' && init.method === 'GET') {
       assert.equal(headers.get('Authorization'), `Bearer ${token}`);
-      return Response.json({ id });
+      return Response.json({ id, ...authProfile });
     }
     if (['/rest/v1/rpc/forth_apply_sync', '/rest/v1/rpc/forth_read_sync', '/rest/v1/rpc/forth_read_strength_sync',
       '/rest/v1/rpc/forth_read_strength_programs', '/rest/v1/rpc/forth_read_strength_rotation'].includes(pathname)) {
@@ -618,7 +618,9 @@ test('permits provisioned second accounts only with the updated client and keeps
 });
 
 test('limits invitations to the original signed-in owner and exchanges setup links without returning credentials', async () => {
-  const enabled = { ...env, FORTH_MULTI_USER_ENABLED: 'true', FORTH_ACCOUNT_ORIGIN: origin };
+  const enabled = { ...env, FORTH_INVITE_ONLY_ENABLED: 'true', FORTH_ACCOUNT_ORIGIN: origin };
+  const confirmedInvite = { email_confirmed_at: '2026-12-28T12:01:00Z', invited_at: '2026-12-28T12:00:00Z' };
+  const authorized = { email: 'HORVATHMARKBENCE2006@GMAIL.COM', email_confirmed_at: confirmedInvite.email_confirmed_at };
   const linkHash = 'a'.repeat(64);
   const password = 'a-fresh-password';
   const driver = fixture({
@@ -634,17 +636,24 @@ test('limits invitations to the original signed-in owner and exchanges setup lin
     },
     '/auth/v1/verify': body => {
       assert.deepEqual(body, { token_hash: linkHash, type: 'invite' });
-      return Response.json({ access_token: token, refresh_token: 'new-refresh', expires_in: 3600, user: { id: revision } });
+      return Response.json({ access_token: token, refresh_token: 'new-refresh', expires_in: 3600, user: { id: revision, ...confirmedInvite } });
     },
     '/auth/v1/user': body => {
       assert.deepEqual(body, { password });
       return Response.json({ id: revision });
     },
-  });
+  }, owner, authorized);
   const invite = () => request('account/invitations', { account: owner, data: { email: 'invited@example.test' } });
   assert.equal((await handleApi(invite(), enabled, driver.fetcher)).status, 202);
   assert.equal(driver.calls.find(call => call.pathname === '/auth/v1/invite').headers.get('apikey'), env.SUPABASE_SERVER_KEY);
-  const forbidden = fixture({}, revision);
+  const sessionRequest = () => request('session', { method: 'GET' });
+  assert.equal((await (await handleApi(sessionRequest(), enabled, driver.fetcher)).json()).canInviteAccounts, true);
+  const wrongEmail = fixture({}, owner, { ...authorized, email: 'someone@example.test' });
+  assert.equal((await handleApi(invite(), enabled, wrongEmail.fetcher)).status, 403);
+  assert.equal((await (await handleApi(sessionRequest(), enabled, wrongEmail.fetcher)).json()).canInviteAccounts, false);
+  const uninvited = fixture({}, revision, { email_confirmed_at: confirmedInvite.email_confirmed_at, user_metadata: { forth_onboard: true } });
+  assert.equal((await (await handleApi(sessionRequest(), enabled, uninvited.fetcher)).json()).authenticated, false);
+  const forbidden = fixture({}, revision, { ...confirmedInvite, email: authorized.email });
   const wrongOwner = await handleApi(request('account/invitations', {
     account: revision, data: { email: 'invited@example.test' },
   }), enabled, forbidden.fetcher);

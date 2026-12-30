@@ -37,12 +37,12 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       legacyOwner(userId) && !!env.INTERVALS_API_KEY && env.FORTH_INTERVALS_PAUSED !== 'true';
     const exportConfigured = (userId: string | null) =>
       intervalsConfigured(userId) && env.INTERVALS_EXPORT_ENABLED === 'true';
-    const status = (userId: string | null, profile?: { displayName?: string; onboarding?: boolean } | null) => ({
+    const status = (userId: string | null, profile?: { displayName?: string; onboarding?: boolean; mayInvite: boolean } | null) => ({
       configured: auth.configured, authenticated: userId !== null, userId,
       intervalsConfigured: intervalsConfigured(userId), exportConfigured: exportConfigured(userId),
       legacyBrowserImport: legacyOwner(userId),
       passwordRecovery: auth.configured && setupUrl !== null,
-      canInviteAccounts: setupUrl !== null && auth.canInvite(userId),
+      canInviteAccounts: setupUrl !== null && userId !== null && profile?.mayInvite === true,
       strengthSync: userId !== null && env.FORTH_STRENGTH_SYNC_ENABLED === 'true',
       ...(userId && profile?.displayName ? { displayName: profile.displayName } : {}),
       ...(userId && profile?.onboarding ? { onboarding: true } : {}),
@@ -167,7 +167,7 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       }
     }
     if (path === '/api/account/invitations' && request.method === 'POST') {
-      if (!setupUrl || !auth.canInvite(db.owner) || expectedOwner !== db.owner) {
+      if (!setupUrl || !identity.mayInvite || expectedOwner !== db.owner) {
         throw new ApiError(403, 'INVITATION_FORBIDDEN', 'Account invitations are unavailable for this session.');
       }
       const { email } = await body(request);

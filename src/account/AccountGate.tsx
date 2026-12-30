@@ -583,10 +583,10 @@ export default function AccountGate({ children }: { children: (account: AccountA
         </form> : <p>Time zone settings are currently unavailable.</p>}
       </section>}
       {session.canInviteAccounts && <section aria-labelledby="account-invite-title">
-        <h3 id="account-invite-title">Account invitations</h3>
+        <h3 id="account-invite-title">Invite someone to FORTH</h3>
         <form className="account-form" onSubmit={submitInvitation}>
           <label>Email address<input name="email" type="email" maxLength={254} required disabled={!online || !!pending} /></label>
-          <button type="submit" disabled={!online || !!pending}>{pending === 'invite' ? 'Sending…' : 'Send account invitation'}</button>
+          <button type="submit" disabled={!online || !!pending}>{pending === 'invite' ? 'Sending…' : 'Send an invite'}</button>
         </form>
       </section>}
       {session?.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}

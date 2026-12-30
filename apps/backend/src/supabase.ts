@@ -6,6 +6,7 @@ export type Bindings = {
   SUPABASE_SERVER_KEY?: string;
   FORTH_OWNER_USER_ID?: string;
   FORTH_MULTI_USER_ENABLED?: string;
+  FORTH_INVITE_ONLY_ENABLED?: string;
   FORTH_ACCOUNT_ORIGIN?: string;
   FORTH_TIME_ZONE?: string;
   FORTH_STRENGTH_SYNC_ENABLED?: string;
@@ -14,9 +15,10 @@ export type Bindings = {
   INTERVALS_EXPORT_ENABLED?: string;
 };
 
-type AuthUser = { id?: string; is_anonymous?: boolean; user_metadata?: { full_name?: unknown; name?: unknown; forth_onboard?: unknown } };
+type AuthUser = { id?: string; email?: string; email_confirmed_at?: string; invited_at?: string; is_anonymous?: boolean; user_metadata?: { full_name?: unknown; name?: unknown; forth_onboard?: unknown } };
 type AuthTokens = { access_token: string; refresh_token: string; expires_in: number; user: AuthUser };
-type Identity = { userId: string; token: string; displayName?: string; onboarding?: boolean };
+type Identity = { userId: string; token: string; displayName?: string; onboarding?: boolean; mayInvite: boolean };
+const inviteOwner = "horvathmarkbence2006@gmail.com";
 type Grant = Identity & { tokens: AuthTokens };
 type Send = (path: string, key: string, method: string, payload?: object, token?: string) => Promise<Response>;
 type InternalTable = 'intervals_activity_details' | 'intervals_match_exclusions' | 'outbox_jobs';
@@ -71,14 +73,14 @@ export class SupabaseAuth {
     return new URL('/account/setup', url).href;
   }
 
-  canInvite(userId: string | null) {
-    return userId !== null && userId === this.legacyOwner && this.env.FORTH_MULTI_USER_ENABLED === 'true';
-  }
-
   private userId(user: AuthUser | undefined) {
     const id = typeof user?.id === 'string' ? user.id.toLowerCase() : '';
     if (user?.is_anonymous || !uuid.test(id)) return null;
-    return this.env.FORTH_MULTI_USER_ENABLED === 'true' || id === this.legacyOwner ? id : null;
+    if (id === this.legacyOwner) return id;
+    if (this.env.FORTH_INVITE_ONLY_ENABLED === 'true') {
+      return user?.invited_at && user.email_confirmed_at ? id : null;
+    }
+    return this.env.FORTH_MULTI_USER_ENABLED === 'true' ? id : null;
   }
 
   private displayName(user?: AuthUser) {
@@ -89,7 +91,12 @@ export class SupabaseAuth {
   }
 
   private profile(userId: string, user?: AuthUser) {
-    return { displayName: this.displayName(user), onboarding: userId !== this.legacyOwner && user?.user_metadata?.forth_onboard === true };
+    const invitationsEnabled = this.env.FORTH_INVITE_ONLY_ENABLED === 'true' || this.env.FORTH_MULTI_USER_ENABLED === 'true';
+    return {
+      displayName: this.displayName(user), onboarding: userId !== this.legacyOwner && user?.user_metadata?.forth_onboard === true,
+      mayInvite: invitationsEnabled && userId === this.legacyOwner && !!user?.email_confirmed_at
+        && user.email?.trim().toLowerCase() === inviteOwner,
+    };
   }
 
   private async send(path: string, key: string, method: string, payload?: object, token?: string) {
