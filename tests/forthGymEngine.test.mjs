@@ -177,6 +177,19 @@ test('Q17–Q19 Q29–Q32 Q38–Q40: swap ranking and user-controlled modes pres
   assert.equal(permanentSwapSuggestion({...base,preferences:[...preferences,{...preferences[2],id:'4',day:'2026-12-26',kind:'SWAP_DECLINED'}]},'db-press'),null);
 });
 
+test('Q19: routine changes respect the stable period, novel share and favorite exercises',()=>{
+  const original=generateGymSession(base).plan;
+  const oldIds=new Set(original.items.map(item=>item.exerciseId));
+  const fresh=plan=>plan.items.filter(item=>!oldIds.has(item.exerciseId));
+  const recent=generateGymSession({...base,routine:{...original,routineSince:'2026-12-15'}}).plan;
+  assert.equal(fresh(recent).length,0);
+  const locked={...base,profile:{...profile,favorite:[...oldIds]},routine:{...original,routineSince:'2026-11-15'}};
+  const later=generateGymSession(locked).plan;
+  assert.ok(fresh(later).length<=Math.min(1,Math.floor(oldIds.size*.2)));
+  if(fresh(later).length) assert.ok([...oldIds].every(id=>later.items.some(item=>item.exerciseId===id)));
+  assert.deepEqual(generateGymSession(locked).plan,later);
+});
+
 test('Q26 Q33–Q37 Q41–Q44 Q46: fixed weekly bounds and out-of-scope inputs',()=>{
   const plan=generateGymSession(base);
   const noisy={...base,recovery:{score:0},pain:true,intervals:[{}],RIR:0,together:[{}],dance:['2026-12-29']};

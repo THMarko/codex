@@ -1,4 +1,4 @@
-import { engineVersion, gymPolicy, schemaVersion } from '../../../packages/engine-core/src/gym/config';
+import { engineVersion, gymPolicies, gymPolicy, schemaVersion } from '../../../packages/engine-core/src/gym/config';
 import { gymGoals, type GymActual, type GymExercise, type GymInput, type GymPlan, type GymProfile, type GymGoal, type TrainingExercise } from '../../../packages/engine-core/src/gym/contracts';
 import { generateGymSession, reduceUpcomingRotation } from '../../../packages/engine-core/src/gym/planner';
 import { exerciseGroups } from '../../../packages/engine-core/src/strengthSession';
@@ -15,6 +15,8 @@ import { exerciseMeasurement } from '../exercises/catalog';
 import type { LocalWorkout } from './GymWorkout';
 
 export const gymEngineEnabled = import.meta.env.VITE_FORTH_GYM_ENGINE !== 'false';
+const configuredPolicy=import.meta.env.VITE_FORTH_GYM_POLICY;
+const defaultPolicy=gymPolicies.includes(configuredPolicy) ? configuredPolicy : gymPolicy().version;
 const freeWeights = new Set(['Barbell','Dumbbell','Kettlebell','EZ Curl Bar','Trap Bar','Weight Plate']);
 const machines = new Set<string>(gymMachines);
 const legacyGoals: Record<StrengthGoal,GymGoal> = {
@@ -127,7 +129,7 @@ export function engineActuals(history:readonly LocalWorkout[], catalog:readonly 
 
 type BridgeInput = {
   id:string; owner:string; date:string; cutoff:string; gym:NonNullable<WorkoutGym>; exercises:readonly Exercise[];
-  catalogVersion:string; mode:TrainingMode; groups:readonly MuscleGroup[]; intent:GymInput['intent'];
+  catalogVersion:string; configVersion?:string; mode:TrainingMode; groups:readonly MuscleGroup[]; intent:GymInput['intent'];
   history:readonly LocalWorkout[]; goal?:StrengthGoal; equipmentWeights?:readonly GymEquipment[];
 };
 
@@ -153,7 +155,7 @@ export function gymInput(source:BridgeInput):GymInput {
   const prior=routineHistory[0];
   const profile={...saved,priorityMuscles:resolve(saved.priorityMuscles)};
   const input:GymInput={id:source.id,userId:source.owner,date:source.date,cutoff:source.cutoff,seed:0,catalogVersion:source.catalogVersion,
-    mode:source.mode,intent:source.intent,profile,target:targets,equipment:source.gym.equipment ?? [],catalog,
+    configVersion:source.configVersion ?? defaultPolicy,mode:source.mode,intent:source.intent,profile,target:targets,equipment:source.gym.equipment ?? [],catalog,
     actuals,preferences};
   if (prior && source.mode==='AI Assisted') {
     const draft=prior.draft;

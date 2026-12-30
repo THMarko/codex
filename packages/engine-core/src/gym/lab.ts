@@ -105,7 +105,13 @@ function simulate(scenario:LabScenario,configVersion?:string) {
       exerciseId:scripted.id,sets:2,reps:[8,12] as const,loadKg:null,progression:'BASELINE' as const,
     }]} : null);
     if (!plan || !plan.items.length || scenario.behavior==='SKIP' && index%3===2) continue;
-    prior=outcome.plan ?? prior;
+    if (outcome.plan) {
+      const sameRoutine=outcome.plan.items.map(item=>item.exerciseId).sort().join()===
+        prior?.items.map(item=>item.exerciseId).sort().join();
+      prior=outcome.configVersion==='gym-policy-2'
+        ? {...outcome.plan,routineSince:sameRoutine ? prior?.routineSince ?? prior?.date : date}
+        : outcome.plan;
+    }
     const shouldSwap=scenario.behavior==='SWAPS' && outcome.plan && plan.items.length>0;
     const alternatives=shouldSwap ? rankSwapCandidates(input,outcome.plan!,plan.items[0].exerciseId) : [];
     if (shouldSwap) swaps.push(alternatives);

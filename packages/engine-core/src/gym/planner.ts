@@ -237,8 +237,17 @@ export function generateGymSession(input:GymInput):GymResult {
   const replacements=Math.max(0,previous.size-validPreviously.size);
   const deliberate=previous.size && !routineStable ? Math.min(policy.novelty.maximum,Math.floor(previous.size*policy.novelty.fraction)) : 0;
   const newLimit=previous.size ? replacements+deliberate : policy.exerciseCount[2];
-  const stableFirst=pool.filter(option=>validPreviously.has(option.exercise.id) && !context.favorite.has(option.exercise.id)).map(option=>option.fit);
-  const threshold=stableFirst.length ? Math.min(...stableFirst)-policy.novelty.maxFitLoss : 0;
+  const stableFirst=pool.filter(option=>validPreviously.has(option.exercise.id) && !context.favorite.has(option.exercise.id));
+  const threshold=stableFirst.length ? Math.min(...stableFirst.map(option=>option.fit))-policy.novelty.maxFitLoss : 0;
+  function preservesRoutine(state:State) {
+    if (policy.version!=='gym-policy-2' || !state.novelty || replacements>0 || !previous.size) return true;
+    const selected=new Set(state.items.map(item=>item.exerciseId));
+    const removed=pool.filter(option=>validPreviously.has(option.exercise.id) && !selected.has(option.exercise.id));
+    if (removed.length>state.novelty || removed.some(option=>context.favorite.has(option.exercise.id))) return false;
+    const inserted=state.options.filter(option=>!validPreviously.has(option.exercise.id)).map(option=>option.fit).sort((a,b)=>b-a);
+    return removed.map(option=>option.fit).sort((a,b)=>b-a)
+      .every((fit,index)=>fit-inserted[index]<=policy.novelty.maxFitLoss);
+  }
   const time=input.profile.durationMinutes;
   let beam=[empty];
   let best=empty;
@@ -286,6 +295,7 @@ export function generateGymSession(input:GymInput):GymResult {
     beam=branch.sort(rank).slice(0,policy.beam);
     if (!beam.length) break;
     for (const child of beam) {
+      if (!preservesRoutine(child)) continue;
       if (!best.items.length || rank(child,best)<0) best=child;
       if (child.items.length>=policy.exerciseCount[0] && (!bestSized.items.length || rank(child,bestSized)<0)) bestSized=child;
     }

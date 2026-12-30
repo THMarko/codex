@@ -41,7 +41,7 @@ A státusz a tényleges integrációt is figyelembe veszi. A tesztazonosítók a
 | Q16 | Kész | Kanonikus, többtermes előzmények. A gépskála-azonosító bekerül az edzés pillanatképébe. Gépi súlyprogresszióhoz mindkét terem igazolt, egyező skálája kell. |
 | Q17 | Kész | Kedvenc és kerülendő gyakorlatok a meglévő user-scoped beállításokban. |
 | Q18 | Kész | Explicit csere és meglévő gyakorlatléptetés. |
-| Q19 | Részben | A korábbi elfogadott rutin előnyt kap. A teljes 28 napos változatossági történethez tartós rotációs napló kell. |
+| Q19 | Kész | A legutóbbi, egymást követő alkalmakból számolt rutinkor alapján 28 nap után fér bele legfeljebb egy, a rutin legfeljebb 20%-át érintő újdonság. A motor az aktuális eszközöket és a kedvencek megőrzését is ellenőrzi. |
 | Q20 | Kész | Teljes összevethető munkasorozatok és ismert eszközlépcső szükséges. |
 | Q21 | Kész | Az új motor nem olvas RIR-t. |
 | Q22 | Kész | Ismeretlen kezdősúly esetén üres kalibrációs érték. |
@@ -80,12 +80,20 @@ A [Staging Engine Lab](https://forth-gym-engine-staging.forth-9bt.pages.dev/inte
 
 Paraméterregiszter: N_input 18, N_tunable 52, N_derived 13, N_output 5, N_decision 82, N_total 88.
 
-A Staging adatbázisban a revíziós, izolációs és Swap próba 10 ellenőrzése, illetve a Free-újratervezés és a hiányos mérés 12 ellenőrzése sikeres volt. A két SQL-próba visszagörgeti a szintetikus adatokat.
+A `pnpm build` és a teljes `pnpm test` sikeres, 152 teszttel. Chrome-ban szintetikus adatokkal 320, 430 és 1280 CSS-pixel szélességen ellenőriztem a Traininget, az edzésnaplót és a Lab visszajátszását. A közzétett Stagingen bejelentkezve a programterv sikeresen elkészült a Review and edit draft lépésig. A Staging-tulajdonosi Lab-futtatáshoz külön jogosultság kell.
+
+| Szintetikus futás | Elvégzett edzés | Vizsgált megoldáscsomópont |
+| --- | ---: | ---: |
+| Egy edzés | 1 | 8100 |
+| 30 nap | 13 | 31575 |
+| 90 nap | 39 | 95049 |
+
+A három fixture, az egynapos A/B futás és a visszajátszási próbák összesen 6,47 másodpercet vettek igénybe a helyi Node-tesztben. A Staging adatbázisban a revíziós, izolációs és Swap próba 10 ellenőrzése, illetve a Free-újratervezés és a hiányos mérés 12 ellenőrzése sikeres volt. A két SQL-próba visszagörgeti a szintetikus adatokat.
 
 ## Kiadás és visszaállítás
 
 - A Staging kiadás saját Preview ágon fut, a FORTH Staging Supabase-projekttel. Az Engine Lab útvonala `/internal/gym-engine`. A Lab futtatása jogosult Staging tulajdonosi munkamenethez kötött. A `FORTH_ENGINE_LAB_ENABLED` csak Preview változó, a kiszolgáló éles címen külön is tilt.
-- Az alkalmazás buildjében `VITE_FORTH_GYM_ENGINE=false` választja a korábbi Training generátort. Az előző Pages deployment visszaállítása megtartja az additív revíziótáblát és az edzésnaplót.
+- A `VITE_FORTH_GYM_POLICY=gym-policy-1` egy kompatibilis buildben az előző policy-t választja. A `VITE_FORTH_GYM_ENGINE=false` építési változóval a korábbi Training generátor fut. A visszaállításhoz olyan build szükséges, amely az üres méréssel rögzített sorozatokat is be tudja olvasni.
 - A normál edzés új létrehozási útvonala ugyanazt a workout RPC-t használja. A Lab sem edzést, sem naptárt, sem felhasználói állapotot nem ír.
 
 A nyitott részfeladatok és a hitelesített Staging felületi ellenőrzés a teljes éles kiadás feltételei.

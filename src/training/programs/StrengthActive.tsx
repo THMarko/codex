@@ -146,7 +146,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
     const date = new Intl.DateTimeFormat('sv-SE',{timeZone:draft.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(draft.startedAt));
     const input=gymInput({id:draft.id,owner,date,cutoff:training.engine!.cutoff,gym:gym!,
       exercises:[...library.catalog!.exercises,...workspace.exercises.filter(item=>!item.archived)],
-      catalogVersion:training.engine!.catalogVersion, mode:training.mode,groups:training.muscles,intent:'CUSTOM',history:workout.history,
+      catalogVersion:training.engine!.catalogVersion,configVersion:training.engine!.configVersion,mode:training.mode,groups:training.muscles,intent:'CUSTOM',history:workout.history,
       equipmentWeights:workspace.gyms.find(item=>item.id===gym!.id)?.equipment});
     const plan=planFromDay(draft.gymWorkout!.day,date,training.mode,'CUSTOM',input.target);
     return {input,plan};
