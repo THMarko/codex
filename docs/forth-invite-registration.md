@@ -12,6 +12,8 @@
 
 Set `FORTH_BETA_ORIGIN` to the exact application origin for the deployment. Keep unrestricted signup and anonymous accounts disabled in Supabase Auth. Enable email verification and install `supabase/templates/forth-confirm.html` as the Confirm signup template. Allow exactly `<origin>/account/confirm` in the Auth redirect list and configure SMTP appropriate for external recipients. Both the database's `forth_beta.config` row and the worker origin must match. The staging test path can use `verify_email=false` with synthetic accounts. Enable `verify_email=true` for a verified-email rollout.
 
+An invitation that reaches account creation before its expiry is reserved for that one address while verification is pending. The invitee can reopen the original link to resend verification. Revoking the pending invitation blocks activation.
+
 Bootstrap the first administrator from the authorized Supabase SQL editor. Read the existing owner UUID from the production worker's `FORTH_OWNER_USER_ID`. Match it to the owner's confirmed email in Auth before inserting that UUID into `forth_beta.admins`. In the same transaction write an audit event with action `bootstrap_admin` and insert the exact production origin into `forth_beta.config`. Do not copy staging users or roles. This release has no public role-grant endpoint.
 
 ## Generate the first invitation
