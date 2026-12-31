@@ -8,6 +8,7 @@ export type Bindings = {
   FORTH_MULTI_USER_ENABLED?: string;
   FORTH_INVITE_ONLY_ENABLED?: string;
   FORTH_ACCOUNT_ORIGIN?: string;
+  FORTH_BETA_ORIGIN?: string;
   FORTH_TIME_ZONE?: string;
   FORTH_STRENGTH_SYNC_ENABLED?: string;
   FORTH_ENGINE_LAB_ENABLED?: string;
@@ -18,7 +19,7 @@ export type Bindings = {
 
 type AuthUser = { id?: string; email?: string; email_confirmed_at?: string; invited_at?: string; is_anonymous?: boolean; user_metadata?: { full_name?: unknown; name?: unknown; forth_onboard?: unknown } };
 type AuthTokens = { access_token: string; refresh_token: string; expires_in: number; user: AuthUser };
-type Identity = { userId: string; token: string; displayName?: string; onboarding?: boolean; mayInvite: boolean };
+type Identity = { userId: string; token: string; displayName?: string; onboarding?: boolean; mayInvite: boolean; admin?: boolean; sessionId?: string };
 const inviteOwner = "horvathmarkbence2006@gmail.com";
 type Grant = Identity & { tokens: AuthTokens };
 type Send = (path: string, key: string, method: string, payload?: object, token?: string) => Promise<Response>;
@@ -67,6 +68,31 @@ export class SupabaseAuth {
       && (this.env.FORTH_MULTI_USER_ENABLED === 'true' || this.legacyOwner !== null);
   }
 
+  get betaOrigin() { return this.env.FORTH_BETA_ORIGIN; }
+
+  async betaRpc<T>(name: string, params: object): Promise<T> {
+    const key = this.env.SUPABASE_SERVER_KEY!;
+    const response = await this.send('/rest/v1/rpc/forth_beta_' + name, key, 'POST', params,
+      key.startsWith('sb_secret_') ? undefined : key);
+    if (!response.ok) throw new ApiError(503, 'BETA_UNAVAILABLE', 'The account service is temporarily unavailable.');
+    return response.json();
+  }
+
+  private async identityFor(user: AuthUser | undefined, token: string): Promise<Identity | null> {
+    const id = this.userId(user);
+    if (!id) return null;
+    const profile = this.profile(id, user);
+    if (!this.betaOrigin) return { userId: id, token, ...profile };
+    let sessionId: unknown;
+    try {
+      const encoded = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      sessionId = JSON.parse(atob(encoded)).session_id;
+    } catch { return null; }
+    if (typeof sessionId !== 'string' || !uuid.test(sessionId)) return null;
+    const access = await this.betaRpc<{ allowed: boolean; admin: boolean }>('access', { p_user_id: id, p_session: sessionId });
+    return access.allowed ? { userId: id, token, ...profile, sessionId, admin: access.admin, mayInvite: false } : null;
+  }
+
   passwordSetupUrl(origin: string) {
     if (origin !== this.env.FORTH_ACCOUNT_ORIGIN) return null;
     const url = new URL(origin);
@@ -77,6 +103,7 @@ export class SupabaseAuth {
   private userId(user: AuthUser | undefined) {
     const id = typeof user?.id === 'string' ? user.id.toLowerCase() : '';
     if (user?.is_anonymous || !uuid.test(id)) return null;
+    if (this.betaOrigin) return user?.email_confirmed_at ? id : null;
     if (id === this.legacyOwner) return id;
     if (this.env.FORTH_INVITE_ONLY_ENABLED === 'true') {
       return user?.invited_at && user.email_confirmed_at ? id : null;
@@ -139,11 +166,11 @@ export class SupabaseAuth {
   private async readTokens(response: Response | null): Promise<Grant | null> {
     if (!response) return null;
     const tokens = await response.json() as Partial<AuthTokens>;
-    const userId = this.userId(tokens.user);
-    if (!userId || typeof tokens.access_token !== 'string' || !authToken.test(tokens.access_token)
+    if (typeof tokens.access_token !== 'string' || !authToken.test(tokens.access_token)
       || typeof tokens.refresh_token !== 'string' || !authToken.test(tokens.refresh_token)
       || !Number.isFinite(tokens.expires_in)) return null;
-    return { userId, token: tokens.access_token, ...this.profile(userId, tokens.user), tokens: tokens as AuthTokens };
+    const identity = await this.identityFor(tokens.user, tokens.access_token);
+    return identity ? { ...identity, tokens: tokens as AuthTokens } : null;
   }
 
   async identity(request: Request): Promise<Identity | null> {
@@ -152,8 +179,7 @@ export class SupabaseAuth {
     const response = await this.auth('user', 'GET', undefined, token);
     if (!response) return null;
     const user = await response.json() as AuthUser;
-    const userId = this.userId(user);
-    return userId ? { userId, token, ...this.profile(userId, user) } : null;
+    return this.identityFor(user, token);
   }
 
   async signOut(request: Request, maySignOut: (userId: string) => boolean) {
@@ -175,6 +201,28 @@ export class SupabaseAuth {
   async invite(email: string, setupUrl: string) {
     return !!await this.auth('invite?redirect_to=' + encodeURIComponent(setupUrl), 'POST',
       { email, data: { forth_onboard: true } }, undefined, true);
+  }
+
+  async registerInvited(email: string, password: string, hash: string, verifyEmail: boolean,
+    fields: { first_name: string; last_name: string; gender: 'male' | 'female' }) {
+    try {
+      return !!await this.auth('admin/users', 'POST', {
+        email, password, email_confirm: !verifyEmail, app_metadata: { forth_registration: hash }, user_metadata: fields,
+      }, undefined, true);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) throw error;
+      // Auth may return a server error if another request already redeemed this invitation.
+      return false;
+    }
+  }
+
+  async sendVerification(email: string) {
+    return !!await this.auth('resend?redirect_to=' + encodeURIComponent(this.betaOrigin! + '/account/confirm'),
+      'POST', { email, type: 'signup' });
+  }
+
+  verifyRegistration(tokenHash: string) {
+    return this.auth('verify', 'POST', { token_hash: tokenHash, type: 'email' }).then(response => this.readTokens(response));
   }
 
   async setPassword(tokenHash: string, type: PasswordLinkType, password: string) {

@@ -65,6 +65,73 @@ function fixture(routes, id = owner, authProfile = {}) {
   return { calls, fetcher };
 }
 
+
+test('beta invites are origin-bound and only a verified administrator can create one', async () => {
+  const beta = { ...env, FORTH_BETA_ORIGIN: origin };
+  const actor = '6b44d884-6442-44c5-bd5b-e865286b6226';
+  const jwt = 'test.' + btoa(JSON.stringify({ session_id: actor })).replace(/=/g,'') + '.test';
+  let admin = false;
+  let creation;
+  const fetcher = async (url,init) => {
+    const path = new URL(url).pathname;
+    if (path === '/auth/v1/user') return Response.json({ id:owner,email_confirmed_at:'2026-12-01' });
+    const payload = JSON.parse(init.body);
+    assert.equal(new Headers(init.headers).get('apikey'), env.SUPABASE_SERVER_KEY);
+    if (path.endsWith('forth_beta_access')) {
+      assert.equal(payload.p_session,actor);
+      return Response.json({ allowed:true,admin });
+    }
+    assert.ok(path.endsWith('forth_beta_admin'));
+    creation = payload.p_input;
+    return Response.json({ state:'ok' });
+  };
+  const invite = () => request('administration',{ account:owner,cookie:'__Host-forth-access='+jwt,
+    data:{ action:'create',email:'USER@example.test' } });
+  assert.equal((await handleApi(invite(),beta,fetcher)).status,403);
+  assert.equal(creation,undefined);
+  admin = true;
+  const created = await handleApi(invite(),beta,fetcher);
+  assert.equal(created.status,201);
+  const link = new URL((await created.json()).link);
+  const raw = new URLSearchParams(link.hash.slice(1)).get('token');
+  assert.equal(link.origin,origin);
+  assert.equal(link.search,'');
+  assert.match(raw,/^[0-9a-f]{64}$/);
+  assert.match(creation.hash,/^[0-9a-f]{64}$/);
+  assert.notEqual(raw,creation.hash);
+  assert.equal(creation.days,7);
+  assert.equal(creation.email,'user@example.test');
+  const elsewhere = new Request('https://wrong.example/api/registration/inspect',{
+    method:'POST',headers:{ Origin:'https://wrong.example','Content-Type':'application/json' },body:JSON.stringify({token:raw}),
+  });
+  assert.equal((await handleApi(elsewhere,beta,async () => { throw new Error('unexpected network'); })).status,404);
+});
+
+test('beta rejects invalid invitation states before contacting Supabase Auth', async () => {
+  const beta = { ...env, FORTH_BETA_ORIGIN: origin };
+  for (const [state,status] of [['expired',410],['revoked',410],['accepted',409],['mismatch',422],['limited',429]]) {
+    const response = await handleApi(request('registration/register',{ authenticated:false,data:{ token:'a'.repeat(64), email:'user@example.test' } }),
+      beta,async url => {
+        assert.equal(new URL(url).pathname,'/rest/v1/rpc/forth_beta_registration');
+        return Response.json({ state });
+      });
+    assert.equal(response.status,status,state);
+  }
+});
+
+test('beta rejects suspended or revoked sessions before accessing private resources', async () => {
+  const beta = { ...env, FORTH_BETA_ORIGIN: origin };
+  const jwt = 'test.' + btoa(JSON.stringify({session_id:revision})).replace(/=/g,'') + '.test';
+  const response = await handleApi(request('account/preferences',{ method:'GET',account:owner,cookie:'__Host-forth-access='+jwt }),beta,
+    async url => {
+      const path = new URL(url).pathname;
+      if (path === '/auth/v1/user') return Response.json({ id:owner,email_confirmed_at:'2026-12-01' });
+      assert.equal(path,'/rest/v1/rpc/forth_beta_access');
+      return Response.json({ allowed:false,admin:true });
+    });
+  assert.equal(response.status,401);
+});
+
 test('keeps private data away from unauthorized owners and rejects cross-origin mutations before any network request', async () => {
   const { calls, fetcher } = fixture({}, revision);
   let response = await handleApi(request('intervals/sync', { from: 'https://other.example', data: {} }), env, fetcher);

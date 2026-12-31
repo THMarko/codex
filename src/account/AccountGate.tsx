@@ -16,6 +16,7 @@ import {
   type ImportCounts, type IntervalsStatus, type PasswordLink, type Session, type SyncResult,
 } from './api';
 import './account.css';
+import Registration, { readRegistrationRoute } from './Registration';
 
 type Pending = 'sign-in' | 'sign-out' | 'sync' | 'calendar' | 'recovery' | 'password' | 'invite' | 'preferences';
 const offlineSessionKey = 'forth.sync.v1.account';
@@ -92,6 +93,7 @@ function ImportSummary({ label, counts }: { label: string; counts: ImportCounts 
 
 export type AccountArea = {
   online: boolean;
+  administrator: boolean;
   workoutSyncStatus: ReturnType<typeof useWorkoutSync>['status'];
   status: ReactNode;
   integrations: ReactNode;
@@ -104,6 +106,7 @@ export type AccountArea = {
 
 export default function AccountGate({ children }: { children: (account: AccountArea, session: Session) => ReactNode }) {
   const [session, setSession] = useState<Session | null>(readOfflineSession);
+  const [registration, setRegistration] = useState(readRegistrationRoute);
   const [validated, setValidated] = useState(false);
   const [integrationStatus, setIntegrationStatus] = useState<IntervalsStatus | null>(null);
   const personalSync = useSyncStatus();
@@ -454,6 +457,14 @@ export default function AccountGate({ children }: { children: (account: AccountA
     }).catch(() => {});
   }, [session?.intervalsConfigured]);
 
+  function closeRegistration() {
+    history.replaceState(null,'','/');
+    setRegistration(null);
+  }
+
+  if (registration) return <Registration route={registration} online={online}
+    done={next => { sessionRequest.current?.abort(); closeRegistration(); openAccount(next); }} close={closeRegistration} />;
+
   if (showSetup) {
     return <main className="account-entry">
       <div className="brand account-wordmark" aria-label="FORTH">for<span>th</span></div>
@@ -481,7 +492,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
       <div className="brand account-wordmark" aria-label="FORTH">for<span>th</span></div>
       <section className="card account-card" aria-labelledby="account-title">
         <h1 id="account-title">{showRecovery ? 'Reset your password' : session?.configured ? 'Sign in to FORTH' : 'FORTH account'}</h1>
-        {!showRecovery && session?.configured && <p>FORTH is invitation-only. Use the link in your invitation email to set your password.</p>}
+        {!showRecovery && session?.configured && <p>FORTH is invitation-only. Open your invitation link to create an account.</p>}
         {!online && <p role="status">You’re offline. Reconnect to open your dashboard.</p>}
         {online && !session && checking && <p role="status">Checking your session…</p>}
         {online && !session && !checking && <p role="status">The account service could not be reached.</p>}
@@ -513,6 +524,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
 
   return children({
     online, workoutSyncStatus: strengthSync.status,
+    administrator: validated && session.admin === true,
     refreshIntegrations: loadIntegrationStatus,
     trainingPreferences: prefs?.training,
     updateTrainingPreferences,

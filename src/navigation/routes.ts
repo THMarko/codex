@@ -13,7 +13,7 @@ const sections: Partial<Record<View, readonly string[]>> = {
   Today: ['habits', 'supplements'],
   Training: ['strength', 'library', 'gym-profiles', 'training-profile'],
   Progress: ['strength', 'habit-consistency', 'workout-history', 'weight'],
-  Settings: ['appearance', 'training', 'gym', 'rest-timer', 'notifications', 'integrations', 'together-privacy', 'account'],
+  Settings: ['appearance', 'training', 'gym', 'rest-timer', 'notifications', 'integrations', 'together-privacy', 'account', 'administration'],
 };
 
 const exerciseIdFormat = /^[a-z0-9_:-]{1,150}$/i;

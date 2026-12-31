@@ -3,6 +3,7 @@ import type { GroupChange, GroupDashboard } from '../packages/user-sync/src/toge
 import { GymProfileSharing } from './training/exercises/GymProfileSharing';
 import { SharedGymWorkouts } from './training/programs/GymWorkoutSharing';
 import { workoutRequest } from './account/api';
+import Friends from './account/Friends';
 
 const dateLabel = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 const inviteFormat = /^[a-f0-9]{48}$/;
@@ -23,7 +24,7 @@ function readInvitation() {
   return inviteFormat.test(token) ? token : '';
 }
 
-export default function Together({ authenticated, owner }: { authenticated: boolean; owner: string | null }) {
+export default function Together({ authenticated, owner, friendships }: { authenticated: boolean; owner: string | null; friendships?: boolean }) {
   const [groups, setGroups] = useState<GroupDashboard['groups'] | null>(null);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -134,6 +135,7 @@ export default function Together({ authenticated, owner }: { authenticated: bool
 
   const readOnly = !authenticated || !online || busy;
   return <section className="together-page" aria-label="Together groups">
+    {friendships && authenticated && <Friends key={owner} online={online} />}
     <section className="card" aria-labelledby="groups-heading">
       <div className="tile-heading"><h2 id="groups-heading">Your groups</h2></div>
       {!authenticated && <p className="empty">Sign in to create or join a group.</p>}

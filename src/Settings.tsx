@@ -6,6 +6,7 @@ import { destinationHref, type Destination } from './navigation/routes';
 import { TodayLayoutEditor } from './ui/TodayDashboard';
 import GymProfiles from './training/exercises/GymProfiles';
 import { GymModeSettingsForm } from './training/programs/GymModeSettings';
+import Administration from './account/Administration';
 
 type Action = { label: string; terms: string; destination: Destination; content?: ReactNode };
 
@@ -32,6 +33,8 @@ export default function Settings({ account, navigate, query, setQuery, section, 
       account.trainingPreferences !== undefined ? <TrainingPreferencesForm account={account}
         key={JSON.stringify(account.trainingPreferences)} /> : <p>Training preferences are unavailable.</p>),
     { label: 'Together & privacy', terms: 'friends group invitations share membership leave', destination: { view: 'Together' } },
+    ...(account.administrator ? [local('Administration','administration','users account invitations access security',
+      <Administration online={account.online} />)] : []),
   ];
   const active = actions.find(action => action.destination.view === 'Settings' && action.destination.section === section);
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

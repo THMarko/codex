@@ -15,6 +15,7 @@ import { changeGymProfileShare, changeTogether, changeWorkoutShare, readGymProfi
 import { applyEngineMove, readEngineReview, undoEngineMove } from './engineReview';
 import { buildPlan, publishPlan, readPublishedPlan } from './plans';
 import { sessionCookies, SupabaseAuth, type Bindings } from './supabase';
+import { accountAdministration, invitationRegistration, togetherFriends } from './beta';
 
 function accountEmail(value: unknown) {
   const email = typeof value === 'string' ? value.trim() : '';
@@ -40,12 +41,13 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       legacyOwner(userId) && !!env.INTERVALS_API_KEY && env.FORTH_INTERVALS_PAUSED !== 'true';
     const exportConfigured = (userId: string | null) =>
       intervalsConfigured(userId) && env.INTERVALS_EXPORT_ENABLED === 'true';
-    const status = (userId: string | null, profile?: { displayName?: string; onboarding?: boolean; mayInvite: boolean } | null) => ({
+    const status = (userId: string | null, profile?: { displayName?: string; onboarding?: boolean; mayInvite: boolean; admin?: boolean } | null) => ({
       configured: auth.configured, authenticated: userId !== null, userId,
       intervalsConfigured: intervalsConfigured(userId), exportConfigured: exportConfigured(userId),
       legacyBrowserImport: legacyOwner(userId),
       passwordRecovery: auth.configured && setupUrl !== null,
       canInviteAccounts: setupUrl !== null && userId !== null && profile?.mayInvite === true,
+      ...(auth.betaOrigin ? { betaEnabled: true, admin: profile?.admin === true && userId !== null && url.origin === auth.betaOrigin } : {}),
       strengthSync: userId !== null && env.FORTH_STRENGTH_SYNC_ENABLED === 'true',
       ...(userId && profile?.displayName ? { displayName: profile.displayName } : {}),
       ...(userId && profile?.onboarding ? { onboarding: true } : {}),
@@ -59,6 +61,9 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
       return json(status(grant && supportedClient(grant.userId) ? grant.userId : null, grant), 200, sessionCookies(grant?.tokens));
     }
     if (!auth.configured) throw new ApiError(503, 'NOT_CONFIGURED', 'Connect the FORTH backend first.');
+    if (path.startsWith('/api/registration/') && request.method === 'POST') {
+      return await invitationRegistration(request, auth, grant => status(grant.userId, grant));
+    }
     if (path === '/api/session' && request.method === 'POST') {
       const { email, password } = await body(request);
       if (typeof password !== 'string' || !password.length || password.length > 256) {
@@ -114,6 +119,13 @@ export async function handleApi(request: Request, env: Bindings, fetcher: typeof
     }
     if (gymLab) return await handleGymLab(request,env,url.origin,identity.userId,auth.legacyOwner);
     const db = auth.database(identity);
+    if (path === '/api/administration' || path === '/api/together/friends') {
+      if (!auth.betaOrigin || !identity.sessionId) throw new ApiError(404, 'NOT_FOUND', 'This page is unavailable.');
+      if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
+      const actor = { p_user_id: db.owner, p_session: identity.sessionId };
+      return path === '/api/administration' ? await accountAdministration(request, auth, actor, identity.admin === true)
+        : await togetherFriends(request,auth,actor);
+    }
     if (path === '/api/strength/rotation') {
       if (expectedOwner !== db.owner) throw new ApiError(409, 'ACCOUNT_CHANGED', 'Open this account again to continue.');
       if (request.method === 'GET') return json({ rotation: await readStrengthRotation(db) });

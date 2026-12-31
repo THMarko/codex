@@ -32,6 +32,21 @@
   border-radius: 15px; background: var(--glass-card);
 }
 .account-offline { color: var(--muted); font-size: 12px; }
+.beta-fields, .beta-gender { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.beta-fields, .beta-panel, .beta-list { display: grid; gap: 12px; }
+.beta-gender { display: flex; flex-wrap: wrap; gap: 8px; }
+.beta-gender legend { color: var(--muted); margin-block-end: 5px; font-size: 13px; }
+.beta-gender label { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.beta-gender input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: #fafafa; }
+.beta-counts { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); gap: 10px; }
+.beta-counts dt, .beta-list small { color: var(--muted); font-size: 13px; }
+.beta-counts dd { margin: 4px 0 0; font-size: 26px; font-weight: 650; }
+.beta-list { margin-block-start: 14px; }
+.beta-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; padding-block: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.beta-list small { display: block; }
+.beta-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 430px) {
   .masthead-controls { gap: 5px; }
 }

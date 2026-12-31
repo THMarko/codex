@@ -32,6 +32,10 @@ minimum_password_length = 12
 enabled = true
 enable_confirmations = true
 
+[auth.email.template.confirmation]
+subject = "Verify your FORTH email"
+content_path = "./supabase/templates/forth-confirm.html"
+
 [auth.email.template.invite]
 subject = "Join FORTH"
 content_path = "./supabase/templates/forth-invite.html"

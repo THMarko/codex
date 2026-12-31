@@ -10,6 +10,8 @@ export type Session = {
   timeZone?: string;
   displayName?: string;
   onboarding?: boolean;
+  betaEnabled?: boolean;
+  admin?: boolean;
 };
 export type ImportCounts = {
   saved: number;
@@ -92,6 +94,8 @@ export function readSession(value: unknown): Session {
       passwordRecovery: 'passwordRecovery' in value && value.passwordRecovery === true,
       canInviteAccounts: 'canInviteAccounts' in value && value.canInviteAccounts === true,
       strengthSync: 'strengthSync' in value && value.strengthSync === true,
+      betaEnabled: 'betaEnabled' in value && value.betaEnabled === true,
+      admin: value.authenticated && 'admin' in value && value.admin === true,
       ...('displayName' in value && typeof value.displayName === 'string' ? { displayName: value.displayName.slice(0, 60) } : {}),
       ...('onboarding' in value && value.onboarding === true ? { onboarding: true } : {}),
     };

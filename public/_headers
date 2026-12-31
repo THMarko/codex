@@ -10,6 +10,12 @@
 /sw.js
   Cache-Control: no-cache
 
+/invite
+  Cache-Control: no-store
+
+/account/confirm
+  Cache-Control: no-store
+
 /manifest.webmanifest
   Cache-Control: no-cache
 

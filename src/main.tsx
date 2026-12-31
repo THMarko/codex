@@ -647,7 +647,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       {view === 'Training' && section === 'training-profile' && <TrainingProfile readOnly={compact} />}
       {view === 'Settings' && <Settings account={account} navigate={routes.navigate}
         section={section} query={settingsQuery} setQuery={setSettingsQuery} today={today} timeZone={session.timeZone} />}
-      {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId} />}
+      {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId}
+        friendships={session.betaEnabled === true} />}
       {view === 'Calendar' && <section ref={calendarDetail} className="card training" id="calendar-day-detail" aria-labelledby="training-title">
         <div className="tile-heading">
           <h2 id="training-title" ref={dayHeading} tabIndex={-1}>
