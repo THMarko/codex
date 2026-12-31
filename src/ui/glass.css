@@ -135,7 +135,7 @@ button:enabled:active { transform: scale(.975); }
 .glass-dialog {
   --dialog-height: calc(100vh - 40px);
   --dialog-height: calc(100dvh - 40px);
-  --veil-exit: 190ms;
+  --veil-exit: 105ms;
   position: fixed;
   inset: 0;
   margin: auto;
@@ -154,13 +154,24 @@ button:enabled:active { transform: scale(.975); }
 
 .glass-dialog::backdrop {
   background: rgb(0 0 0 / .61);
-  animation: glass-veil-in 230ms var(--ease-out) both;
+  animation: glass-veil-in 145ms var(--ease-out) both;
 }
 
 .glass-dialog[data-closing]::backdrop { animation: glass-veil-out var(--veil-exit) var(--ease-out) both; }
 
 @keyframes glass-veil-in { from { opacity: 0; } }
 @keyframes glass-veil-out { to { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  details[open] > .glass-disclosure-content {
+    transform-origin: top left;
+    animation: glass-disclosure-in 125ms var(--ease-out) both;
+  }
+  @keyframes glass-disclosure-in {
+    from { opacity: .74; transform: translateY(-4px) scale(.99); }
+    to { opacity: 1; transform: none; }
+  }
+}
 
 .glass-dialog-surface {
   position: absolute;
@@ -183,7 +194,7 @@ button:enabled:active { transform: scale(.975); }
 
 .glass-dialog--expanded {
   --dialog-height: 100%;
-  --veil-exit: 305ms;
+  --veil-exit: 115ms;
   inline-size: 100%;
   max-inline-size: none;
   block-size: 100%;

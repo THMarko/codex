@@ -115,6 +115,7 @@ function Catalog({ catalog, recent, owner, selected, navigate }: LibraryView & {
         setSource('all'); setGymFilter(false); setFilters({ ...initialFilters, query: item.name }); setPage(1);
       }}>{item.name}</button>)}</div>}
     <details className="gym-recorded"><summary>Exercise filters</summary>
+    <div className="glass-disclosure-content">
     <div className="strength-actions exercise-library-actions">
       <label className="strength-select">Catalog<select value={source} onChange={event => { setSource(event.target.value); setPage(1); }}>
         <option value="all">All exercises</option><option value="custom">Custom exercises</option><option value="archived">Archived custom exercises</option>
@@ -133,6 +134,7 @@ function Catalog({ catalog, recent, owner, selected, navigate }: LibraryView & {
           {options[key].map(option => <option key={option}>{option}</option>)}
         </select></label>,
       )}
+    </div>
     </div>
     </details>
     {!adding && <button type="button" className="goal-add" onClick={() => setAdding(true)}>Add custom exercise</button>}

@@ -18,7 +18,7 @@ type Props = {
   owner: string | null; startProgram: (rotation: StrengthRotation) => void; rotationRevision?: string;
   tiles: readonly Tile[]; showWeek: boolean; today: string; timeZone?: string; entries: TrainingEntry[]; events: PersonalEvent[]; active?: LocalWorkout;
   upcoming?: TrainingEntry; ready: boolean; scheduleKnown: boolean; error: string; weeklyCount: number; weeklySets: number;
-  start: (entry?: TrainingEntry) => void; resume: () => void; details: (id: string) => void;
+  start: (entry?: TrainingEntry) => void; resume: () => void; details: (id: string, origin?: HTMLElement) => void;
   calendar: (date: string) => void;
 };
 
@@ -75,7 +75,7 @@ export default function Dayline({ owner, startProgram, rotationRevision, tiles, 
     rows.push({ id: entry.id, title: entry.cloudTitle || entry.sport, detail: entry.planned ? 'Planned workout' : (entry.completionRatio !== undefined || entry.gym?.partial) ? 'Partially completed workout' : 'Completed workout',
       time: entry.planned && entry.scheduledTime ? entry.scheduledTime : timestamp ? clock.format(new Date(timestamp)) : undefined, done: !entry.planned,
       action: entry.planned ? <button disabled={!ready || !!active} onClick={() => start(entry)}>Start</button>
-        : <button onClick={() => details(entry.id)}>Details</button> });
+        : <button onClick={event => details(entry.id, event.currentTarget)}>Details</button> });
   }
   const programDay = rotation?.program.draft.days.find(day => day.id.toLowerCase() === rotation.nextDayId);
   if (rotation && programDay && !active && tiles.includes('workout')) rows.push({

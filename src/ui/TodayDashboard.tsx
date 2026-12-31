@@ -168,7 +168,9 @@ export default function TodayDashboard({ panels, compact, section, weigh, openSe
     {(visible.includes('health') || compact && !visible.length) && <div className="today-tools">
       {visible.includes('health') && <details>
         <summary>Quick add</summary>
-        <button type="button" aria-haspopup="dialog" onClick={event => weigh(event.currentTarget)}>Add weight</button>
+        <div className="glass-disclosure-content">
+          <button type="button" aria-haspopup="dialog" onClick={event => weigh(event.currentTarget)}>Add weight</button>
+        </div>
       </details>}
       {compact && !visible.length &&
         <button type="button" className="feature-shortcut" onClick={openSettings}>Show Today tiles</button>}

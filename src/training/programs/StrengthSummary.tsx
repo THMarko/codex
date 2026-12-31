@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { compareStrengthSession, strengthFocusGroups, strengthRecoveryConflict, strengthSessionStats } from '../../../packages/engine-core/src/strengthSession';
 import { gymSetMetric } from '../../../packages/user-sync/src/gymSet';
 import { dateKeyInTimeZone } from '../../journal';
@@ -17,14 +17,15 @@ function Metric({ name, value }: { name: string; value: string | number }) {
   return <div><dt>{name}</dt><dd>{value}</dd></div>;
 }
 
-export function StrengthSummary({ session, workout, owner, resume, saved, plan, today, historical = false }: {
+export function StrengthSummary({ session, workout, owner, resume, saved, plan, today, historical = false, origin }: {
   session: LocalWorkout; workout: ReturnType<typeof useGymWorkout>; owner: string;
-  resume: () => void; saved: () => void; plan: ActivePlan | null; today: string; historical?: boolean;
+  resume: () => void; saved: () => void; plan: ActivePlan | null; today: string; historical?: boolean; origin?: DOMRect;
 }) {
   const { draft } = session;
   const training = draft.gymWorkout!.training!;
   const [run, setRun] = useState(() => readStrengthRun(owner, draft));
   const [templateOpen, setTemplateOpen] = useState(false);
+  const templateOrigin = useRef<HTMLElement | undefined>(undefined);
   const [templateName, setTemplateName] = useState(draft.title);
   const [templateId, setTemplateId] = useState<string>();
   const [templateError, setTemplateError] = useState('');
@@ -67,14 +68,16 @@ export function StrengthSummary({ session, workout, owner, resume, saved, plan, 
     }
   }
 
-  return <StrengthShell step="summary" back={goBack} footer={!historical && pending && <button type="button"
+  return <StrengthShell step="summary" back={goBack} origin={origin} footer={!historical && pending && <button type="button"
     className="strength-next strength-save" disabled={workout.saving} onClick={() => void workout.finishStrength(session, pending.at,
       { durationMs: pending.elapsed, ...(difficulty ? { difficulty } : {}) }, () => { clearStrengthRun(owner, draft.id); saved(); })}>
     {workout.saving ? 'Saving…' : 'Save Workout'}</button>}>
     <div className="strength-summary-heading">
       <h1>Session complete.</h1>
       {!historical && pending && <button type="button" className="strength-neutral strength-bookmark"
-        aria-label="Save as workout template" aria-haspopup="dialog" onClick={() => { setTemplateError(''); setTemplateOpen(true); }}>
+        aria-label="Save as workout template" aria-haspopup="dialog" onClick={event => {
+          templateOrigin.current = event.currentTarget; setTemplateError(''); setTemplateOpen(true);
+        }}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
           strokeLinecap="round" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4zM9 9h6m-3-3v6" /></svg>
       </button>}
@@ -120,7 +123,7 @@ export function StrengthSummary({ session, workout, owner, resume, saved, plan, 
         <div><span>1 · Very easy</span><span>5 · Very hard</span></div>
       </div>
     </section>}
-    {templateOpen && <StrengthDialog title="Save as workout template"
+    {templateOpen && <StrengthDialog title="Save as workout template" origin={templateOrigin.current}
       description="Reuse the exercises, set counts and weights you logged in this session." close={() => setTemplateOpen(false)}>
       <form className="strength-template-form" onSubmit={event => { event.preventDefault(); saveTemplate(); }}>
         <label htmlFor="strength-template-name">Workout name</label>

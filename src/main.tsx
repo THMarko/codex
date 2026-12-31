@@ -95,6 +95,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     return <a className={className} href={destinationHref(destination)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if (destination.view !== view || destination.section !== section) pageOrigin.current = event.currentTarget.getBoundingClientRect();
       routes.navigate(destination);
     }}>{label}</a>;
   }
@@ -105,6 +106,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const archiveRequest = useRef<AbortController | null>(null);
   const detailsOrigin = useRef<HTMLElement | undefined>(undefined);
+  const summaryOrigin = useRef<{ id: string; rect: DOMRect } | null>(null);
   const [historyLimit, setHistoryLimit] = useState(8);
   const [settingsQuery, setSettingsQuery] = useState('');
   const primary = primaryViews.includes(view as PrimaryView);
@@ -121,7 +123,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const [scheduleError, setScheduleError] = useState('');
   const pageIntro = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  const pageOrigin = useRef<DOMRect | null>(null);
   const calendarDetail = useRef<HTMLElement>(null);
+  const calendarOrigin = useRef<DOMRect | null>(null);
+  const editOrigin = useRef<HTMLElement | undefined>(undefined);
   const dayHeading = useRef<HTMLHeadingElement>(null);
   const moveDialog = useRef<HTMLDialogElement>(null);
   const [moving, setMoving] = useState<TrainingEntry | null>(null);
@@ -191,9 +196,13 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     }
   }
 
-  function openDetails(id: string) {
-    detailsOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    if (id.startsWith('gym/')) routes.navigate({ view: 'Workout summary', sessionId: id.slice(4) });
+  function openDetails(id: string, origin?: HTMLElement) {
+    detailsOrigin.current = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+    if (id.startsWith('gym/')) {
+      const sessionId = id.slice(4);
+      summaryOrigin.current = detailsOrigin.current ? { id: sessionId, rect: detailsOrigin.current.getBoundingClientRect() } : null;
+      routes.navigate({ view: 'Workout summary', sessionId });
+    }
     else routes.navigate({ ...routes.destination, workout: id });
   }
   function isActiveEntry(entry: TrainingEntry) {
@@ -230,10 +239,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   }
   const linkedPlan = activePlan.plan?.sessions.find(entry => entry.id === details?.cloudSessionId);
   useEffect(() => {
-    if (moving) openGlassDialog(moveDialog.current);
+    if (moving) openGlassDialog(moveDialog.current, editOrigin.current);
   }, [moving]);
   useEffect(() => {
-    if (editing) openGlassDialog(editDialog.current);
+    if (editing) openGlassDialog(editDialog.current, editOrigin.current);
   }, [editing]);
   useEffect(() => {
     if (detailsId) openGlassDialog(detailsDialog.current, detailsOrigin.current);
@@ -297,8 +306,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     }
   }, [compact, editing?.planned]);
   useRevealOnChange(pageIntro, view, 'page');
-  useRevealOnChange(page, view, 'page');
-  useRevealOnChange(calendarDetail, view === 'Calendar' ? day : '', 'detail');
+  useRevealOnChange(page, view + '/' + (section ?? ''), 'page', pageOrigin);
+  useRevealOnChange(calendarDetail, view === 'Calendar' ? day : '', 'detail', calendarOrigin);
 
   function navigate(next: View) {
     routes.navigate({ view: next, day: next === 'Calendar' || next === 'Progress' ? routes.previousDate(next) : undefined });
@@ -314,7 +323,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     || visibleEntries.some(entry => entry.day === day && entry.sport === folkDance && !entry.skipped));
   const weekKeys = week.map(dateKey);
   const weekly = entries.filter(entry => weekKeys.includes(entry.day));
-  function choose(value: string) {
+  function choose(value: string, origin?: HTMLElement) {
+    if (value !== day) calendarOrigin.current = origin?.getBoundingClientRect() ?? null;
     routes.selectDate(value);
     setMessage('');
   }
@@ -322,8 +332,8 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
     routes.navigate({ view: 'Calendar', day: value });
   }
 
-  function openDay(value: string) {
-    choose(value);
+  function openDay(value: string, origin?: HTMLElement) {
+    choose(value, origin);
     if (compact || window.matchMedia('(max-width: 920px)').matches) {
       requestAnimationFrame(() => {
         dayHeading.current?.focus({ preventScroll: true });
@@ -473,6 +483,7 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
   const activeRoute = () => routes.navigate({ view: 'Gym' }, true);
   const strengthSummary = (item: NonNullable<typeof activeSession>, historical = false) => owner && <StrengthSummary key={item.draft.id}
     session={item} workout={gymWorkout} owner={owner} resume={historical ? routes.back : activeRoute}
+    origin={historical && summaryOrigin.current?.id === item.draft.id ? summaryOrigin.current.rect : undefined}
     saved={() => { void activePlan.refresh(); training(); }} plan={activePlan.plan} today={today} historical={historical} />;
 
   if (view === 'Workout testing') return <StrengthDemo back={training} />;
@@ -523,7 +534,10 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
       <div className="masthead-controls">
         {!account.online && <span className="account-offline" role="status">Offline</span>}
         <button className="profile-trigger" type="button" aria-label="Profile and settings"
-          aria-current={view === 'Settings' ? 'page' : undefined} onClick={() => navigate('Settings')}>
+          aria-current={view === 'Settings' ? 'page' : undefined} onClick={event => {
+            if (view !== 'Settings' || section) pageOrigin.current = event.currentTarget.getBoundingClientRect();
+            navigate('Settings');
+          }}>
           <ProfileIcon />
         </button>
       </div>
@@ -612,13 +626,13 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         {completedHistory.length ? <ul className="session-list">{completedHistory.slice(0, historyLimit).map(entry =>
           <li key={entry.id}><div className="session-copy"><strong>{entry.cloudTitle || entry.sport}</strong>
             <small>{entry.day} · {calendarWorkoutStatus(entry, today)}{entry.gym?.setCount ? ' · ' + entry.gym.setCount + ' sets' : ''}</small></div>
-            <button className="goal-add" type="button" onClick={() => openDetails(entry.id)}>Details</button></li>)}</ul>
+            <button className="goal-add" type="button" onClick={event => openDetails(entry.id, event.currentTarget)}>Details</button></li>)}</ul>
           : <p className="empty">No completed workouts yet.</p>}
         {(historyLimit < completedHistory.length || session.strengthSync && archiveCursor !== null || olderImports.hasMore) &&
           <button type="button" className="goal-add" onClick={() => void earlierWorkouts()}>Show earlier workouts</button>}
         {historyNoticeText && <p role="status">{historyNoticeText}</p>}
         {duplicate.some(entry => entry.sport !== folkDance) && <details><summary>Workouts needing review</summary><ul className="session-list">{duplicate.filter(entry => entry.sport !== folkDance).map(entry =>
-          <li key={entry.id}>{entry.cloudTitle}<button type="button" className="goal-add" onClick={() => openDetails(entry.id)}>Details</button></li>)}</ul></details>}
+          <li key={entry.id}>{entry.cloudTitle}<button type="button" className="goal-add" onClick={event => openDetails(entry.id, event.currentTarget)}>Details</button></li>)}</ul></details>}
       </section>}
       {view === 'Progress' && section === 'weight' && <WeightHistory week={week} imported={imported.weights} bodyFat={imported.bodyFat} />}
       {trainingHome && <LatestWorkout entries={entries} today={today} archive={olderImports} owner={session.userId} historyReady={imported.loaded || !session.intervalsConfigured} notice={historyNotice}
@@ -645,7 +659,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
         strengthRevision={gymWorkout.lastFinished?.draft.id + '/' + (gymWorkout.lastFinished?.draft.gymFinish ?? '')}
         changed={activePlan.refresh} />}
       {view === 'Training' && section === 'training-profile' && <TrainingProfile readOnly={compact} />}
-      {view === 'Settings' && <Settings account={account} navigate={routes.navigate}
+      {view === 'Settings' && <Settings account={account} navigate={(destination, origin) => {
+        pageOrigin.current = origin.getBoundingClientRect(); routes.navigate(destination);
+      }}
         section={section} query={settingsQuery} setQuery={setSettingsQuery} today={today} timeZone={session.timeZone} />}
       {view === 'Together' && <Together authenticated={session.authenticated} owner={session.userId}
         friendships={session.betaEnabled === true} />}
@@ -671,14 +687,15 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
             {entry.planned && entry.scheduledTime && <time>{entry.scheduledTime}</time>}
             {entry.note && <p className="session-note">{entry.note}</p>}</div>
             <div className="session-actions">
-              <button type="button" aria-haspopup={entry.gym ? undefined : 'dialog'} onClick={() => openDetails(entry.id)}>Details</button>
+              <button type="button" aria-haspopup={entry.gym ? undefined : 'dialog'} onClick={event => openDetails(entry.id, event.currentTarget)}>Details</button>
               {(isActiveEntry(entry) || entry.planned && entry.day === today) && <button type="button"
                 disabled={!gymWorkout.ready || gymWorkout.saving || !!activeDance || (!!activeSession && !isActiveEntry(entry))}
                 onClick={() => startFromRow(entry)}>{isActiveEntry(entry) ? 'Resume' : 'Start'}</button>}
               {!entry.cloud && !entry.imported && !entry.gym && !isActiveEntry(entry) && <>
               {entry.planned && entry.day <= today && <button type="button"
                 onClick={event => completeWorkout(entry, event.currentTarget.closest('li'))}>Mark as done</button>}
-              {entry.planned && <button type="button" aria-haspopup="dialog" onClick={() => {
+              {entry.planned && <button type="button" aria-haspopup="dialog" onClick={event => {
+                editOrigin.current = event.currentTarget;
                 setNewDay('');
                 setMoveError('');
                 setMoving(entry);
@@ -686,7 +703,9 @@ function App({ account, session }: { account: AccountArea; session: Session }) {
               {entry.planned && <button type="button" onClick={() => skipWorkout(entry)}>Skip</button>}
               {(!compact || entry.skipped) && !entry.planned && <button type="button" onClick={() => restoreWorkout(entry)}>Set to scheduled</button>}
               {(!compact || (!entry.planned && !entry.skipped)) &&
-                <button type="button" aria-haspopup="dialog" onClick={() => { setEditError(''); setEditing(entry); }}>Edit workout</button>}
+                <button type="button" aria-haspopup="dialog" onClick={event => {
+                  editOrigin.current = event.currentTarget; setEditError(''); setEditing(entry);
+                }}>Edit workout</button>}
               {!compact && <button aria-label={'Remove ' + entry.sport + (entry.planned ? ' from schedule' : '')} onClick={() => remove(entry)}>Remove</button>}
               </>}
             </div>

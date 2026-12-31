@@ -1,7 +1,7 @@
 import {
   useLayoutEffect, useRef, type ComponentProps, type PointerEvent, type RefObject,
 } from 'react';
-import { animateElement, easeOut, reducedMotion, spring } from './motion';
+import { animateElement, easeOut, originFrame, reducedMotion } from './motion';
 
 type TileProps = Omit<ComponentProps<'button'>, 'type' | 'onPointerDown' | 'onPointerEnter' | 'onPointerUp' | 'onPointerCancel' | 'onPointerLeave'>;
 
@@ -30,19 +30,23 @@ export function GlassCheck({ variant = 'check', ...props }: Omit<ComponentProps<
   </span>;
 }
 
-export function useRevealOnChange(ref: RefObject<HTMLElement | null>, value: string | number, kind: 'page' | 'detail' | 'value') {
+export function useRevealOnChange(ref: RefObject<HTMLElement | null>, value: string | number, kind: 'page' | 'detail' | 'value',
+  origin?: RefObject<DOMRect | null>) {
   const previous = useRef(value);
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = value;
     if (before === value || (kind === 'detail' && before === '')) return;
-    const distance = kind === 'page' ? 9 : 5;
-    const animation = animateElement(ref.current, [
-      { transform: `translate3d(0,${distance}px,0)`, opacity: kind === 'value' ? .66 : .78 },
-      { transform: 'translate3d(0,0,0)', opacity: 1 },
-    ], { duration: kind === 'value' ? 220 : 260, easing: easeOut });
+    const element = ref.current;
+    if (!element) return;
+    const trigger = origin?.current;
+    if (origin) origin.current = null;
+    const animation = animateElement(element, [
+      kind === 'value' ? { opacity: .66 } : originFrame(element, trigger, .992),
+      { transform: 'none', opacity: 1 },
+    ], { duration: kind === 'value' ? 220 : 135, easing: easeOut });
     return () => animation?.cancel();
-  }, [ref, value, kind]);
+  }, [ref, value, kind, origin]);
 }
 
 export function AnimatedValue({ value }: { value: string | number }) {
@@ -72,10 +76,10 @@ function placeTile(origin: HTMLElement, dialog: HTMLDialogElement, tile: HTMLEle
   return { from, transform: transformBetween(from, to) };
 }
 
-const sheetOffset = 'translate3d(0,14px,0) scale(.986)';
-
 export function openGlassDialog(dialog: HTMLDialogElement | null, origin?: HTMLElement) {
   if (!dialog || dialog.open) return;
+  const focused = document.activeElement;
+  if (!origin && focused instanceof HTMLElement && focused !== document.body) origin = focused;
   const state: DialogState = { origin, opening: [] };
   dialogs.set(dialog, state);
   // Keep the dialog on the browser's top layer for native focus and Escape handling.
@@ -93,21 +97,21 @@ export function openGlassDialog(dialog: HTMLDialogElement | null, origin?: HTMLE
         { transform: 'none', opacity: 1 },
         { offset: .34, opacity: .85 },
         { transform: geometry.transform, opacity: 0 },
-      ], { duration: 385, easing: spring, fill: 'backwards' }),
+      ], { duration: 175, easing: easeOut, fill: 'backwards' }),
       animateElement(surface, [{ opacity: 0 }, { opacity: 1 }], {
-        duration: 240, delay: 65, easing: easeOut, fill: 'backwards',
+        duration: 135, delay: 20, easing: easeOut, fill: 'backwards',
       }),
       animateElement(content, [
         { opacity: 0, transform: 'translate3d(0,9px,0)' },
         { opacity: 1, transform: 'none' },
-      ], { duration: 230, delay: 120, easing: easeOut, fill: 'backwards' }),
+      ], { duration: 120, delay: 30, easing: easeOut, fill: 'backwards' }),
     ];
     state.opening = animations.filter((animation): animation is Animation => !!animation);
   } else {
     const animation = animateElement(dialog, [
-      { transform: sheetOffset, opacity: .54 },
+      originFrame(dialog, origin),
       { transform: 'none', opacity: 1 },
-    ], { duration: 235, easing: spring, fill: 'backwards' });
+    ], { duration: 145, easing: easeOut, fill: 'backwards' });
     if (animation) state.opening = [animation];
   }
 }
@@ -126,7 +130,8 @@ export async function closeGlassDialog(dialog: HTMLDialogElement | null) {
   const surface = dialog.querySelector<HTMLElement>('.glass-dialog-surface')!;
   const tile = dialog.querySelector<HTMLElement>('.glass-dialog-tile');
   const origin = state.origin?.isConnected ? state.origin : undefined;
-  const dialogStart = origin ? null : motionFrame(dialog);
+  const dialogStart = motionFrame(dialog);
+  const destination = originFrame(dialog, origin);
   const surfaceOpacity = origin && getComputedStyle(surface).opacity;
   const contentStart = origin && motionFrame(content);
   const tileOpacity = origin && tile ? Number(getComputedStyle(tile).opacity) : 0;
@@ -141,15 +146,15 @@ export async function closeGlassDialog(dialog: HTMLDialogElement | null) {
       { transform: visibleTile ? transformBetween(geometry.from, visibleTile) : geometry.transform, opacity: tileOpacity },
       { offset: .58, opacity: Math.max(.35, tileOpacity) },
       { transform: 'none', opacity: 1 },
-    ], { duration: 310, easing: easeOut, fill: 'forwards' }),
+    ], { duration: 115, easing: easeOut, fill: 'forwards' }),
     animateElement(surface, [{ opacity: surfaceOpacity ?? 1 }, { opacity: 0 }], {
-      duration: 210, easing: easeOut, fill: 'forwards',
+      duration: 100, easing: easeOut, fill: 'forwards',
     }),
     animateElement(content, [contentStart, { opacity: 0, transform: 'translate3d(0,7px,0)' }], {
-      duration: 150, easing: easeOut, fill: 'forwards',
+      duration: 80, easing: easeOut, fill: 'forwards',
     }),
-  ] : [animateElement(dialog, [dialogStart ?? motionFrame(dialog), { opacity: 0, transform: sheetOffset }], {
-    duration: 190, easing: easeOut, fill: 'forwards',
+  ] : [animateElement(dialog, [dialogStart, { ...destination, opacity: 0 }], {
+    duration: 105, easing: easeOut, fill: 'forwards',
   })];
 
   const active = animations.filter((animation): animation is Animation => !!animation);

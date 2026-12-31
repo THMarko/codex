@@ -12,8 +12,8 @@ export type MonthCalendarProps = {
   entries: readonly TrainingEntry[];
   dancePlan: DancePlan;
   personalEvents: readonly PersonalEvent[];
-  onChoose: (day: string) => void;
-  onOpenDay?: (day: string) => void;
+  onChoose: (day: string, origin?: HTMLElement) => void;
+  onOpenDay?: (day: string, origin?: HTMLElement) => void;
 };
 
 // The inputs are local calendar dates. UTC arithmetic keeps their day numbers
@@ -183,9 +183,9 @@ export default function MonthCalendar({ day, today, entries, dancePlan, personal
       aria-current={key === today ? 'date' : undefined} aria-pressed={key === day}
       aria-controls="calendar-day-detail" tabIndex={key === day ? 0 : -1}
       aria-label={label} title={label} onKeyDown={event => onDayKey(event, date, column)}
-      onClick={() => {
+      onClick={event => {
         focusSelection.current = key !== day;
-        (onOpenDay ?? onChoose)(key);
+        (onOpenDay ?? onChoose)(key, event.currentTarget);
       }}>
       {(weekList || wrappedMonth || agenda) && <span className="calendar-weekday">{weekList ? weekday : shortWeekday.format(date)}</span>}
       <span className="day-number">{date.getUTCDate()}</span>

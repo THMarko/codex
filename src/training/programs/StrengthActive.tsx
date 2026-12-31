@@ -136,6 +136,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const dialogOrigin = useRef<DOMRect | undefined>(undefined);
   const [error, setError] = useState('');
   const [settledPreference, setSettledPreference] = useState('');
   const library = useExerciseCatalog(true);
@@ -291,7 +292,9 @@ export function StrengthActive({ session, workout, owner, back, review }: {
 
   return <StrengthShell back={back} footer={<div className="strength-persistent">
     <button type="button" className="strength-neutral" onClick={togglePause}>{run.running === null ? 'Resume' : 'Pause'}</button>
-    <HoldFinish key={String(confirm)} disabled={workout.saving} finish={() => setConfirm(true)} />
+    <HoldFinish key={String(confirm)} disabled={workout.saving} finish={trigger => {
+      dialogOrigin.current = trigger.getBoundingClientRect(); setConfirm(true);
+    }} />
   </div>}>
     <header className="strength-header">
       {workout.pendingByWorkout[draft.id] === 'review' && <p role="alert">Sync needs attention. Check the active workout on your other device.</p>}
@@ -311,7 +314,9 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       <div className="strength-exercise-heading">
         <h2>{item.name}</h2>
         <button type="button" className="strength-delete-exercise" aria-label={'Delete ' + item.name}
-          aria-haspopup="dialog" disabled={!mayChangeExercise} onClick={() => exercise && setDeleteTarget(exercise.id)}>
+          aria-haspopup="dialog" disabled={!mayChangeExercise} onClick={event => {
+            if (exercise) { dialogOrigin.current = event.currentTarget.getBoundingClientRect(); setDeleteTarget(exercise.id); }
+          }}>
           <ExerciseActionIcon icon="delete" />
         </button>
       </div>
@@ -362,7 +367,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
           <ExerciseActionIcon icon="next" />Next exercise
         </button>
         <button type="button" className="strength-neutral" aria-haspopup="dialog" disabled={!mayChangeExercise}
-          onClick={() => setPicker('swap')}>Swap exercise</button>
+          onClick={event => { dialogOrigin.current = event.currentTarget.getBoundingClientRect(); setPicker('swap'); }}>Swap exercise</button>
       </div>
     </section>}
     {next && <section className="strength-up-next"><h2>Up Next</h2><p>{draft.gymAdjustments?.swaps[next.exercise.id]?.name ?? next.exercise.name}</p></section>}
@@ -380,7 +385,7 @@ export function StrengthActive({ session, workout, owner, back, review }: {
           workout.adjust(session, { kind: 'add', exercise: { id, ...replacement } }, () => select(id));
         }
       }} />}
-    {picker === 'swap' && item && <StrengthDialog title="Swap exercise"
+    {picker === 'swap' && item && <StrengthDialog title="Swap exercise" origin={dialogOrigin.current}
       description="Choose a replacement for the remaining sets. Recorded sets stay in your workout." close={() => setPicker(null)}>
       {!library.catalog && !library.failed && <p role="status">Loading alternatives…</p>}
       {library.failed && <button type="button" className="strength-neutral" onClick={library.retry}>Retry exercise library</button>}
@@ -397,13 +402,14 @@ export function StrengthActive({ session, workout, owner, back, review }: {
       </div>}
       <button type="button" className="strength-neutral" autoFocus onClick={() => setPicker(null)}>Cancel</button>
     </StrengthDialog>}
-    {deleteTarget && exercise?.id === deleteTarget && item && <StrengthDialog title="Delete exercise?"
+    {deleteTarget && exercise?.id === deleteTarget && item && <StrengthDialog title="Delete exercise?" origin={dialogOrigin.current}
       description={`Remove ${item.name} from this workout? Recorded sets will stay in your workout history. Hold Delete for 3 seconds to confirm.`}
       close={() => setDeleteTarget(null)}>
       <button type="button" className="strength-neutral" autoFocus disabled={workout.saving} onClick={() => setDeleteTarget(null)}>Cancel</button>
       <HoldAction label="Delete" disabled={!mayChangeExercise} onHold={deleteExercise} />
     </StrengthDialog>}
     {(error || workout.error) && <p role="alert">{error || workout.error}</p>}
-    {confirm && <FinishDialog incomplete={rows.filter(row => row.planned > 0 && !row.completed).length} confirm={finish} resume={() => setConfirm(false)} />}
+    {confirm && <FinishDialog origin={dialogOrigin.current} incomplete={rows.filter(row => row.planned > 0 && !row.completed).length}
+      confirm={finish} resume={() => setConfirm(false)} />}
   </StrengthShell>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { animateElement, easeOut, originFrame } from '../../ui/motion';
 import './strength-session.css';
 
 export function readLocal<T>(key: string, fallback: T): T {
@@ -11,10 +12,17 @@ export function writeLocal(key: string, value: unknown) {
   catch { return false; }
 }
 
-export function StrengthShell({ children, footer, step = 'active', backwards, back }: {
-  children: ReactNode; footer?: ReactNode; step?: string; backwards?: boolean; back?: () => void;
+export function StrengthShell({ children, footer, step = 'active', backwards, back, origin }: {
+  children: ReactNode; footer?: ReactNode; step?: string; backwards?: boolean; back?: () => void; origin?: DOMRect;
 }) {
   const shell = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!origin || !scroll.current) return;
+    const animation = animateElement(scroll.current, [originFrame(scroll.current, origin, .99),
+      { opacity: 1, transform: 'none' }], { duration: 145, easing: easeOut });
+    return () => animation?.cancel();
+  }, [origin]);
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const element = shell.current;
@@ -39,7 +47,7 @@ export function StrengthShell({ children, footer, step = 'active', backwards, ba
   }, []);
 
   return <main className="strength-session" ref={shell}>
-    <div className="strength-scroll" key={step}>
+    <div className="strength-scroll" key={step} ref={scroll}>
       <div className="strength-content" data-step={step} data-backwards={backwards || undefined}>
         {back && <button type="button" className="strength-back" aria-label="Back" onClick={back}>‹</button>}
         {children}
@@ -56,11 +64,12 @@ export function formatStrengthTime(ms: number) {
 
 export const finishHoldMs = 3000;
 
-export function HoldFinish({ finish, disabled }: { finish: () => void; disabled?: boolean }) {
+export function HoldFinish({ finish, disabled }: { finish: (trigger: HTMLButtonElement) => void; disabled?: boolean }) {
   return <HoldAction label="Finish" onHold={finish} disabled={disabled} />;
 }
 
-export function HoldAction({ label, onHold, disabled }: { label: string; onHold: () => void; disabled?: boolean }) {
+export function HoldAction({ label, onHold, disabled }: { label: string; onHold: (trigger: HTMLButtonElement) => void; disabled?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const hold = useRef<{ start: number; pointer?: number; key?: string; timer: number; frame: number } | null>(null);
   const [progress, setProgress] = useState(0);
   const action = useRef(onHold);
@@ -103,12 +112,12 @@ export function HoldAction({ label, onHold, disabled }: { label: string; onHold:
       cancelAnimationFrame(hold.current.frame);
       hold.current = null;
       setProgress(1);
-      action.current();
+      if (trigger.current) action.current(trigger.current);
     }
     hold.current = { ...input, start, timer: window.setTimeout(complete, finishHoldMs), frame: requestAnimationFrame(draw) };
   }
 
-  return <button type="button" className="strength-hold" disabled={disabled} aria-label={`Hold ${label} for 3 seconds`}
+  return <button ref={trigger} type="button" className="strength-hold" disabled={disabled} aria-label={`Hold ${label} for 3 seconds`}
     onContextMenu={event => event.preventDefault()} onClick={event => event.preventDefault()}
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary) return;
@@ -131,8 +140,8 @@ export function HoldAction({ label, onHold, disabled }: { label: string; onHold:
   </button>;
 }
 
-export function FinishDialog({ incomplete, confirm, resume }: { incomplete: number; confirm: () => void; resume: () => void }) {
-  return <StrengthDialog title={incomplete ? 'You left something out.' : 'Finish workout?'} close={resume}
+export function FinishDialog({ incomplete, confirm, resume, origin }: { incomplete: number; confirm: () => void; resume: () => void; origin?: DOMRect }) {
+  return <StrengthDialog title={incomplete ? 'You left something out.' : 'Finish workout?'} close={resume} origin={origin}
     description={incomplete ? `${incomplete} ${incomplete === 1 ? 'exercise is' : 'exercises are'} still incomplete. Are you sure you want to finish?`
       : 'Are you sure you want to finish this session?'}>
     <button type="button" className="strength-stop" onClick={confirm}>Finish workout</button>
@@ -140,12 +149,24 @@ export function FinishDialog({ incomplete, confirm, resume }: { incomplete: numb
   </StrengthDialog>;
 }
 
-export function StrengthDialog({ title, description, close, children }: {
-  title: string; description: string; close: () => void; children: ReactNode;
+export function StrengthDialog({ title, description, close, children, origin }: {
+  title: string; description: string; close: () => void; children: ReactNode; origin?: HTMLElement | DOMRect;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const focused = document.activeElement;
+    const anchor = origin ?? (focused instanceof HTMLElement && focused !== document.body ? focused : undefined);
+    element.showModal();
+    const animation = animateElement(element, [originFrame(element, anchor), { transform: 'none', opacity: 1 }],
+      { duration: 140, easing: easeOut });
+    return () => {
+      animation?.cancel();
+      element.close();
+    };
+  }, [origin]);
   return <dialog ref={dialog} className="strength-finish-dialog" aria-labelledby={id + '-title'} aria-describedby={id + '-info'}
     onCancel={event => { event.preventDefault(); close(); }}>
     <h2 id={id + '-title'}>{title}</h2>
@@ -157,15 +178,18 @@ export function StrengthDialog({ title, description, close, children }: {
 export function StrengthDemo({ back }: { back: () => void }) {
   const [complete, setComplete] = useState(false);
   const [state, setState] = useState<'active' | 'confirm' | 'summary'>('active');
+  const finishOrigin = useRef<DOMRect | undefined>(undefined);
   return <StrengthShell back={back} footer={state === 'summary'
     ? <button className="strength-next" onClick={() => setState('active')}>Return to preview</button>
-    : <HoldFinish key={state} finish={() => setState('confirm')} />}>
+    : <HoldFinish key={state} finish={trigger => {
+      finishOrigin.current = trigger.getBoundingClientRect(); setState('confirm');
+    }} />}>
     <h1>{state === 'summary' ? 'Session complete.' : 'Workout testing preview'}</h1>
     <p>Simulated session</p>
     <label><input type="checkbox" role="switch" checked={complete} onChange={event => setComplete(event.target.checked)} />All exercises completed</label>
     <p>{complete ? '4 of 4 exercises · 12 of 12 sets' : '2 of 4 exercises · 7 of 12 sets'}</p>
     <progress aria-label="Workout progress" max={4} value={complete ? 4 : 2} />
-    {state === 'confirm' && <FinishDialog incomplete={complete ? 0 : 2}
+    {state === 'confirm' && <FinishDialog origin={finishOrigin.current} incomplete={complete ? 0 : 2}
       confirm={() => setState('summary')} resume={() => setState('active')} />}
   </StrengthShell>;
 }

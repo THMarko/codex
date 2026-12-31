@@ -12,7 +12,7 @@ type Action = { label: string; terms: string; destination: Destination; content?
 
 export default function Settings({ account, navigate, query, setQuery, section, today, timeZone }: {
   account: AccountArea;
-  navigate: (destination: Destination) => void;
+  navigate: (destination: Destination, origin: HTMLElement) => void;
   query: string;
   setQuery: (value: string) => void;
   section?: string;
@@ -43,7 +43,7 @@ export default function Settings({ account, navigate, query, setQuery, section, 
   function select(event: MouseEvent<HTMLAnchorElement>, destination: Destination) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    navigate(destination);
+    navigate(destination, event.currentTarget);
   }
 
   return <div className="settings-page account-dialog">
