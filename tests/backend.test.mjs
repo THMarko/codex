@@ -92,10 +92,7 @@ test('beta invites are origin-bound and only a verified administrator can create
   admin = true;
   const created = await handleApi(invite(),beta,fetcher);
   assert.equal(created.status,201);
-  const link = new URL((await created.json()).link);
-  const raw = new URLSearchParams(link.hash.slice(1)).get('token');
-  assert.equal(link.origin,origin);
-  assert.equal(link.search,'');
+  const { code:raw } = await created.json();
   assert.match(raw,/^[0-9a-f]{64}$/);
   assert.match(creation.hash,/^[0-9a-f]{64}$/);
   assert.notEqual(raw,creation.hash);
@@ -119,7 +116,7 @@ test('beta rejects invalid invitation states before contacting Supabase Auth', a
   }
 });
 
-test('registration reserves unverified accounts and sends email through Auth without disclosing the admission proof', async () => {
+test('registration activates a code-based account without sending mail or disclosing the admission proof', async () => {
   const beta = { ...env, FORTH_BETA_ORIGIN: origin };
   let proofHash;
   const response = await handleApi(request('registration/register',{ authenticated:false,data:{
@@ -128,26 +125,25 @@ test('registration reserves unverified accounts and sends email through Auth wit
   } }),beta,async (url,init) => {
     const path = new URL(url);
     const payload = JSON.parse(init.body);
-    if (path.pathname.endsWith('forth_beta_registration')) return Response.json({ state:'pending',verifyEmail:true });
+    if (path.pathname.endsWith('forth_beta_registration')) return Response.json({ state:'pending',verifyEmail:false });
     if (path.pathname.endsWith('forth_beta_issue_proof')) {
       proofHash=payload.p_proof_hash;
       return Response.json(true);
     }
     if (path.pathname === '/auth/v1/admin/users') {
-      assert.equal(payload.email_confirm,false);
+      assert.equal(payload.email_confirm,true);
       assert.equal(payload.user_metadata.gender,'female');
       assert.notEqual(payload.user_metadata.forth_admission,'a'.repeat(64));
       const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload.user_metadata.forth_admission));
       assert.equal(Buffer.from(digest).toString('hex'),proofHash);
       return Response.json({});
     }
-    assert.equal(path.pathname,'/auth/v1/resend');
-    assert.equal(path.searchParams.get('redirect_to'),origin+'/account/confirm');
-    assert.deepEqual(payload,{ email:'new@example.test',type:'signup' });
-    return Response.json({});
+    assert.equal(path.pathname,'/auth/v1/token');
+    assert.deepEqual(payload,{ email:'new@example.test',password:'synthetic-password' });
+    return Response.json({},{ status:400 });
   });
-  assert.equal(response.status,202);
-  assert.deepEqual(await response.json(),{ verification:true,delivered:true });
+  assert.equal(response.status,201);
+  assert.deepEqual(await response.json(),{ signIn:true });
   assert.equal(response.headers.get('Set-Cookie'),null);
 });
 

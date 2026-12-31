@@ -16,7 +16,7 @@ import {
   type ImportCounts, type IntervalsStatus, type PasswordLink, type Session, type SyncResult,
 } from './api';
 import './account.css';
-import Registration, { readRegistrationRoute } from './Registration';
+import Registration from './Registration';
 
 type Pending = 'sign-in' | 'sign-out' | 'sync' | 'calendar' | 'recovery' | 'password' | 'invite' | 'preferences';
 const offlineSessionKey = 'forth.sync.v1.account';
@@ -107,7 +107,7 @@ export type AccountArea = {
 
 export default function AccountGate({ children }: { children: (account: AccountArea, session: Session) => ReactNode }) {
   const [session, setSession] = useState<Session | null>(readOfflineSession);
-  const [registration, setRegistration] = useState(readRegistrationRoute);
+  const [registration, setRegistration] = useState(() => location.pathname === '/invite');
   const [validated, setValidated] = useState(false);
   const [integrationStatus, setIntegrationStatus] = useState<IntervalsStatus | null>(null);
   const personalSync = useSyncStatus();
@@ -460,10 +460,10 @@ export default function AccountGate({ children }: { children: (account: AccountA
 
   function closeRegistration() {
     history.replaceState(null,'','/');
-    setRegistration(null);
+    setRegistration(false);
   }
 
-  if (registration) return <Registration route={registration} online={online}
+  if (registration) return <Registration online={online}
     done={next => { sessionRequest.current?.abort(); closeRegistration(); openAccount(next); }} close={closeRegistration} />;
 
   if (showSetup) {
@@ -493,7 +493,7 @@ export default function AccountGate({ children }: { children: (account: AccountA
       <div className="brand account-wordmark" aria-label="FORTH">for<span>th</span></div>
       <section className="card account-card" aria-labelledby="account-title">
         <h1 id="account-title">{showRecovery ? 'Reset your password' : session?.configured ? 'Sign in to FORTH' : 'FORTH account'}</h1>
-        {!showRecovery && session?.configured && <p>FORTH is invitation-only. Open your invitation link to create an account.</p>}
+        {!showRecovery && session?.configured && <p>FORTH is invitation-only.</p>}
         {!online && <p role="status">You’re offline. Reconnect to open your dashboard.</p>}
         {online && !session && checking && <p role="status">Checking your session…</p>}
         {online && !session && !checking && <p role="status">The account service could not be reached.</p>}
@@ -510,6 +510,8 @@ export default function AccountGate({ children }: { children: (account: AccountA
               <button type="submit" disabled={!online || !!pending}>{pending === 'sign-in' ? 'Signing in…' : 'Sign in'}</button>
             </form>
           : online && !checking && <button className="account-action" type="button" onClick={() => void checkSession()}>Try again</button>}
+        {!showRecovery && session?.betaEnabled && <button className="account-action" type="button" disabled={!!pending}
+          onClick={() => setRegistration(true)}>Register with an invitation code</button>}
         {session?.passwordRecovery && <button className="account-action" type="button" disabled={!!pending} onClick={() => {
           setShowRecovery(current => !current);
           setError('');

@@ -12,13 +12,13 @@ export default function Administration({ online }: { online:boolean }) {
   const [data,setData] = useState<Dashboard>();
   const [search,setSearch] = useState('');
   const [page,setPage] = useState(0);
-  const [link,setLink] = useState('');
+  const [code,setCode] = useState('');
   const [notice,setNotice] = useState('');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const [revision,setRevision] = useState(0);
   useEffect(() => {
-    if (!online) { setData(undefined); setLink(''); return; }
+    if (!online) { setData(undefined); setCode(''); return; }
     const scope = new AbortController();
     void workoutRequest<Dashboard>('administration?' + new URLSearchParams({ q:search,page:String(page) }),undefined,scope.signal)
       .then(setData).catch(problem => { if (!scope.signal.aborted) setError(problem.message); });
@@ -29,8 +29,8 @@ export default function Administration({ online }: { online:boolean }) {
     if (!online || busy) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await workoutRequest<{ link?:string }>('administration',input);
-      if (result.link) setLink(result.link);
+      const result = await workoutRequest<{ code?:string }>('administration',input);
+      if (result.code) setCode(result.code);
       setNotice(message); setRevision(n => n + 1);
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Try again.'); }
     finally { setBusy(false); }
@@ -38,18 +38,14 @@ export default function Administration({ online }: { online:boolean }) {
   function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
-    void mutate({ action:'create',email:values.get('email'),days:Number(values.get('days')) },'Invitation created.');
+    void mutate({ action:'create',email:values.get('email'),days:Number(values.get('days')) },'Invitation code created.');
   }
   function change(item: Change) {
     if (window.confirm(item.label + '?')) void mutate(item,'Change saved.');
   }
-  async function share() {
-    try { await navigator.share({ title:'Join FORTH',url:link }); }
-    catch (error) { if (!(error instanceof DOMException) || error.name !== 'AbortError') setNotice('Sharing is unavailable. Copy the link instead.'); }
-  }
   async function copy() {
-    try { await navigator.clipboard.writeText(link); setNotice('Invitation link copied.'); }
-    catch { setNotice('Select the invitation link and copy it manually.'); }
+    try { await navigator.clipboard.writeText(code); setNotice('Invitation code copied.'); }
+    catch { setNotice('Select the code and copy it manually.'); }
   }
 
   return <div className="beta-panel">
@@ -64,13 +60,12 @@ export default function Administration({ online }: { online:boolean }) {
             <label>Restrict to email (optional)<input name="email" type="email" maxLength={254} /></label>
             <label>Expires in (days)<input name="days" type="number" required min={1} max={30} defaultValue={7} /></label>
           </div>
-          <button disabled={busy}>Generate invitation</button>
+          <button disabled={busy}>Generate invitation code</button>
         </form>
-        {link && <div className="account-form">
-          <label>Invitation link<input readOnly value={link} onFocus={event => event.target.select()} /></label>
+        {code && <div className="account-form">
+          <label>Invitation code<input readOnly value={code} onFocus={event => event.target.select()} /></label>
           <div className="beta-actions">
-            <button type="button" className="account-action" onClick={() => void copy()}>Copy link</button>
-            {typeof navigator.share === 'function' && <button type="button" className="account-action" onClick={() => void share()}>Share</button>}
+            <button type="button" className="account-action" onClick={() => void copy()}>Copy code</button>
           </div>
         </div>}
         <ul className="beta-list">{data.invites.slice(0,50).map(invite => <li key={invite.id}>

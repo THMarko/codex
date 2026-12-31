@@ -203,11 +203,11 @@ export class SupabaseAuth {
       { email, data: { forth_onboard: true } }, undefined, true);
   }
 
-  async registerInvited(email: string, password: string, proof: string, verifyEmail: boolean,
+  async registerInvited(email: string, password: string, proof: string,
     fields: { first_name: string; last_name: string; gender: 'male' | 'female' }) {
     try {
       return !!await this.auth('admin/users', 'POST', {
-        email, password, email_confirm: !verifyEmail, user_metadata: { ...fields, forth_admission: proof },
+        email, password, email_confirm: true, user_metadata: { ...fields, forth_admission: proof },
       }, undefined, true);
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) throw error;
@@ -216,14 +216,6 @@ export class SupabaseAuth {
     }
   }
 
-  async sendVerification(email: string) {
-    return !!await this.auth('resend?redirect_to=' + encodeURIComponent(this.betaOrigin! + '/account/confirm'),
-      'POST', { email, type: 'signup' });
-  }
-
-  verifyRegistration(tokenHash: string) {
-    return this.auth('verify', 'POST', { token_hash: tokenHash, type: 'email' }).then(response => this.readTokens(response));
-  }
 
   async setPassword(tokenHash: string, type: PasswordLinkType, password: string) {
     const grant = await this.readTokens(await this.auth('verify', 'POST', { token_hash: tokenHash, type }));

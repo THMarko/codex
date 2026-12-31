@@ -40,19 +40,10 @@ export async function invitationRegistration(request: Request, auth: SupabaseAut
   const input = await body(request, 4096);
   const action = url.pathname.split('/').at(-1);
   const client = await hash(url.origin + '|' + (request.headers.get('CF-Connecting-IP') ?? 'local'));
-  if (action === 'confirm') {
-    if (typeof input.token !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/.test(input.token)) reject('invalid');
-    const throttle = await auth.betaRpc<Registration>('registration', {
-      p_origin: url.origin,p_hash:'',p_email:null,p_client:client,p_action:'confirm',
-    });
-    if (throttle.state === 'limited') reject('limited');
-    const grant = await auth.verifyRegistration(input.token);
-    if (!grant) throw new ApiError(410,'VERIFICATION_EXPIRED','This verification link is expired or already used. Sign in or reopen your invitation to request a new email.');
-    return json(status(grant),200,sessionCookies(grant.tokens));
-  }
   if (action !== 'inspect' && action !== 'register') reject('invalid');
-  if (typeof input.token !== 'string' || !/^[0-9a-f]{64}$/.test(input.token)) reject('invalid');
-  const digest = await hash(input.token);
+  const token = typeof input.token === 'string' ? input.token.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(token)) reject('invalid');
+  const digest = await hash(token);
   const address = action === 'register' ? email(input.email) : null;
   const lookup = (kind: string) => auth.betaRpc<Registration>('registration',{
     p_origin:url.origin,p_hash:digest,p_email:address,p_client:client,p_action:kind,
@@ -61,33 +52,31 @@ export async function invitationRegistration(request: Request, auth: SupabaseAut
   if (result.state !== 'pending' && result.state !== 'verification') reject(result.state);
   if (action === 'inspect') return json({ verification:result.state === 'verification', restricted:result.restricted });
   if (!address) reject('invalid');
+  if (result.verifyEmail) reject('unavailable');
   const { password, confirm, gender } = input;
-  if (result.state === 'pending') {
-    if (typeof password !== 'string' || password.length < 12 || password.length > 256 || password !== confirm) {
-      throw new ApiError(422,'INVALID_PASSWORD','Use at least 12 characters and enter the same password twice.');
-    }
+  if (typeof password !== 'string' || password.length < 12 || password.length > 256 || password !== confirm) {
+    throw new ApiError(422,'INVALID_PASSWORD','Use at least 12 characters and enter the same password twice.');
+  }
+  if (result.state === 'verification') {
+    const activated = await auth.betaRpc<boolean>('complete_reserved',{
+      p_origin:url.origin,p_hash:digest,p_email:address,
+    });
+    if (!activated) reject('conflict');
+  } else {
     if (gender !== 'male' && gender !== 'female') throw new ApiError(422,'INVALID_GENDER','Choose Male or Female.');
     const fields = { first_name:name(input.firstName),last_name:name(input.lastName),gender } as const;
     const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
     const authorized = await auth.betaRpc<boolean>('issue_proof',{
       p_origin:url.origin,p_hash:digest,p_email:address,p_proof_hash:await hash(proof),
     });
-    const created = authorized && await auth.registerInvited(address,password,proof,result.verifyEmail === true,fields);
-    if (!created) {
+    if (!authorized || !await auth.registerInvited(address,password,proof,fields)) {
       result = await lookup('inspect');
-      if (result.state !== 'verification') {
-        if (result.state !== 'pending') reject(result.state);
-        throw new ApiError(409,'REGISTRATION_INCOMPLETE','The account could not be created. If you already have an account, sign in or reset your password.');
-      }
-    }
-    if (!result.verifyEmail) {
-      const grant = await auth.login(address,password);
-      return grant ? json({ session:status(grant) },201,sessionCookies(grant.tokens)) : json({ signIn:true },201);
+      if (result.state !== 'pending') reject(result.state);
+      throw new ApiError(409,'REGISTRATION_INCOMPLETE','The account could not be created. Sign in if you already have an account.');
     }
   }
-  let delivered = false;
-  try { delivered = await auth.sendVerification(address); } catch { /* The reserved account can retry delivery. */ }
-  return json({ verification:true, delivered },202);
+  const grant = await auth.login(address,password);
+  return grant ? json({ session:status(grant) },201,sessionCookies(grant.tokens)) : json({ signIn:true },201);
 }
 
 type RpcResult = { state: string; [key: string]: unknown };
@@ -113,8 +102,7 @@ export async function accountAdministration(request: Request, auth: SupabaseAuth
     if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) throw new ApiError(422,'INVALID_EXPIRATION','Choose an expiration of 1 to 30 days.');
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     await run('create',{ email:input.email ? email(input.email) : null,days,hash:await hash(token) });
-    // A fragment is never sent in the HTTP URL or Referer.
-    return json({ link:auth.betaOrigin + '/invite#token=' + token },201);
+    return json({ code:token },201);
   }
   if (typeof input.id !== 'string' || !uuid.test(input.id)) throw new ApiError(400,'INVALID_ID','Select an item.');
   return json(await run(input.action,{ id:input.id }));
