@@ -98,6 +98,7 @@ export type AccountArea = {
   status: ReactNode;
   integrations: ReactNode;
   profile: ReactNode;
+  signOutAction: ReactNode;
   refreshIntegrations: () => void;
   trainingPreferences: TrainingPreferences | null | undefined;
   updateTrainingPreferences: (value: TrainingPreferences) => Promise<boolean>;
@@ -601,8 +602,8 @@ export default function AccountGate({ children }: { children: (account: AccountA
           <button type="submit" disabled={!online || !!pending}>{pending === 'invite' ? 'Sending…' : 'Send an invite'}</button>
         </form>
       </section>}
-      {session?.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}
-        onClick={logOut}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</button>}
     </>,
+    signOutAction: session.authenticated && <button className="account-action" type="button" disabled={!online || !!pending}
+      onClick={logOut}>{pending === 'sign-out' ? 'Signing out…' : 'Sign out'}</button>,
   }, { ...session, timeZone: prefs?.timeZone });
 }

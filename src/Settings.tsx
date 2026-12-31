@@ -66,5 +66,7 @@ export default function Settings({ account, navigate, query, setQuery, section, 
       }</ul> : <p className="empty" role="status">No settings match “{query.trim()}”.</p>}
     </section>}
     {section === 'account' && <Supplements day={today} today={today} timeZone={timeZone} manage profile />}
+    {(!section || section === 'account') && account.signOutAction &&
+      <footer className="settings-sign-out">{account.signOutAction}</footer>}
   </div>;
 }

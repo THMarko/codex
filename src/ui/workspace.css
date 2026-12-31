@@ -37,6 +37,8 @@
 .dashboard.view-settings, .dashboard.view-together { grid-template: auto / minmax(0, 1fr); }
 .settings-page, .together-page { display: grid; gap: 14px; min-width: 0; align-items: start; }
 .settings-page { max-width: 50rem; }
+.settings-sign-out { display: flex; padding-block: 8px 24px; }
+.settings-sign-out > button { margin-inline-start: auto; }
 .settings-page > .settings-section { margin: 0; padding: clamp(18px, 3vw, 27px); border: 1px solid var(--line); scroll-margin-block-start: 18px; }
 .settings-section h2 { margin-bottom: 10px; }
 .settings-search { display: grid; gap: 8px; color: #d8d8d8; font-size: 14px; }
