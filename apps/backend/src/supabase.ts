@@ -203,11 +203,11 @@ export class SupabaseAuth {
       { email, data: { forth_onboard: true } }, undefined, true);
   }
 
-  async registerInvited(email: string, password: string, hash: string, verifyEmail: boolean,
+  async registerInvited(email: string, password: string, proof: string, verifyEmail: boolean,
     fields: { first_name: string; last_name: string; gender: 'male' | 'female' }) {
     try {
       return !!await this.auth('admin/users', 'POST', {
-        email, password, email_confirm: !verifyEmail, app_metadata: { forth_registration: hash }, user_metadata: fields,
+        email, password, email_confirm: !verifyEmail, user_metadata: { ...fields, forth_admission: proof },
       }, undefined, true);
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) throw error;

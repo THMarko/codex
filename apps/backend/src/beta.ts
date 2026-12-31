@@ -67,9 +67,12 @@ export async function invitationRegistration(request: Request, auth: SupabaseAut
       throw new ApiError(422,'INVALID_PASSWORD','Use at least 12 characters and enter the same password twice.');
     }
     if (gender !== 'male' && gender !== 'female') throw new ApiError(422,'INVALID_GENDER','Choose Male or Female.');
-    const created = await auth.registerInvited(address,password,digest,result.verifyEmail === true,{
-      first_name:name(input.firstName),last_name:name(input.lastName),gender,
+    const fields = { first_name:name(input.firstName),last_name:name(input.lastName),gender } as const;
+    const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const authorized = await auth.betaRpc<boolean>('issue_proof',{
+      p_origin:url.origin,p_hash:digest,p_email:address,p_proof_hash:await hash(proof),
     });
+    const created = authorized && await auth.registerInvited(address,password,proof,result.verifyEmail === true,fields);
     if (!created) {
       result = await lookup('inspect');
       if (result.state !== 'verification') {
