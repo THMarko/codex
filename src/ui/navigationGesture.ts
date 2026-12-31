@@ -1,5 +1,5 @@
 import { reducedMotionQuery } from './motion';
-import { clamp, gestureAxis, lensCoverage, lensGeometry, springPosition, tabPosition } from './navigationMotion';
+import { clamp, gestureAxis, lensCoverage, lensGeometry, lensSettleStretch, springPosition, tabPosition } from './navigationMotion';
 
 type Pose = { position: number; stretch: number; press: number };
 type Drag = {
@@ -37,7 +37,7 @@ export function attachNavigationGesture(track: HTMLElement, initial: number, sel
   function paint(next: Pose) {
     pose = next;
     const { left, width } = lensGeometry(next.position, next.stretch, last);
-    const height = 1 - .035 * next.press - .23 * next.stretch;
+    const height = (1 - .035 * next.press) / width;
     lens.style.transform = `translate3d(${(left * 100).toFixed(3)}%,0,0) scale(${width.toFixed(4)},${height.toFixed(4)})`;
     for (const [index, tab] of tabs.entries()) {
       const brightness = (lensCoverage(left, width, index) * 100).toFixed(1) + '%';
@@ -78,7 +78,7 @@ export function attachNavigationGesture(track: HTMLElement, initial: number, sel
     }
     paint({
       position: springPosition(from.position, to, speed, elapsed),
-      stretch: springPosition(from.stretch, 0, 0, elapsed),
+      stretch: lensSettleStretch(from.stretch, to - from.position, elapsed),
       press: springPosition(from.press, 0, 0, elapsed),
     });
     requestFrame();

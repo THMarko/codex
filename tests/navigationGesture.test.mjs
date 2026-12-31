@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gestureAxis, lensCoverage, lensGeometry, springPosition, tabPosition } from '../src/ui/navigationMotion.ts';
+import { gestureAxis, lensCoverage, lensGeometry, lensSettleStretch, springPosition, tabPosition } from '../src/ui/navigationMotion.ts';
 import { destinationFor, destinationHref, primaryViews } from '../src/navigation/routes.ts';
 import { calendarWorkoutStatus, completionPercent, measuredCompletion } from '../src/training/calendarWorkout.ts';
+
+test('the glass selection stretches during travel and squashes before settling', () => {
+  assert.ok(lensSettleStretch(0, 1, .06) > 0);
+  assert.ok(lensSettleStretch(0, 1, .18) < 0);
+  assert.ok(Math.abs(lensSettleStretch(0, 1, .24)) < .001);
+  assert.equal(lensSettleStretch(.08, -1, 0), .08);
+  assert.equal(lensSettleStretch(0, 0, .06), 0);
+});
 
 test('keeps four primary destinations and safely resolves older links', () => {
   const summary = '/gym/summary?session=00000000-0000-4000-8000-000000000001';

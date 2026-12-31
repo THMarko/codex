@@ -30,6 +30,13 @@ export function lensCoverage(left: number, width: number, index: number) {
   return clamp(Math.min(center + width / 2, index + 1) - Math.max(center - width / 2, index), 0, 1);
 }
 
+export function lensSettleStretch(previous: number, distance: number, elapsed: number) {
+  const progress = clamp(elapsed / .24, 0, 1);
+  const amplitude = Math.min(.14, Math.abs(distance) * .09);
+  const pulse = Math.sin(2 * Math.PI * progress) * Math.sin(Math.PI * progress);
+  return clamp(springPosition(previous, 0, 0, elapsed) + amplitude * pulse, -.14, .16);
+}
+
 // Position of an underdamped spring, evaluated at elapsed seconds.
 const frequency = 23;
 const decay = frequency * .76;
